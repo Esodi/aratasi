@@ -7,6 +7,18 @@
 - GitHub has two earlier commits (the rename and the build workflow). A cloud build of those two was still
   running when this was written: https://github.com/Esodi/aratasi/actions/runs/51953739067
 
+## Try it
+
+In PowerShell, from the project folder. It needs a Blender 5.2 program; a copy of the official 5.2.6 is in a
+temporary folder for now (a restart or cleanup may remove it):
+
+```powershell
+.\aratasi\tools\try.ps1 -Exe "$env:LOCALAPPDATA\Temp\claude\s\863047896338\scratchpad\blender526\app\blender-5.2.6-windows-x64\blender.exe"
+```
+
+This uses its own settings folder and leaves your Blender alone. The title bar, icon and splash picture still
+say Blender until there is an aratasi build. Your C: drive is nearly full (about 3.6 GB free).
+
 ## What you get
 
 - **Six stages** along the top: Model, Sculpt, Paint, Animate, Light, Render, each with a short labelled tool rail.
