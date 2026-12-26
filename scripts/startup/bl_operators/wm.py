@@ -3382,7 +3382,7 @@ class WM_MT_splash_quick_setup(Menu):
             col = split.column()
             col.operator(
                 "preferences.copy_prev",
-                text=iface_("Import Blender {:d}.{:d} Preferences", "Operator").format(*old_version),
+                text=iface_("Import Aratasi {:d}.{:d} Preferences", "Operator").format(*old_version),
                 icon='NONE',
                 translate=False,
             )
@@ -3476,9 +3476,8 @@ class WM_MT_splash(Menu):
             col2_title.label(text="Getting Started")
 
             col2.operator("wm.url_open_preset", text="Manual", icon='URL').type = 'MANUAL'
-            col2.operator("wm.url_open", text="Support", icon='URL').url = "https://www.blender.org/support/"
-            col2.operator("wm.url_open", text="User Communities", icon='URL').url = "https://www.blender.org/community/"
-            col2.operator("wm.url_open", text="Get Involved", icon='URL').url = "https://www.blender.org/get-involved/"
+            col2.operator("wm.url_open", text="Aratasi on GitHub", icon='URL').url = "https://github.com/Esodi/aratasi"
+            col2.operator("wm.url_open_preset", text="Report a Bug", icon='URL').type = 'BUG'
             col2.operator("wm.url_open_preset", text="Blender Website", icon='URL').type = 'BLENDER'
 
         col_sep = layout.column()
@@ -3538,7 +3537,7 @@ class WM_MT_splash_about(Menu):
         del _ghost_backend, ghost_backend
 
         col.separator(factor=2.0)
-        col.label(text="Blender is free software")
+        col.label(text="Aratasi is free software, based on Blender")
         col.label(text="Licensed under the GNU General Public License")
 
         col = split.column(align=True)
@@ -3548,7 +3547,7 @@ class WM_MT_splash_about(Menu):
         col.separator(factor=2.0)
         col.operator("wm.url_open_preset", text="Credits", icon='URL').type = 'CREDITS'
         col.operator("wm.url_open", text="License", icon='URL').url = "https://www.blender.org/about/license/"
-        col.operator("wm.url_open", text="Blender Store", icon='URL').url = "https://store.blender.org"
+        col.operator("wm.url_open", text="Aratasi on GitHub", icon='URL').url = "https://github.com/Esodi/aratasi"
         col.operator("wm.url_open_preset", text="Blender Website", icon='URL').type = 'BLENDER'
 
 

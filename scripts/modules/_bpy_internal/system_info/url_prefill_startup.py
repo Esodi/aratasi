@@ -44,7 +44,7 @@ def url_from_blender() -> str:
     if os_type == "Darwin":  # macOS appears as Darwin.
         blender_bin = script_directory.joinpath("../../../../../../MacOS/Blender")
     elif os_type == "Windows":
-        blender_bin = script_directory.joinpath("../../../../../Blender.exe")
+        blender_bin = script_directory.joinpath("../../../../../aratasi.exe")
     else:  # Linux and other Unix systems.
         blender_bin = script_directory.joinpath("../../../../../blender")
 
@@ -89,7 +89,11 @@ def url_from_blender() -> str:
         )
     )
 
-    return "https://redirect.blender.org/?{:s}".format(urllib.parse.urlencode(query_params))
+    body = "".join(
+        "**{:s}:** {:s}\n".format(key, str(value))
+        for key, value in query_params.items() if key not in {"type", "project"}
+    )
+    return "https://github.com/Esodi/aratasi/issues/new?" + urllib.parse.urlencode({"body": body})
 
 
 def main() -> int:

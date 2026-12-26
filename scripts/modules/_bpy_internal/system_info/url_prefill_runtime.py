@@ -52,5 +52,8 @@ def url_from_blender():
         bpy.app.build_hash.decode('ascii'),
     )
 
-    query_str = urllib.parse.urlencode(query_params)
-    return "https://redirect.blender.org/?" + query_str
+    body = "".join(
+        "**{:s}:** {:s}\n".format(key, str(value))
+        for key, value in query_params.items() if key not in {"type", "project"}
+    )
+    return "https://github.com/Esodi/aratasi/issues/new?" + urllib.parse.urlencode({"body": body})

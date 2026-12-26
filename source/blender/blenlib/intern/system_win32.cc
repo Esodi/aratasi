@@ -549,7 +549,7 @@ static bool bli_executable_path_get(LPWSTR path, DWORD size)
     /* Failed to remove the file spec. Use the original path. */
     return true;
   }
-  if (!PathAppendW(executable_path, L"blender-launcher.exe")) {
+  if (!PathAppendW(executable_path, L"aratasi-launcher.exe")) {
     /* Failed to append the new filename. Use the original path. */
     return true;
   }
@@ -631,8 +631,8 @@ void BLI_windows_exception_show_dialog(const char *filepath_crashlog,
   config.hInstance = 0;
   config.dwCommonButtons = 0;
   config.pszMainIcon = TD_ERROR_ICON;
-  config.pszWindowTitle = L"Blender";
-  config.pszMainInstruction = L"Blender has stopped working";
+  config.pszWindowTitle = L"Aratasi";
+  config.pszMainInstruction = L"Aratasi has stopped working";
   config.pszContent = full_message_16.c_str();
   config.pButtons = buttons;
   config.cButtons = ARRAY_SIZE(buttons);
@@ -687,12 +687,10 @@ void BLI_windows_exception_show_dialog(const char *filepath_crashlog,
         /* Open the bug report form with pre-filled data. */
         /* clang-format off */
         std::wstring link =
-            L"https://redirect.blender.org/"
-            L"?type=bug_report"
-            L"&project=blender"
-            L"&os=" + url_encode_wstring(get_os_info()) +
-            L"&gpu=" + url_encode_wstring(data_ptr->gpu_name) +
-            L"&broken_version=" + url_encode_wstring(data_ptr->build_version);
+            L"https://github.com/Esodi/aratasi/issues/new"
+            L"?body=Version%3A%20" + url_encode_wstring(data_ptr->build_version) +
+            L"%0AOS%3A%20" + url_encode_wstring(get_os_info()) +
+            L"%0AGPU%3A%20" + url_encode_wstring(data_ptr->gpu_name);
         /* clang-format on */
         ShellExecuteW(nullptr, L"open", link.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return S_FALSE;

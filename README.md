@@ -1,38 +1,46 @@
-<!--
-Keep this document short & concise,
-linking to external resources instead of including content in-line.
-See 'release/text/readme.html' for the end user read-me.
--->
-
-Blender
+Aratasi
 =======
 
-Blender is the free and open source 3D creation suite.
-It supports the entirety of the 3D pipeline—modeling, rigging, animation, simulation, rendering, compositing,
-motion tracking and video editing.
+![Aratasi](aratasi/branding/png/lockup_on_dark.png)
 
-![Blender screenshot](https://code.blender.org/wp-content/uploads/2018/12/springrg.jpg "Blender screenshot")
+**Make it new.** Aratasi is a free and open source 3D creation suite, forked from
+[Blender](https://www.blender.org) 5.2 LTS.
 
-Project Pages
--------------
+It opens and saves ordinary `.blend` files and keeps the `bpy` Python API, so
+scenes and add-ons carry over.
 
-- [Main Website](https://www.blender.org)
-- [Reference Manual](https://docs.blender.org/manual/en/latest/index.html)
-- [User Community](https://www.blender.org/community/)
+Aratasi is an independent project. It is not affiliated with or endorsed by the
+Blender Foundation. "Blender" is a trademark of the Blender Foundation.
 
-Development
------------
+Cloning
+-------
 
-- [Build Instructions](https://developer.blender.org/docs/handbook/building_blender/)
-- [Code Review & Bug Tracker](https://projects.blender.org)
-- [Developer Forum](https://devtalk.blender.org)
-- [Developer Documentation](https://developer.blender.org/docs/)
+This fork does not hold Git LFS files, so clone with `GIT_LFS_SKIP_SMUDGE=1`
+and let `make update` fetch them from Blender's servers.
 
+Building
+--------
+
+Aratasi builds the same way Blender does; follow the
+[Blender build instructions](https://developer.blender.org/docs/handbook/building_blender/)
+using this repository. `make update` fetches large files from Blender's servers
+when the fork does not hold them.
+
+Staying up to date with Blender
+-------------------------------
+
+`upstream` is `https://github.com/blender/blender.git`. The base is the
+`v5.2.6` tag; merge newer 5.2 LTS tags into the `aratasi` branch.
+
+Branding
+--------
+
+See [aratasi/branding](aratasi/branding/README.md).
 
 License
 -------
 
-Blender as a whole is licensed under the GNU General Public License, Version 3.
-Individual files may have a different but compatible license.
-
-See [blender.org/about/license](https://www.blender.org/about/license) for details.
+Aratasi, like Blender, is licensed as a whole under the GNU General Public
+License, Version 3. Individual files may have a different but compatible
+license. Copyright remains with the Blender Authors and contributors.
+See [COPYING](COPYING).
