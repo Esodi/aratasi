@@ -144,6 +144,7 @@ class Session:
         self.held = False
         self.pending = []
         self.question = None
+        self.script_opened = ""
         self._remove_script_text()
 
     def stop(self):
@@ -230,6 +231,7 @@ class Session:
         call = self.pending[0]
         if call_id is not None and call.id != call_id:
             return
+        self.script_opened = ""
         self._remove_script_text()
         if allowed:
             self._approved = call.id

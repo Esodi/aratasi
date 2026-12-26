@@ -353,7 +353,9 @@ def approval_shows_what_will_run():
     wait_for(session, lambda: session.status == "approval")
     check("what is shown has the line ends that run", session.question["code"] == "a = 1\nb = 2\nc = 3",
           session.question)
+    session.script_opened = session.pending[0].id
     session.stop()
+    check("having read one script does not count for the next", session.script_opened == "")
 
 
 def long_scripts_are_whole():
