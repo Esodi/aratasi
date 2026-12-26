@@ -15,7 +15,7 @@ import common
 from common import check
 
 from ui_aratasi import assistant, doctor, guide, hooks, stages, state
-from ui_aratasi.assistant import agent, providers
+from ui_aratasi.assistant import agent, checkpoints, providers
 
 OUT = common.out_folder()
 prefs = bpy.context.preferences
@@ -169,12 +169,36 @@ def tour():
     session.pending = [providers.Call("1", "run_python", {
         "why": "Copy the chair five times in a row.",
         "code": "import bpy\nchair = bpy.data.objects['Chair']\nfor i in range(1, 6):\n"
-                "    copy = chair.copy()\n    copy.location.x += i * 0.6\n"
+                "    copy = chair.copy()\n    copy.location.x += i * 0.6  # Far enough apart not to touch.\n"
                 "    bpy.context.collection.objects.link(copy)\n"})]
+    session.question = session.pending[0].input
     assistant._session["value"] = session
+    state.redraw()
     yield 1.5
     shot("17_assistant")
+    session.pending[0].input["code"] += "".join("print({:d})\n".format(i) for i in range(60))
+    state.redraw()
+    yield 1.5
+    shot("25_long_script")
+
+    manager = bpy.context.window_manager
+    area = next(a for a in window().screen.areas if a.type == 'PROPERTIES')
+    with bpy.context.temp_override(window=window(), area=area):
+        bpy.ops.aratasi.assistant_show_code()
+    yield 2.0
+    text = bpy.data.texts.get(session.script_text)
+    check("the whole script opens to be read",
+          len(manager.windows) == 2 and session.script_opened == "1" and text is not None and
+          text.as_string() == agent.SCRIPT_HEADER + session.question["code"])
+    if len(manager.windows) == 2:
+        shot("26_whole_script", manager.windows[1])
+        with bpy.context.temp_override(window=manager.windows[1]):
+            bpy.ops.wm.window_close()
+    state.redraw()
+    yield 1.5
+    shot("27_allowed_after_reading")
     assistant.reset()
+    check("the script copy is gone afterwards", not bpy.data.texts)
     state.put("assistant_enabled", False)
 
     in_view(lambda: bpy.ops.aratasi.focus())
@@ -193,6 +217,9 @@ def tour():
 
     # A file that was saved with another tab showing, as files from elsewhere are.
     path = os.path.join(OUT, "elsewhere.blend")
+    for name in os.listdir(OUT):
+        if name.startswith("elsewhere (before assistant)"):
+            os.remove(os.path.join(OUT, name))
     area = next(a for a in window().screen.areas if a.type == 'PROPERTIES')
     area.spaces.active.context = 'OBJECT'
     bpy.ops.wm.save_as_mainfile(filepath=path)
@@ -201,6 +228,19 @@ def tour():
     area = next(a for a in window().screen.areas if a.type == 'PROPERTIES')
     check("an opened file shows the aratasi column", area.spaces.active.context == 'TOOL', area.spaces.active.context)
     shot("22_opened_file")
+
+    copy = checkpoints.save()
+    yield from middle()
+    in_view(lambda: bpy.ops.wm.call_menu(name="ARATASI_MT_assistant_checkpoints"))
+    yield 1.0
+    shot("28_earlier_copies")
+    yield from close_popup()
+    with bpy.context.temp_override(window=window()):
+        bpy.ops.aratasi.assistant_restore('EXEC_DEFAULT', filepath=copy)
+    yield 2.0
+    check("an earlier copy opens in the window, beside the file it came from",
+          bpy.data.filepath == os.path.join(OUT, "elsewhere (before assistant).blend"), bpy.data.filepath)
+    shot("29_restored")
 
     window().scene.render.resolution_x = 640
     window().scene.render.resolution_y = 360

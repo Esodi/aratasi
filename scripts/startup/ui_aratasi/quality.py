@@ -105,12 +105,18 @@ def time_text(seconds):
     return "about {:.1f} h".format(seconds / 3600)
 
 
+previewing = False  # Set while the assistant takes its small look.
+
+
 def is_rendering():
     return bpy.app.is_job_running('RENDER')
 
 
 @persistent
 def _render_pre(scene, *_args):
+    if previewing:
+        _running["start"] = None
+        return
     _running["start"] = time.monotonic()
     _running["quality"] = _history_key(scene)
     _running["device"] = device_key(scene)

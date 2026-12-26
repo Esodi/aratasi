@@ -60,7 +60,11 @@ def save():
     try:
         os.makedirs(os.path.dirname(target), exist_ok=True)
         temporary = target + ".new"
-        with open(temporary, "w", encoding="utf-8") as handle:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+        # Readable by its owner only: it can hold the API key.
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2)
         os.replace(temporary, target)
     except OSError as ex:

@@ -46,11 +46,7 @@ def store(key):
     if sys.platform == "win32":
         state.put("assistant_key", _PREFIX + base64.b64encode(_dpapi(key.encode("utf-8"), True)).decode("ascii"))
     else:
-        state.put("assistant_key", key)
-        try:
-            os.chmod(state.path(), 0o600)
-        except OSError:
-            pass
+        state.put("assistant_key", key)  # The settings file is readable by its owner only.
 
 
 def stored():

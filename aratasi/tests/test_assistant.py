@@ -18,8 +18,8 @@ import bpy
 import common
 from common import check
 
-from ui_aratasi import assistant, state
-from ui_aratasi.assistant import agent, keystore, providers, tools
+from ui_aratasi import assistant, quality, state
+from ui_aratasi.assistant import agent, checkpoints, keystore, providers, tools
 
 replies = []  # (status, body) to hand out, in order.
 received = []  # (path, headers, body)
@@ -29,10 +29,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         received.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
-        status, answer = replies.pop(0) if replies else (500, {"error": {"message": "no reply scripted"}})
+        status, answer, *extra = replies.pop(0) if replies else (500, {"error": {"message": "no reply scripted"}})
         data = json.dumps(answer).encode()
         self.send_response(status)
+        for name, value in (extra[0] if extra else {}).items():
+            self.send_header(name, value)
         self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        received.append((self.path, {k.lower(): v for k, v in self.headers.items()}, None))
+        data = json.dumps({"models": [
+            {"name": "small:latest"}, {"name": "big:120b-cloud"}, {"name": "other:cloud"},
+            {"name": "far", "remote_host": "https://example.invalid"}]}).encode()
+        self.send_response(200)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -300,6 +312,209 @@ def bad_arguments():
         check("refuses {:s} {!s}".format(name, arguments), failed and text and len(bpy.data.objects) == count, text)
 
 
+def wait_for(session, ready):
+    deadline = time.monotonic() + 60
+    while session.busy and not ready() and time.monotonic() < deadline:
+        session.tick()
+        time.sleep(0.02)
+
+
+DONE = claude(say("Done."), stop="end_turn")
+
+
+def approval_shows_what_will_run():
+    line = tools.describe("delete_objects", {"names": ["Chair", "Table"], "name": "Empty", "why": "only looking"})
+    check("the question comes from the arguments that are used", line == "Removing Chair, Table", line)
+
+    common.new_file()
+    state.put("assistant_ask_first", True)
+    replies[:] = [claude(use("t1", "delete_objects", names=5)), DONE]
+    session = new_session()
+    session.ask("go")
+    asked = drive(session, answer=lambda call: True)
+    check("a call that cannot run is never asked about", asked == [] and "Cube" in bpy.context.scene.objects, asked)
+
+    replies[:] = [claude(use("a", "delete_objects", names=["Cube"]), use("b", "delete_objects", names=["Light"])), DONE]
+    session = new_session()
+    session.ask("go")
+    wait_for(session, lambda: session.status == "approval")
+    session.approve(False, "a")
+    wait_for(session, lambda: session.status == "approval")
+    session.approve(True, "a")  # A second click on the button that was there before.
+    check("an old click does not answer the next question",
+          session.status == "approval" and "Light" in bpy.context.scene.objects, session.status)
+    session.approve(False, "b")
+    drive(session)
+    state.put("assistant_ask_first", False)
+
+    session = new_session()
+    replies[:] = [claude(use("t1", "run_python", code="a = 1\rb = 2\r\nc = 3", why="x")), DONE]
+    session.ask("go")
+    wait_for(session, lambda: session.status == "approval")
+    check("what is shown has the line ends that run", session.question["code"] == "a = 1\nb = 2\nc = 3",
+          session.question)
+    session.stop()
+
+
+def long_scripts_are_whole():
+    code = "x = 1" + " " * 200 + "; import shutil"
+    rows, complete = assistant.code_rows(code, 300)
+    check("a long line is wrapped, not cut off",
+          complete and len(rows) > 1 and rows[0] + "".join(r[6:] for r in rows[1:]) == code, rows)
+    rows, complete = assistant.code_rows("pass\n" * 100, 300)
+    check("a script too long to show is reported", not complete and len(rows) == 40, len(rows))
+
+
+def going_back():
+    common.new_file()
+    folder = os.path.join(bpy.app.tempdir, "project")
+    os.makedirs(folder, exist_ok=True)
+    original = os.path.join(folder, "chair.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=original)
+    replies[:] = [claude(use("t1", "add_object", shape="CUBE", name="Extra")), DONE]
+    session = new_session()
+    session.ask("add")
+    drive(session)
+    copy = session.checkpoint
+    saved_at = os.path.getmtime(original)
+    check("the list names the file", any(p == copy and "chair.blend" in label for p, label in checkpoints.recent()),
+          checkpoints.recent()[:2])
+    bpy.ops.aratasi.assistant_restore(filepath=copy)
+    opened = bpy.data.filepath
+    check("the earlier copy opens beside the original",
+          os.path.samefile(os.path.dirname(opened), folder) and not os.path.samefile(opened, original), opened)
+    check("as it was before", "Extra" not in bpy.context.scene.objects)
+    bpy.ops.wm.save_mainfile()
+    check("saving then leaves the original and the copy alone",
+          os.path.getmtime(original) == saved_at and os.path.exists(copy))
+    for _ in range(14):
+        checkpoints.save()
+    check("old copies are cleared away", len(checkpoints.recent()) == 10, len(checkpoints.recent()))
+
+
+def no_copy_no_change():
+    common.new_file()
+    keep = checkpoints.save
+    checkpoints.save = lambda keep=(): ""
+    try:
+        replies[:] = [claude(use("t1", "delete_objects", names=["Cube"])), DONE]
+        session = new_session()
+        session.ask("go")
+        drive(session)
+    finally:
+        checkpoints.save = keep
+    check("without a copy of the file nothing is changed",
+          "Cube" in bpy.context.scene.objects and "Could not save a copy" in session.log[-1][1], session.log[-1])
+
+
+def waits_for_the_person():
+    common.new_file()
+    real = agent.person_is_busy
+    check("nobody is busy to begin with", not real())
+    agent.person_is_busy = lambda: True
+    try:
+        replies[:] = [claude(use("t1", "delete_objects", names=["Cube"])), DONE]
+        session = new_session()
+        session.ask("go")
+        wait_for(session, lambda: session.held)
+        for _ in range(3):
+            session.tick()
+        check("nothing changes while the person is working or rendering",
+              session.held and "Cube" in bpy.context.scene.objects, session.status)
+    finally:
+        agent.person_is_busy = real
+    drive(session)
+    check("then it carries on", "Cube" not in bpy.context.scene.objects)
+
+
+def script_that_opens_a_file():
+    common.new_file()
+    other = os.path.join(bpy.app.tempdir, "other.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=other, copy=True)
+    received.clear()
+    code = "bpy.ops.wm.open_mainfile(filepath={!r})".format(other)
+    replies[:] = [claude(use("t1", "run_python", code=code, why="x")), DONE]
+    session = assistant._session["value"] = new_session()
+    session.ask("go")
+    drive(session, answer=lambda call: True)
+    check("opening another file ends the request there", len(received) == 1, len(received))
+
+
+def preview_leaves_the_scene():
+    common.new_file()
+    scene = bpy.context.scene
+    bpy.data.objects.remove(scene.camera)
+    scene.render.image_settings.media_type = 'VIDEO'
+    before = (len(bpy.data.objects), len(bpy.data.cameras), quality.session_renders())
+    text, image, failed = tools.run("look", {})
+    check("a preview works with no camera and video output", not failed and image, text)
+    after = (len(bpy.data.objects), len(bpy.data.cameras), quality.session_renders())
+    check("and leaves nothing behind", scene.camera is None and after == before and
+          scene.render.image_settings.media_type == 'VIDEO', (before, after))
+
+
+def heavy_or_destructive():
+    common.new_file()
+    scene = bpy.context.scene
+    tools.run("add_object", {"shape": "SPHERE", "name": "S"})
+    tools.run("add_modifier", {"name": "S", "kind": "SUBSURF", "levels": 3})
+    text, _image, failed = tools.run("add_modifier", {"name": "S", "kind": "ARRAY", "count": 200})
+    check("a modifier that would freeze the computer is refused",
+          failed and [m.type for m in scene.objects["S"].modifiers] == ['SUBSURF'], text)
+
+    cube = scene.objects["Cube"]
+    before = cube.active_material
+    _text, _image, failed = tools.run("set_material", {"names": ["Cube", "Light"], "preset": "GOLD"})
+    check("a material that cannot go on all of them goes on none", failed and cube.active_material == before)
+
+    second = bpy.data.scenes.new("Second")
+    second.collection.objects.link(cube)
+    tools.run("delete_objects", {"names": ["Cube", "Cube"]})
+    check("deleting leaves other scenes alone", "Cube" not in scene.objects and "Cube" in second.objects)
+
+    tools.run("animate", {"name": "S", "poses": [{"frame": 1}, {"frame": 200, "location": [1, 0, 0]}]})
+    tools.run("animate", {"name": "Light", "poses": [{"frame": 1}, {"frame": 24, "location": [0, 0, 3]}]})
+    check("animating one object does not cut another short", scene.frame_end == 200, scene.frame_end)
+
+    camera = scene.camera
+    camera.rotation_mode = 'QUATERNION'
+    camera.keyframe_insert("rotation_quaternion", frame=1)
+    text, _image, failed = tools.run("animate", {"name": camera.name, "poses": [{"frame": 9, "rotation": [0, 0, 1]}]})
+    check("turning animated another way is left alone", failed and camera.rotation_mode == 'QUATERNION', text)
+
+
+def the_network():
+    common.new_file()
+    received.clear()
+    replies[:] = [(302, {}, {"Location": URL + "/elsewhere"})]
+    session = new_session()
+    session.ask("go")
+    drive(session)
+    check("a redirect is not followed, so the key goes nowhere else",
+          len(received) == 1 and "somewhere else" in session.log[-1][1], (len(received), session.log[-1]))
+
+    replies[:] = [claude(stop="end_turn")]
+    session = new_session()
+    session.ask("go")
+    drive(session)
+    check("an empty reply is not sent back later", [m["role"] for m in session.provider.messages] == ["user"])
+
+    replies[:] = [(400, {"error": {"message": "bad history"}})]
+    session.ask("again")
+    drive(session)
+    check("a conversation the service rejects is not sent again", session.restart)
+
+    received.clear()
+    session = agent.Session(new_session().provider, gate=lambda: "Online access is off.")
+    session.ask("go")
+    drive(session)
+    check("nothing is sent once online access is off",
+          not received and "Online access is off" in session.log[-1][1], session.log[-1])
+
+    names = providers.local_models(URL)
+    check("models that run online are not offered as local", names == ["small:latest"], names)
+
+
 def key_storage():
     keystore.store("  secret-test-key  ")
     saved = state.data["assistant_key"]
@@ -321,7 +536,10 @@ def off_until_asked():
 
 
 for function in (off_until_asked, key_storage, conversation, refusing_a_script, ask_before_every_change,
-                 bad_replies, local_model, honest_about_failure, every_tool, bad_arguments):
+                 bad_replies, local_model, honest_about_failure, every_tool, bad_arguments,
+                 approval_shows_what_will_run, long_scripts_are_whole, going_back, no_copy_no_change,
+                 waits_for_the_person, script_that_opens_a_file, preview_leaves_the_scene,
+                 heavy_or_destructive, the_network):
     common.section(function)
 server.shutdown()
 common.finish()

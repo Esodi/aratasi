@@ -7,14 +7,18 @@ The assistant: off until someone turns it on, and nothing is sent anywhere
 before they press Send.
 """
 
+import os
 import textwrap
 
+import blf
 import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from .. import hooks, state
-from . import agent, keystore, providers, tools
+from . import agent, checkpoints, keystore, providers, tools
+
+_SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
 _session = {"value": None, "local_models": None}
 
@@ -27,6 +31,7 @@ def reset():
     current = _session["value"]
     if current is not None:
         current.stop()
+        current._remove_script_text()
     _session["value"] = None
 
 
@@ -78,10 +83,12 @@ def send(text):
     if problem:
         return problem
     current = _session["value"]
-    if current is None or current._cancelled:
-        current = _session["value"] = agent.Session(make_provider())
-    if current.busy:
+    if current is None:
+        current = _session["value"] = agent.Session(make_provider(), gate=problem_before_sending)
+    elif current.busy:
         return "Still working on the last request."
+    elif current.restart:
+        current.start_over(make_provider())
     current.ask(text)
     _start_timer()
     return ""
@@ -148,8 +155,10 @@ class ARATASI_OT_assistant_ask(bpy.types.Operator):
 class ARATASI_OT_assistant_answer(bpy.types.Operator):
     bl_idname = "aratasi.assistant_answer"
     bl_label = "Answer"
+    bl_options = {'INTERNAL'}
 
     allow: BoolProperty()
+    call_id: StringProperty(options={'SKIP_SAVE'})  # The question that was on screen.
 
     @classmethod
     def description(cls, _context, properties):
@@ -159,7 +168,7 @@ class ARATASI_OT_assistant_answer(bpy.types.Operator):
         current = session()
         if current is None:
             return {'CANCELLED'}
-        current.approve(self.allow)
+        current.approve(self.allow, self.call_id)
         _start_timer()
         state.redraw()
         return {'FINISHED'}
@@ -190,25 +199,53 @@ class ARATASI_OT_assistant_new(bpy.types.Operator):
 
 
 class ARATASI_OT_assistant_restore(bpy.types.Operator):
-    """Open the copy saved before the assistant's last changes"""
+    """Open a copy saved before the assistant changed your file"""
     bl_idname = "aratasi.assistant_restore"
     bl_label = "Go back to before"
+    bl_options = {'INTERNAL'}
+
+    filepath: StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE', 'HIDDEN'})
 
     def invoke(self, context, event):
         return context.window_manager.invoke_confirm(
-            self, event, title="Open the file as it was before?",
-            message="Unsaved changes are lost. The copy opens as a new file: use Save As to keep it.",
+            self, event, title="Go back to this earlier copy?",
+            message="It opens as a new file beside yours. Your saved file is not changed, "
+            "and what is on screen now is kept in the list.",
             confirm_text="Open the earlier copy")
 
     def execute(self, _context):
+        path = self.filepath
         current = session()
-        path = current.checkpoint if current is not None else ""
-        if not path:
-            self.report({'WARNING'}, "There is no earlier copy")
+        if current is not None and current.busy:
+            self.report({'WARNING'}, "Stop the assistant first")
+            return {'CANCELLED'}
+        if not os.path.isfile(path):
+            self.report({'WARNING'}, "That copy is no longer there")
+            return {'CANCELLED'}
+        if bpy.data.is_dirty and not checkpoints.save(keep=(path,)):
+            self.report({'ERROR'}, "Could not keep a copy of what is on screen, so nothing was opened")
             return {'CANCELLED'}
         reset()
-        bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+        try:
+            target = checkpoints.restore(path)
+        except (OSError, RuntimeError) as ex:
+            self.report({'ERROR'}, "Could not open the earlier copy: {!s}".format(ex))
+            return {'CANCELLED'}
+        self.report({'INFO'}, "Now working in " + target)
         return {'FINISHED'}
+
+
+class ARATASI_MT_assistant_checkpoints(bpy.types.Menu):
+    bl_label = "Go back to before"
+
+    def draw(self, _context):
+        layout = self.layout
+        layout.operator_context = 'INVOKE_DEFAULT'
+        copies = checkpoints.recent()
+        if not copies:
+            layout.label(text="There are no earlier copies")
+        for path, label in copies:
+            layout.operator("aratasi.assistant_restore", text=label, translate=False).filepath = path
 
 
 class ARATASI_OT_assistant_key(bpy.types.Operator):
@@ -246,13 +283,16 @@ class ARATASI_OT_assistant_provider(bpy.types.Operator):
     ))
 
     def execute(self, _context):
+        changed = state.data["assistant_provider"] != self.provider
         state.put("assistant_provider", self.provider)
         if self.provider == 'ollama':
             _session["local_models"] = providers.local_models()
             models = _session["local_models"]
             if models and state.data["assistant_model_ollama"] not in models:
                 state.put("assistant_model_ollama", models[0])
-        reset()
+                changed = True
+        if changed:
+            reset()
         state.redraw()
         return {'FINISHED'}
 
@@ -265,8 +305,9 @@ class ARATASI_OT_assistant_model(bpy.types.Operator):
 
     def execute(self, _context):
         key = "assistant_model_ollama" if state.data["assistant_provider"] == 'ollama' else "assistant_model_anthropic"
-        state.put(key, self.model)
-        reset()
+        if state.data[key] != self.model:
+            state.put(key, self.model)
+            reset()
         state.redraw()
         return {'FINISHED'}
 
@@ -324,24 +365,77 @@ def _draw_settings(context, layout, width):
     _paragraph(box, width - 2, note)
 
 
-def _draw_question(layout, width, call):
+def _fitting(line, max_width):
+    """How much of ``line`` can be drawn in ``max_width`` pixels, at least one character."""
+    low, high = 1, max(min(len(line), 400), 1)
+    if blf.dimensions(0, line[:high])[0] <= max_width:
+        return high
+    while low < high:
+        middle = (low + high + 1) // 2
+        if blf.dimensions(0, line[:middle])[0] <= max_width:
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
+def code_rows(code, max_width, limit=_SCRIPT_ROWS):
+    """
+    A script cut into rows narrow enough to be read, and whether all of it is there.
+    Nothing is ever cut off the side of a row.
+    """
+    preferences = bpy.context.preferences
+    # The scale reads 0 where there is no window.
+    blf.size(0, preferences.ui_styles[0].widget.points * (preferences.system.ui_scale or 1.0))
+    rows = []
+    for line in code.expandtabs(4).split("\n"):
+        indent = ""
+        while True:
+            if len(rows) >= limit:
+                return rows, False
+            cut = _fitting(indent + line, max_width) - len(indent)
+            cut = max(cut, 1)
+            rows.append(indent + line[:cut])
+            line = line[cut:]
+            if not line:
+                break
+            indent = "      "  # Marks the rest of a long line.
+    return rows, True
+
+
+def _draw_question(layout, width, context, current):
+    call = current.pending[0]
+    arguments = current.question or {}
+    script = call.name == "run_python"
     box = layout.box()
     box.label(text="May the assistant do this?", icon='QUESTION')
-    _paragraph(box, width - 2, call.input.get("why") or tools.describe(call.name, call.input))
+    if script:
+        _paragraph(box, width - 2, "Run a script. It says: " + tools.one_line(arguments.get("why", ""))[:300])
+        rows, complete = code_rows(
+            arguments.get("code", ""), context.region.width - 48 * context.preferences.system.ui_scale)
+    else:
+        _paragraph(box, width - 2, tools.describe(call.name, arguments))
+        rows, complete = [], True
+    readable = complete or current.script_opened == call.id
+
     row = box.row()
     row.scale_y = 1.4
-    row.operator("aratasi.assistant_answer", text="Allow", depress=True).allow = True
-    row.operator("aratasi.assistant_answer", text="No").allow = False
-    if call.name != "run_python":
+    allow = row.row()
+    allow.enabled = readable
+    answer = allow.operator("aratasi.assistant_answer", text="Allow", depress=True)
+    answer.allow, answer.call_id = True, call.id
+    answer = row.operator("aratasi.assistant_answer", text="No")
+    answer.allow, answer.call_id = False, call.id
+
+    if not script:
         return
+    if not readable:
+        _paragraph(box, width - 2, "The script is longer than this. Read the whole script to allow it.", 'ERROR')
     box.operator("aratasi.assistant_show_code", icon='TEXT')
-    lines = call.input.get("code", "").splitlines()
     col = box.column(align=True)
     col.scale_y = 0.75
-    for line in lines[:30]:
-        col.label(text=line[:width + 8] or " ", translate=False)
-    if len(lines) > 30:
-        col.label(text="... {:d} more lines, open the whole script to see them".format(len(lines) - 30))
+    for line in rows:
+        col.label(text=line or " ", translate=False)
 
 
 def draw_panel(layout, context):
@@ -355,10 +449,10 @@ def draw_panel(layout, context):
 
     # A question comes first, so its buttons are on screen even on a small one.
     if current is not None and current.status == "approval" and current.pending:
-        _draw_question(layout, width, current.pending[0])
+        _draw_question(layout, width, context, current)
     elif current is not None and current.busy:
         row = layout.row()
-        row.label(text="Working…", icon='SORTTIME')
+        row.label(text="Waiting until you finish…" if current.held else "Working…", icon='SORTTIME')
         row.operator("aratasi.assistant_stop", icon='CANCEL')
 
     if current is not None:
@@ -385,11 +479,12 @@ def draw_panel(layout, context):
     if problem:
         _paragraph(layout, width - 2, problem, 'INFO')
 
-    if current is not None and not current.busy:
+    if current is None or not current.busy:
         row = layout.row()
-        row.operator("aratasi.assistant_new", icon='FILE_NEW')
-        if current.checkpoint:
-            row.operator("aratasi.assistant_restore", icon='LOOP_BACK')
+        if current is not None:
+            row.operator("aratasi.assistant_new", icon='FILE_NEW')
+        if checkpoints.recent():
+            row.menu("ARATASI_MT_assistant_checkpoints", icon='LOOP_BACK')
 
     # Settings take room: once a conversation is going, show them only on request.
     manager = context.window_manager
@@ -407,11 +502,14 @@ class ARATASI_OT_assistant_show_code(bpy.types.Operator):
 
     def execute(self, context):
         current = session()
-        if current is None or not current.pending:
+        if current is None or current.status != "approval" or current.question is None:
             return {'CANCELLED'}
-        text = bpy.data.texts.get("Assistant script") or bpy.data.texts.new("Assistant script")
-        text.clear()
-        text.write(current.pending[0].input.get("code", ""))
+        current._remove_script_text()
+        # Always a new one: never written over a text of the person's own.
+        text = bpy.data.texts.new("Assistant script")
+        text.write(agent.SCRIPT_HEADER + current.question.get("code", ""))
+        text.use_module = False  # Never run when the file is opened.
+        current.script_text = text.name
         manager = context.window_manager
         before = list(manager.windows)
         area = max(context.screen.areas, key=lambda a: a.width * a.height)
@@ -421,12 +519,20 @@ class ARATASI_OT_assistant_show_code(bpy.types.Operator):
             bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
         opened = [w for w in manager.windows if w not in before]
         if not opened:
-            self.report({'WARNING'}, "Could not open a window, the script is in the text block \"Assistant script\"")
+            self.report({'WARNING'}, "Could not open a window to show the script")
             return {'CANCELLED'}
         area = opened[0].screen.areas[0]
         area.type = 'TEXT_EDITOR'
-        area.spaces.active.text = text
-        area.spaces.active.show_word_wrap = True
+        text.cursor_set(0)  # Writing left it at the end.
+        space = area.spaces.active
+        space.text = text
+        space.top = 0
+        space.show_word_wrap = True
+        # A page to read: the header has a button that would run it without the question.
+        space.show_region_header = False
+        space.show_region_footer = False
+        current.script_opened = current.pending[0].id
+        state.redraw()
         return {'FINISHED'}
 
 
@@ -456,6 +562,7 @@ classes = (
     ARATASI_OT_assistant_model,
     ARATASI_OT_assistant_show_code,
     ARATASI_MT_assistant_models,
+    ARATASI_MT_assistant_checkpoints,
 )
 
 

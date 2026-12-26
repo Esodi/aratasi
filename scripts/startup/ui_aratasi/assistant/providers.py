@@ -29,6 +29,10 @@ ANTHROPIC_MODELS = (
 class ProviderError(Exception):
     """Something the person can act on: no key, no network, service says no."""
 
+    def __init__(self, message, code=0):
+        super().__init__(message)
+        self.code = code  # The HTTP status, when the service answered.
+
 
 class Call:
     __slots__ = ("id", "name", "input")
@@ -57,12 +61,26 @@ class Reply:
         self.note = note
 
 
-def _post(url, body, headers, timeout):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Following one would carry the key, and what was typed, to another address."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+_ONLINE = urllib.request.build_opener(_NoRedirect())
+# For this computer only: never by way of a proxy.
+_LOCAL = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
+
+_REDIRECTED = "The address tried to send the request somewhere else, so it was not followed"
+
+
+def _post(url, body, headers, timeout, opener=_ONLINE):
     request = urllib.request.Request(
         url, data=json.dumps(body).encode("utf-8"),
         headers={"content-type": "application/json", "user-agent": "aratasi", **headers})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as ex:
         detail = ""
@@ -74,8 +92,9 @@ def _post(url, body, headers, timeout):
         raise ProviderError("{:s} ({:d}){:s}".format(
             {401: "The API key was not accepted", 403: "This key may not do that",
              404: "No such model", 429: "Too many requests, wait a moment",
+             301: _REDIRECTED, 302: _REDIRECTED, 303: _REDIRECTED, 307: _REDIRECTED, 308: _REDIRECTED,
              529: "The service is busy, try again"}.get(ex.code, "The service returned an error"),
-            ex.code, ": " + detail if detail else "")) from None
+            ex.code, ": " + detail if detail else ""), ex.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as ex:
         raise ProviderError("Could not reach {:s}: {!s}".format(
             url.split("/")[2], getattr(ex, "reason", ex))) from None
@@ -138,6 +157,8 @@ class Anthropic:
     def step(self):
         if not self.api_key:
             raise ProviderError("Add your API key in the Assistant settings first")
+        if not all("!" <= c <= "~" for c in self.api_key):
+            raise ProviderError("The API key has characters a key cannot have, paste it again")
         data = _post(self.url, self.request_body(), self.request_headers(), timeout=600)
         content = data.get("content") or []
         reason = data.get("stop_reason")
@@ -154,7 +175,9 @@ class Anthropic:
             return Reply(text, stop="failed", note="The reply was cut off, ask for a smaller step.")
 
         # Kept exactly as received: later requests must replay it unchanged.
-        self.messages.append({"role": "assistant", "content": content})
+        # An empty turn is left out, as the service will not take one back.
+        if content:
+            self.messages.append({"role": "assistant", "content": content})
         if reason == "tool_use":
             return Reply(text, calls, stop="tools")
         if reason == "pause_turn":
@@ -190,11 +213,13 @@ class Ollama:
     def step(self):
         if not self.model:
             raise ProviderError("Choose a local model in the Assistant settings first")
+        if _is_online_model(self.model):
+            raise ProviderError("That model runs online, not on this computer. Choose another one")
         data = _post(
             self.url + "/api/chat",
             {"model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
              "options": {"num_ctx": 16384}},
-            {}, timeout=900)
+            {}, timeout=900, opener=_LOCAL)
         message = data.get("message")
         if not isinstance(message, dict):
             raise ProviderError("The local model sent no reply")
@@ -214,10 +239,17 @@ class Ollama:
         return Reply(text, calls, stop="tools" if calls else "done")
 
 
+def _is_online_model(name):
+    """Ollama can also list models that it runs on its maker's servers."""
+    return name.endswith(("-cloud", ":cloud"))
+
+
 def local_models(url=OLLAMA_URL, timeout=2.0):
-    """Names of the models Ollama has, or an empty list if it is not running."""
+    """Names of the models Ollama runs here, or an empty list if it is not running."""
     try:
-        with urllib.request.urlopen(url + "/api/tags", timeout=timeout) as response:
-            return [m["name"] for m in json.load(response).get("models", [])]
+        with _LOCAL.open(url + "/api/tags", timeout=timeout) as response:
+            return [
+                m["name"] for m in json.load(response).get("models", [])
+                if not (m.get("remote_host") or m.get("remote_model") or _is_online_model(m["name"]))]
     except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError):
         return []

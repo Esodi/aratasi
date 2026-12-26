@@ -23,6 +23,8 @@ from mathutils import Vector
 
 from .. import doctor, guide, lighting, materials, motion, quality, stages
 
+_MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
+
 
 def _object(properties, required=()):
     return {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
@@ -31,8 +33,9 @@ def _object(properties, required=()):
 _TEXT = {"type": "string"}
 _NUMBER = {"type": "number"}
 _INTEGER = {"type": "integer"}
-_VECTOR = {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] in metres, Z is up"}
-_DEGREES = {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] rotation in degrees"}
+_THREE = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+_VECTOR = {**_THREE, "description": "[x, y, z] in metres, Z is up"}
+_DEGREES = {**_THREE, "description": "[x, y, z] rotation in degrees"}
 _COLOR = {"type": "string", "description": "#RRGGBB"}
 
 
@@ -102,7 +105,7 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Render a small quick preview through the camera and return the picture, to check your work. "
-        "Adds a camera if there is none.")},
+        "Without a camera it looks from the front right.")},
     {"name": "check_scene", "description": "Run the health check: what is wrong or slow, in words."},
     {"name": "run_python", "description": (
         "Run Python with the bpy module for anything the other tools cannot do (modifiers, nodes, rigs, "
@@ -167,6 +170,8 @@ def _validate(value, schema, path):
         for key, item in value.items():
             _validate(item, properties[key], key)
     elif kind == "array" and "items" in schema:
+        if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)):
+            raise ToolError("{:s} needs {:d} numbers".format(path, schema["minItems"]))
         for index, item in enumerate(value):
             _validate(item, schema["items"], "{:s}[{:d}]".format(path, index))
 
@@ -180,7 +185,10 @@ def _vector(value, path):
 def _find(name):
     obj = bpy.context.scene.objects.get(name)
     if obj is None:
-        names = ", ".join(o.name for o in bpy.context.scene.objects) or "nothing"
+        objects = bpy.context.scene.objects
+        names = ", ".join(o.name for o in objects[:30]) or "nothing"
+        if len(objects) > 30:
+            names += " and {:d} more".format(len(objects) - 30)
         raise ToolError("there is no object called {!r}; the scene has: {:s}".format(name, names))
     return obj
 
@@ -309,6 +317,21 @@ def _update_object(args):
     return "updated {:s}".format(obj.name)
 
 
+def _points_after_modifiers(obj):
+    """A rough count of what the modifiers would turn a mesh into."""
+    if obj.type != 'MESH':
+        return 0
+    points = len(obj.data.vertices)
+    for modifier in obj.modifiers:
+        if modifier.type == 'ARRAY' and modifier.fit_type == 'FIXED_COUNT':
+            points *= modifier.count
+        elif modifier.type == 'SUBSURF':
+            points *= 4 ** max(modifier.levels, modifier.render_levels)
+        elif modifier.type == 'MIRROR':
+            points *= 2 ** sum(modifier.use_axis)
+    return points
+
+
 def _add_modifier(args):
     obj = _find(args["name"])
     kind = args["kind"]
@@ -331,19 +354,35 @@ def _add_modifier(args):
             modifier.constant_offset_displace = _vector(args["offset"], "offset")
     elif kind == 'SOLIDIFY':
         modifier.thickness = args.get("amount", 0.02)
+    points = _points_after_modifiers(obj)
+    if points > _MAX_POINTS:
+        obj.modifiers.remove(modifier)
+        raise ToolError("that would make about {:d} million points, too heavy to work with; "
+                        "use fewer copies or levels".format(round(points / 1e6)))
     return "added {:s} to {:s}".format(kind.lower(), obj.name)
 
 
 def _delete_objects(args):
-    objects = [_find(name) for name in args["names"]]
+    objects = [_find(name) for name in dict.fromkeys(args["names"])]
     stages.set_mode('OBJECT')
+    scene = bpy.context.scene
+    ours = {scene.collection, *scene.collection.children_recursive}
     for obj in objects:
-        bpy.data.objects.remove(obj)
+        if len(obj.users_scene) > 1:
+            # Another scene shows it too: take it out of this one only.
+            for collection in [c for c in obj.users_collection if c in ours]:
+                collection.objects.unlink(obj)
+        else:
+            bpy.data.objects.remove(obj)
     return "removed {:d}".format(len(objects))
 
 
 def _set_material(args):
     objects = [_find(name) for name in args["names"]]
+    for obj in objects:
+        # Checked for all of them first, so a refusal leaves every one as it was.
+        if obj.data is None or not hasattr(obj.data, "materials"):
+            raise ToolError("{:s} cannot have a material".format(obj.name))
     if "preset" in args:
         material = materials.preset(args["preset"])
     elif "color" in args:
@@ -407,7 +446,10 @@ def _set_camera(args):
 def _animate(args):
     obj = _find(args["name"])
     stages.set_mode('OBJECT')
-    obj.rotation_mode = 'XYZ'
+    if obj.rotation_mode in {'QUATERNION', 'AXIS_ANGLE'} and any("rotation" in p for p in args["poses"]):
+        if any(c.data_path.startswith(("rotation_quaternion", "rotation_axis")) for c in motion.fcurves(obj)):
+            raise ToolError("{:s} already has turning animated in another way; leave rotation out".format(obj.name))
+        obj.rotation_mode = 'XYZ'
     context = bpy.context
     for pose in args["poses"]:
         if "location" in pose:
@@ -423,7 +465,10 @@ def _animate(args):
     frames = motion.pose_frames(obj)
     scene.frame_start = int(args.get("first_frame", min(scene.frame_start, frames[0] if frames else 1)))
     if frames:
-        scene.frame_end = int(args.get("last_frame", max(frames)))
+        end = max(frames)
+        if any(o != obj and o.animation_data and o.animation_data.action for o in scene.objects):
+            end = max(end, scene.frame_end)  # Never cut another object's movement short.
+        scene.frame_end = int(args.get("last_frame", end))
     scene.frame_set(scene.frame_start)
     return "{:s} has poses at frames {!s}".format(obj.name, frames)
 
@@ -439,25 +484,36 @@ def _set_render(args):
 
 
 def _look(_args):
-    """A small, quick render. Render settings are put back afterwards."""
+    """A small, quick render. The scene and its settings are left as they were."""
     context = bpy.context
     scene = context.scene
-    if scene.camera is None:
-        lighting.add_framing_camera(context)
     render = scene.render
+    output = render.image_settings
+    temporary = lighting.add_framing_camera(context) if scene.camera is None else None
     path = os.path.join(bpy.app.tempdir, "assistant_look.png")
-    saved_render = {name: getattr(render, name) for name in ("engine", "resolution_percentage", "filepath")}
-    saved_format = render.image_settings.file_format
+    # Compositing is off so that a File Output node cannot write anywhere.
+    saved = {name: getattr(render, name) for name in
+             ("engine", "resolution_percentage", "filepath", "use_compositing", "use_sequencer")}
+    saved_media, saved_format = output.media_type, output.file_format
     try:
+        quality.previewing = True
         render.engine = 'BLENDER_EEVEE'
         render.resolution_percentage = max(1, min(100, round(64000 / max(render.resolution_x, 1))))
-        render.image_settings.file_format = 'PNG'
+        render.use_compositing = render.use_sequencer = False
+        output.media_type = 'IMAGE'
+        output.file_format = 'PNG'
         render.filepath = path
         bpy.ops.render.render(write_still=True)
     finally:
-        for name, value in saved_render.items():
+        quality.previewing = False
+        for name, value in saved.items():
             setattr(render, name, value)
-        render.image_settings.file_format = saved_format
+        output.media_type = saved_media
+        output.file_format = saved_format
+        if temporary is not None:
+            data = temporary.data
+            bpy.data.objects.remove(temporary)
+            bpy.data.cameras.remove(data)
     with open(path, "rb") as handle:
         data = base64.b64encode(handle.read()).decode("ascii")
     return "picture through the camera", data
@@ -491,11 +547,14 @@ _RUN = {
 }
 
 
-def run(name, arguments):
-    """``(text, image or None, is_error)`` for one call."""
+def prepare(name, arguments):
+    """
+    The arguments a call would really run with, and the names of those it ignores.
+    Raises :class:`ToolError` if the call cannot run. Changes nothing.
+    """
     tool = _BY_NAME.get(name)
     if tool is None:
-        return "there is no tool called {!r}".format(name), None, True
+        raise ToolError("there is no tool called {!r}".format(name))
     try:
         arguments = _coerce(arguments, tool["parameters"])
         ignored = []
@@ -504,29 +563,73 @@ def run(name, arguments):
             ignored = sorted(key for key in arguments if key not in known)
             arguments = {key: value for key, value in arguments.items() if key in known}
         _validate(arguments, tool["parameters"], "arguments")
+    except ToolError:
+        raise
+    except Exception as ex:
+        raise ToolError("the arguments could not be read: {!s}".format(ex)) from None
+    if name == "run_python":
+        # One kind of line end, so that what is shown is what runs.
+        arguments["code"] = arguments["code"].replace("\r\n", "\n").replace("\r", "\n")
+    return arguments, ignored
+
+
+def execute(name, arguments):
+    """``(text, image or None, is_error, may_have_changed_something_before_failing)``."""
+    try:
+        arguments, ignored = prepare(name, arguments)
+    except ToolError as ex:
+        return str(ex), None, True, False
+    try:
         # Sizes and positions of just-changed objects are stale until this.
         bpy.context.view_layer.update()
         result = _RUN[name](arguments)
     except ToolError as ex:
-        return str(ex), None, True
+        # The tools check before they touch anything; only a script can stop half way.
+        return str(ex), None, True, name == "run_python"
     except Exception as ex:
         traceback.print_exc()
-        return "{:s}: {!s}".format(type(ex).__name__, ex), None, True
+        return "{:s}: {!s}".format(type(ex).__name__, ex), None, True, True
     text, image = result if isinstance(result, tuple) else (result, None)
     if ignored:
         text += " (this tool has no {:s}, ignored)".format(", ".join(ignored))
-    return text, image, False
+    return text, image, False, False
+
+
+def run(name, arguments):
+    """``(text, image or None, is_error)`` for one call."""
+    return execute(name, arguments)[:3]
+
+
+def one_line(value):
+    """Text from a model or a scene, with nothing that could start a new line."""
+    return " ".join(str(value).split())
 
 
 def describe(name, arguments):
-    """One line for the transcript."""
-    target = arguments.get("name") or ", ".join(map(str, arguments.get("names", [])))
+    """
+    One line saying what a call does, for the transcript and the approval question.
+    Built only from arguments the tool uses, never from the model's own account of it.
+    """
+    tool = _BY_NAME.get(name)
+    if tool is None or not isinstance(arguments, dict):
+        return "Using a tool that cannot run"
+    args = {key: value for key, value in arguments.items() if key in tool["parameters"].get("properties", {})}
     words = {
-        "get_scene": "Looking at the scene", "add_object": "Adding " + str(arguments.get("shape", "")).lower(),
+        "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
         "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating",
         "set_render": "Setting up the render", "look": "Taking a look", "check_scene": "Checking the scene",
         "run_python": "Running a script",
-    }.get(name, name)
-    return (words + " " + str(target)).strip() if target else words
+    }[name]
+    if name in {"delete_objects", "set_material"}:
+        names = args.get("names", [])
+        target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
+    else:
+        target = one_line(args.get("name", ""))
+    text = (words + " " + target).strip()
+    if name == "update_object":
+        changes = [key.replace("_", " ") for key in args if key != "name"]
+        if changes:
+            text += " ({:s})".format(", ".join(changes))
+    return text
