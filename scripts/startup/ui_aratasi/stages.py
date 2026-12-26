@@ -40,11 +40,16 @@ _DETAIL_TARGET = {"LIGHT": 64, "BALANCED": 100, "STRONG": 160}
 _VERTEX_LIMIT = {"LIGHT": 400_000, "BALANCED": 1_500_000, "STRONG": 6_000_000}
 
 
+def workspace_stage(workspace):
+    """The stage a workspace is for, or None for one we do not know."""
+    return workspace.get(_WORKSPACE_TAG) or _KNOWN_WORKSPACES.get(workspace.name)
+
+
 def current_stage(context):
     workspace = context.workspace
     if workspace is None:
         return 'MODEL'
-    stage = workspace.get(_WORKSPACE_TAG) or _KNOWN_WORKSPACES.get(workspace.name)
+    stage = workspace_stage(workspace)
     if stage:
         return stage
     return {'SCULPT': 'SCULPT', 'PAINT_TEXTURE': 'PAINT', 'POSE': 'ANIMATE'}.get(context.mode, 'MODEL')

@@ -23,7 +23,8 @@ def _draw_left(self, context):
     if screen.show_fullscreen:
         layout.operator("screen.back_to_previous", icon='SCREEN_BACK', text="Back")
     else:
-        current = stages.current_stage(context)
+        # Nothing is highlighted in a workspace that is not one of the stages.
+        current = stages.workspace_stage(context.workspace) if context.workspace else None
         row = layout.row(align=True)
         for key, label, _ in stages.STAGES:
             row.operator("aratasi.stage", text=label, depress=(key == current)).stage = key

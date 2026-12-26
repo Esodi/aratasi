@@ -88,6 +88,11 @@ def tour():
         yield 0.6
     yield 2.5
     shot("04_model_chair")
+    in_view(lambda: bpy.ops.object.mode_set(mode='EDIT'))
+    yield 1.0
+    shot("23_edit_points")
+    in_view(lambda: bpy.ops.object.mode_set(mode='OBJECT'))
+    yield 0.5
 
     in_view(lambda: bpy.ops.wm.call_menu(name="ARATASI_MT_app"))
     yield 1.0
@@ -210,6 +215,14 @@ def tour():
     with bpy.context.temp_override(window=windows[-1]):
         bpy.ops.screen.screenshot(filepath=os.path.join(OUT, "21_rendered.png"))
     print("SHOT 21_rendered")
+
+    # A template brings its own screens: they are left as they are.
+    bpy.ops.wm.read_homefile(app_template="2D_Animation")
+    yield 3.0
+    area = next(a for a in window().screen.areas if a.type == 'PROPERTIES')
+    with bpy.context.temp_override(window=window(), area=area):
+        check("a template keeps its own tool settings", not state.column_fits(bpy.context))
+    shot("24_template_2d")
 
 
 steps = tour()

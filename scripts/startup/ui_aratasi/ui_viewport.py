@@ -7,7 +7,7 @@
 import bpy
 from bpy.app.translations import contexts as i18n_contexts, pgettext_iface as iface_
 
-from . import hooks, stages
+from . import hooks, stages, state
 
 _BRUSHES = "brushes/essentials_brushes-mesh_{:s}.blend/Brush/{:s}"
 
@@ -90,7 +90,7 @@ def _transform_tools(rail):
 
 def _tool_rail(self, context, original):
     mode = context.mode
-    if mode not in {'OBJECT', 'EDIT_MESH', 'SCULPT', 'PAINT_TEXTURE', 'POSE'}:
+    if mode not in state.OUR_MODES:
         original(self, context)  # Curves, weight painting and so on keep their full toolbars.
         return
 
@@ -115,10 +115,10 @@ def _tool_rail(self, context, original):
         _transform_tools(rail)
         rail.gap()
         col.operator("wm.call_menu", text=rail.text("Add"), icon='ADD').name = "VIEW3D_MT_mesh_add"
-        rail.tool("Extrude", "builtin.extrude_region", "ops.mesh.extrude_region_move")
+        rail.tool("Pull", "builtin.extrude_region", "ops.mesh.extrude_region_move")
         rail.tool("Inset", "builtin.inset_faces", "ops.mesh.inset")
         rail.tool("Round", "builtin.bevel", "ops.mesh.bevel")
-        rail.tool("Cut loop", "builtin.loop_cut", "ops.mesh.loopcut_slide")
+        rail.tool("Slice", "builtin.loop_cut", "ops.mesh.loopcut_slide")
         rail.gap()
         col.operator("object.mode_set", text=rail.text("Done"), icon='CHECKMARK').mode = 'OBJECT'
     elif mode == 'SCULPT':

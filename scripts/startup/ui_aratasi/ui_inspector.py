@@ -308,7 +308,9 @@ class ARATASI_PT_side(bpy.types.Panel):
 
     @classmethod
     def poll(cls, context):
-        return context.area is not None and context.area.type == 'PROPERTIES' and state.is_simple()
+        if context.area is None or context.area.type != 'PROPERTIES' or not state.is_simple():
+            return False
+        return state.column_fits(context) or state.data["assistant_enabled"]
 
     def draw(self, context):
         layout = self.layout
@@ -326,6 +328,8 @@ class ARATASI_PT_side(bpy.types.Panel):
         if state.data["assistant_enabled"]:
             assistant.draw_panel(layout, context)
             layout.separator()
+        if not state.column_fits(context):
+            return
         if state.data["guide"]:
             _draw_guide(layout, context)
             layout.separator()
@@ -347,15 +351,16 @@ class ARATASI_MT_materials(bpy.types.Menu):
 
 
 def _properties_header(self, context, original):
-    if context.space_data.context != 'TOOL':
+    if context.space_data.context != 'TOOL' or not state.column_fits(context):
         original(self, context)
         return
     self.layout.label(text=stages.LABELS[stages.current_stage(context)])
 
 
 def _properties_tabs(self, context, original):
-    if context.space_data.context != 'TOOL':
-        # Another tab, for example in a file made elsewhere: keep the tabs, so there is a way back.
+    if context.space_data.context != 'TOOL' or not state.column_fits(context):
+        # Not our column, for example another tab in a file made elsewhere: keep the tabs,
+        # so there is a way back.
         original(self, context)
         return
     col = self.layout.column()

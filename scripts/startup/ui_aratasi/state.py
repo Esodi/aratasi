@@ -77,6 +77,17 @@ def is_simple():
     return data["interface"] == "SIMPLE"
 
 
+# The modes our tool rail and settings column are made for. Elsewhere, such as drawing with
+# Grease Pencil or editing curves, the built-in tool settings are the ones that do the job.
+OUR_MODES = frozenset({'OBJECT', 'EDIT_MESH', 'SCULPT', 'PAINT_TEXTURE', 'POSE'})
+
+
+def column_fits(context):
+    """Whether the right hand column shows our settings here."""
+    # An application template, such as 2D Animation, brings its own set of tools.
+    return is_simple() and context.mode in OUR_MODES and not context.preferences.app_template
+
+
 def redraw():
     """Redraw every area, after something shown in several places has changed."""
     manager = bpy.context.window_manager
