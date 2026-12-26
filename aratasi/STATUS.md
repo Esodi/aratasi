@@ -1,0 +1,92 @@
+# aratasi status, 2026-12-26
+
+## Where things stand
+
+- The aratasi interface and assistant are written and pass their tests.
+- The work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me not to.
+- GitHub has two earlier commits (the rename and the build workflow). A cloud build of those two was still
+  running when this was written: https://github.com/Esodi/aratasi/actions/runs/51953739067
+
+## What you get
+
+- **Six stages** along the top: Model, Sculpt, Paint, Animate, Light, Render, each with a short labelled tool rail.
+- **One column on the right** with only what the stage needs. "All settings" brings back every control.
+- **A guided first project**: chair, head, room or bouncing ball, each step by hand or with "Do it for me".
+- **Render quality in three choices** (Draft, Good, Best), with time estimates learned from your own renders.
+- **Health checks**, such as a missing camera, no light, a lamp hidden inside an object, or rendering on the
+  processor when a graphics card is there.
+- **An assistant**, off until you turn it on. It can use Claude (online, needs your API key) or a model running
+  on this computer (Ollama). It asks before running any script and saves a copy of your file before changes.
+  A script you allow can do anything a program on your computer can, so allow only one you understand.
+- Its own theme, font and welcome screen. The files live in `scripts/startup/ui_aratasi/`, so merging new
+  Blender releases should not conflict.
+
+## A second review of the assistant
+
+I had a separate reviewer read the assistant's code. It found real problems, which are now fixed and tested:
+
+- After "Go back to before", saving wrote into a temporary folder that is later cleared out. The earlier copy
+  now opens as a new file beside yours.
+- The question "May the assistant do this?" could show the model's own description instead of what would
+  happen. It is now written from the real action.
+- A long line in a script was cut off at the edge of the panel. Lines now wrap, and a script too long for the
+  panel has to be opened before "Allow" works.
+- The assistant could change the scene while you were rendering or sculpting. It now waits.
+- Smaller ones: a redirect could have carried your API key to another address, some online Ollama models were
+  offered as local, and the assistant's preview render could change your scene.
+
+Checks run on the official Blender 5.2.6 with these scripts: assistant 144, actions 117, screens 17, all passed.
+
+## Measured
+
+On your i7-12700H, processor only, 16 threads, one 1280x720 scene, one run each:
+
+| Quality | Time | Against the default settings |
+| --- | --- | --- |
+| Default settings | 133 s | |
+| Best | 127 s | about the same |
+| Good | 31 s | 4.3 times as fast, pictures look the same (differs by 0.3 of 255) |
+| Draft | 3 s | half size and noisier |
+
+The speed comes from better settings, not from a faster render engine. The graphics card was not measured,
+because your own renders were using it. Measure it with `aratasi/tools/benchmark.py`.
+
+## What it does not do
+
+- **Most of Blender's deeper weaknesses are untouched**: a slow viewport in heavy scenes, very high detail
+  sculpting, large simulations, precision for engineering, and its open bugs. Those are in the C++ core. What
+  is addressed is mainly that it is hard to learn, plus render setup and some common mistakes.
+- **It is not a text-to-3D generator.** The assistant builds with shapes, materials, lights, animation and
+  Python.
+- **No request has been sent to Claude.** That needs your key and costs money. The assistant was tested
+  against a stand-in server.
+- **Small local models are weak at this.** `llama3.2` (3B) calls the tools, but often with wrong details.
+- **Not every trace of Blender is gone.** "Every control" is Blender's own interface, some tooltips and
+  settings pages name Blender, files are still `.blend`, and the licence requires the credit in About.
+
+## Decisions I made for you
+
+- Newcomers first, keeping Blender's familiar shortcuts as the default, with a mouse-first option.
+- The assistant is off by default and uses Claude Opus 5.6 when turned on. Claude Opus 5.6 needs 30-day data
+  retention on the account.
+- Built-in screens are replaced while the program runs, instead of editing Blender's files. If one of ours
+  fails, the built-in one is shown.
+
+## Waiting for you
+
+1. Try it and tell me what feels wrong.
+2. Say when I may push. A push also starts a new cloud build.
+3. If you want the assistant checked with Claude, add your API key in its panel.
+4. The logo and branding have not had your approval yet.
+
+## For development
+
+```powershell
+cd aratasi/tests
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_load.py
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_actions.py
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_assistant.py
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_screens.py -Window   # saves a picture of every screen
+```
+
+`aratasi/tools/build_layout.py` rebuilds the six workspaces.
