@@ -53,6 +53,23 @@ jobs:
           cmake -S . -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_WINDOWS_RELEASE_PDB=OFF -DWITH_WINDOWS_RELEASE_STRIPPED_PDB=OFF "-DCMAKE_INSTALL_PREFIX=%WORK%/install" || exit /b 1
           cmake --build ../build --target install || exit /b 1
 
+      # Compiling the graphics card kernels needs vendor toolkits and many hours. They come from the
+      # official release of the same version instead: keep the two in step when the base moves.
+      - name: Add the graphics card render kernels
+        shell: pwsh
+        working-directory: ${{ env.WORK }}
+        run: |
+          $name = 'blender-5.2.6-windows-x64'
+          curl.exe -sSfL -o official.zip "https://download.blender.org/release/Blender5.2/$name.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $expected = '005457c5228eb777adadc3587a8d8eef864cac730b92001f6cffd1918c1f033e'
+          if ((Get-FileHash official.zip -Algorithm SHA256).Hash -ne $expected) { throw 'The download does not match' }
+          New-Item -ItemType Directory official | Out-Null
+          tar -xf official.zip -C official
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -Recurse -Force "official/$name/5.2/scripts/addons_core/cycles/lib" install/5.2/scripts/addons_core/cycles/
+          Remove-Item -Recurse -Force official, official.zip
+
       - name: Smoke test
         shell: pwsh
         working-directory: ${{ env.WORK }}/install
