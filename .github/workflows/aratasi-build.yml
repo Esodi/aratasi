@@ -1,0 +1,82 @@
+name: aratasi Windows build
+
+on:
+  push:
+    branches: [aratasi]
+    paths-ignore: ["**.md", "aratasi/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aratasi-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 355
+    steps:
+      - name: Pick the drive with the most free space
+        shell: pwsh
+        run: |
+          $drives = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -gt 0 }
+          $drives | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+          $best = $drives | Sort-Object Free -Descending | Select-Object -First 1
+          "WORK=$($best.Name):/aratasi-work" >> $env:GITHUB_ENV
+
+      - name: Clone
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          $env:GIT_LFS_SKIP_SMUDGE = '1'
+          git clone --depth 1 --branch $env:GITHUB_REF_NAME "https://github.com/$env:GITHUB_REPOSITORY.git" "$env:WORK/src"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Fetch libraries and large files
+        shell: pwsh
+        working-directory: ${{ env.WORK }}/src
+        run: |
+          python build_files/utils/make_update.py --no-blender
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The GitHub fork holds no LFS objects; make_update added this fallback.
+          git lfs pull lfs-fallback
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
+
+      - name: Configure and build
+        shell: cmd
+        working-directory: ${{ env.WORK }}/src
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S . -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_WINDOWS_RELEASE_PDB=OFF -DWITH_WINDOWS_RELEASE_STRIPPED_PDB=OFF "-DCMAKE_INSTALL_PREFIX=%WORK%/install" || exit /b 1
+          cmake --build ../build --target install || exit /b 1
+
+      - name: Smoke test
+        shell: pwsh
+        working-directory: ${{ env.WORK }}/install
+        run: |
+          if (-not (Test-Path ./aratasi-launcher.exe)) { throw 'aratasi-launcher.exe is missing' }
+          $script = @'
+          import bpy
+          settings = bpy.utils.resource_path('USER')
+          print('settings folder:', settings)
+          assert 'Aratasi' in settings, settings
+          scene = bpy.context.scene
+          scene.render.engine = 'CYCLES'
+          scene.cycles.samples = 4
+          scene.render.resolution_x = scene.render.resolution_y = 64
+          bpy.ops.render.render()
+          print('test render finished')
+          '@
+          $script | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/smoke.py"
+          ./aratasi.exe --background --factory-startup --python-exit-code 1 --python "$env:RUNNER_TEMP/smoke.py"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: aratasi-windows-x64
+          path: ${{ env.WORK }}/install
+          retention-days: 7
