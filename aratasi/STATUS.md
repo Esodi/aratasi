@@ -1,23 +1,27 @@
 # aratasi status, 2026-12-26
 
-## Where things stand
-
-- The aratasi interface and assistant are written and pass their tests.
-- The work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me not to.
-- GitHub has two earlier commits (the rename and the build workflow). A cloud build of those two was still
-  running when this was written: https://github.com/Esodi/aratasi/actions/runs/51953739067
-
 ## Try it
 
-In PowerShell, from the project folder. It needs a Blender 5.2 program; a copy of the official 5.2.6 is in a
-temporary folder for now (a restart or cleanup may remove it):
+Double-click **`C:\Users\HP VICTUS\Documents\Projects\aratasi-preview\aratasi-launcher.exe`**
 
-```powershell
-.\aratasi\tools\try.ps1 -Exe "$env:LOCALAPPDATA\Temp\claude\s\863047896338\scratchpad\blender526\app\blender-5.2.6-windows-x64\blender.exe"
-```
+It is aratasi with its own name, icon, splash picture and interface. It keeps its settings in
+`%APPDATA%\Aratasi`, separate from your Blender.
 
-This uses its own settings folder and leaves your Blender alone. The title bar, icon and splash picture still
-say Blender until there is an aratasi build. Your C: drive is nearly full (about 3.6 GB free).
+**One shortfall: no OptiX.** Your RTX 3060 renders through the older CUDA path, which is usually a good deal
+slower. The cloud build did not have NVIDIA's OptiX headers. I have changed the build file to fetch them, but
+that only takes effect, and can only be tested, with the next build. AMD ray tracing and Intel graphics cards
+are not switched on either.
+
+## Where things stand
+
+- The cloud build succeeded (1 hour 40 minutes): https://github.com/Esodi/aratasi/actions/runs/51953739067
+- It was built from what GitHub had (the rename and the build workflow). I added the new interface and the
+  graphics card kernels (from the official Blender 5.2.6) to the copy on your PC.
+- On that copy: load check passed, actions 117, assistant 144, screens 17, all passed. A normal start works
+  twice over, and a small CUDA render ran on the RTX 3060.
+- All later work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me
+  not to.
+- The copy takes 0.8 GB. Your C: drive is nearly full (about 3.4 GB free).
 
 ## What you get
 
@@ -47,11 +51,9 @@ I had a separate reviewer read the assistant's code. It found real problems, whi
 - Smaller ones: a redirect could have carried your API key to another address, some online Ollama models were
   offered as local, and the assistant's preview render could change your scene.
 
-Checks run on the official Blender 5.2.6 with these scripts: assistant 144, actions 117, screens 17, all passed.
-
 ## Measured
 
-On your i7-12700H, processor only, 16 threads, one 1280x720 scene, one run each:
+On your i7-12700H, processor only, with the official Blender 5.2.6, 16 threads, one 1280x720 scene, one run each:
 
 | Quality | Time | Against the default settings |
 | --- | --- | --- |
@@ -87,7 +89,7 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 ## Waiting for you
 
 1. Try it and tell me what feels wrong.
-2. Say when I may push. A push also starts a new cloud build.
+2. Say when I may push. A push also starts a new cloud build, which should add OptiX.
 3. If you want the assistant checked with Claude, add your API key in its panel.
 4. The logo and branding have not had your approval yet.
 
@@ -101,4 +103,5 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_screens.py -Window   # saves a picture of every screen
 ```
 
+`aratasi/tools/try.ps1 -Exe <Blender 5.2 program>` opens the repository's current scripts with their own settings.
 `aratasi/tools/build_layout.py` rebuilds the six workspaces.
