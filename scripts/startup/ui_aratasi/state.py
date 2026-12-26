@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Settings that belong to aratasi, kept in ``aratasi.json`` beside the preferences."""
+
+import json
+import os
+
+import bpy
+
+DEFAULTS = {
+    "interface": "SIMPLE",  # 'SIMPLE' is the aratasi screens, 'FULL' shows every control.
+    "first_run_done": False,
+    "project": "FURNITURE",  # What the person said they want to make first.
+    "guide": True,
+    "use_gpu": True,
+    "keys": "CLASSIC",
+    "quality": "GOOD",
+    "profile": "AUTO",
+    "theme_version": 0,
+    "assistant_enabled": False,
+    "assistant_provider": "anthropic",
+    "assistant_model_anthropic": "claude-opus-5-6",
+    "assistant_model_ollama": "",
+    "assistant_ask_first": False,
+    "assistant_key": "",  # Encrypted on Windows, see assistant/secrets.py.
+    "render_history": [],  # [{"quality", "device", "megapixels", "seconds"}]
+}
+
+data = dict(DEFAULTS)
+
+
+def path():
+    return os.path.join(bpy.utils.user_resource('CONFIG'), "aratasi.json")
+
+
+def load():
+    data.clear()
+    data.update(DEFAULTS)
+    try:
+        with open(path(), encoding="utf-8") as handle:
+            stored = json.load(handle)
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as ex:
+        print("aratasi: ignoring unreadable settings file:", ex)
+        return
+    if isinstance(stored, dict):
+        for key, value in stored.items():
+            if key in DEFAULTS and isinstance(value, type(DEFAULTS[key])):
+                data[key] = value
+
+
+def save():
+    # Factory startup (used by tests and troubleshooting) must not touch saved settings.
+    if bpy.app.factory_startup:
+        return
+    target = path()
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        temporary = target + ".new"
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+        os.replace(temporary, target)
+    except OSError as ex:
+        print("aratasi: could not save settings:", ex)
+
+
+def put(key, value):
+    if data.get(key) != value:
+        data[key] = value
+        save()
+
+
+def is_simple():
+    return data["interface"] == "SIMPLE"
+
+
+def redraw():
+    """Redraw every area, after something shown in several places has changed."""
+    manager = bpy.context.window_manager
+    if manager is None:
+        return
+    for window in manager.windows:
+        for area in window.screen.areas:
+            area.tag_redraw()
+        # Top bar and status bar are global areas, not part of ``screen.areas``.
+        window.workspace.status_text_set_internal(None)
+    # The top bar is only repainted for certain events. Setting this preference to what
+    # it already is sends one of them, without marking the preferences as changed.
+    preferences = bpy.context.preferences
+    dirty = preferences.is_dirty
+    preferences.view.show_statusbar_memory = preferences.view.show_statusbar_memory
+    preferences.is_dirty = dirty

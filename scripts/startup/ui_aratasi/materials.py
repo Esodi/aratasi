@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+Ready-made materials. All are procedural, so they cost almost no graphics
+memory and need no downloaded pictures.
+"""
+
+import bpy
+
+# key: (label, base colour as sRGB hex, roughness, metallic, pattern, extra inputs)
+PRESETS = {
+    'OAK': ("Oak wood", "#C29661", 0.45, 0.0, 'WOOD', {}),
+    'WALNUT': ("Walnut wood", "#6B4A30", 0.4, 0.0, 'WOOD', {}),
+    'PAINT': ("Painted white", "#F3F1EA", 0.35, 0.0, None, {}),
+    'PINE': ("Painted green", "#17664F", 0.35, 0.0, None, {}),
+    'PLASTIC': ("Glossy plastic", "#FF5A6E", 0.18, 0.0, None, {}),
+    'METAL': ("Brushed steel", "#B9BEC2", 0.32, 1.0, 'BRUSHED', {}),
+    'GOLD': ("Gold", "#E8B65A", 0.22, 1.0, None, {}),
+    'STONE': ("Stone", "#8E8B85", 0.85, 0.0, 'STONE', {}),
+    'FABRIC': ("Cloth", "#4A6A8A", 0.95, 0.0, 'STONE', {"Sheen Weight": 0.6}),
+    'CLAY': ("Clay", "#B9795A", 0.75, 0.0, None, {}),
+    'RUBBER': ("Black rubber", "#1B1D1F", 0.7, 0.0, None, {}),
+    'GLASS': ("Glass", "#EAF4F2", 0.03, 0.0, None, {"Transmission Weight": 1.0, "IOR": 1.45}),
+}
+
+_TAG = "aratasi_material"
+
+
+def srgb_to_linear(value):
+    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def linear_to_srgb(value):
+    return value * 12.92 if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055
+
+
+def hex_color(text, alpha=1.0):
+    """Linear RGBA from ``#RRGGBB``."""
+    text = text.lstrip("#")
+    if len(text) != 6:
+        raise ValueError("colour must look like #RRGGBB, not {!r}".format(text))
+    return tuple(srgb_to_linear(int(text[i:i + 2], 16) / 255) for i in (0, 2, 4)) + (alpha,)
+
+
+def _principled(material):
+    if material.node_tree is None:
+        material.use_nodes = True
+    tree = material.node_tree
+    node = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if node is None:
+        node = tree.nodes.new("ShaderNodeBsdfPrincipled")
+        output = next((n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+        if output is None:
+            output = tree.nodes.new("ShaderNodeOutputMaterial")
+        tree.links.new(node.outputs[0], output.inputs["Surface"])
+    return tree, node
+
+
+def _add_pattern(tree, bsdf, color, pattern):
+    """Vary the base colour with noise, stretched into grain for wood and brushed metal."""
+    coords = tree.nodes.new("ShaderNodeTexCoord")
+    mapping = tree.nodes.new("ShaderNodeMapping")
+    noise = tree.nodes.new("ShaderNodeTexNoise")
+    ramp = tree.nodes.new("ShaderNodeValToRGB")
+    coords.location = (-1100, 200)
+    mapping.location = (-900, 200)
+    noise.location = (-700, 200)
+    ramp.location = (-450, 200)
+
+    scale, detail, spread = {
+        'WOOD': ((1.5, 18.0, 18.0), 6.0, 0.55),
+        'BRUSHED': ((1.0, 60.0, 60.0), 3.0, 0.12),
+        'STONE': ((9.0, 9.0, 9.0), 8.0, 0.4),
+    }[pattern]
+    mapping.inputs["Scale"].default_value = scale
+    noise.inputs["Scale"].default_value = 1.0
+    noise.inputs["Detail"].default_value = detail
+
+    elements = ramp.color_ramp.elements
+    elements[0].position = 0.3
+    elements[0].color = tuple(c * (1.0 - spread) for c in color[:3]) + (1.0,)
+    elements[1].position = 0.7
+    elements[1].color = tuple(min(c * (1.0 + spread * 0.4), 1.0) for c in color[:3]) + (1.0,)
+
+    tree.links.new(coords.outputs["Object"], mapping.inputs["Vector"])
+    tree.links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    tree.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    tree.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+
+
+def create(name, color, roughness=0.5, metallic=0.0, pattern=None, extra=None):
+    """A new Principled material. ``color`` is linear RGBA."""
+    material = bpy.data.materials.new(name)
+    tree, bsdf = _principled(material)
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = metallic
+    for socket, value in (extra or {}).items():
+        if socket in bsdf.inputs:
+            bsdf.inputs[socket].default_value = value
+    if pattern:
+        _add_pattern(tree, bsdf, color, pattern)
+    # What Solid view shows.
+    material.diffuse_color = color
+    material.roughness = roughness
+    material.metallic = metallic
+    return material
+
+
+def preset(key):
+    """The shared material for a preset, made on first use."""
+    label, color, roughness, metallic, pattern, extra = PRESETS[key]
+    for material in bpy.data.materials:
+        if material.get(_TAG) == key and material.library is None:
+            return material
+    material = create(label, hex_color(color), roughness, metallic, pattern, extra)
+    material[_TAG] = key
+    return material
+
+
+def assign(obj, material):
+    """Give the whole object one material."""
+    if obj.data is None or not hasattr(obj.data, "materials"):
+        raise ValueError("{:s} cannot have a material".format(obj.name))
+    materials = obj.data.materials
+    if not materials:
+        materials.append(material)
+    else:
+        for index in range(len(materials)):
+            materials[index] = material
+
+
+def base_color_socket(material):
+    """The unlinked Base Color of a material, or ``None``."""
+    tree = material and material.node_tree
+    if not tree:
+        return None
+    node = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if node is None or node.inputs["Base Color"].is_linked:
+        return None
+    return node.inputs["Base Color"]

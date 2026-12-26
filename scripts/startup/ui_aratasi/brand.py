@@ -1,0 +1,177 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""Colours, typeface and logo."""
+
+import os
+
+import bpy
+import bpy.utils.previews
+
+from .materials import hex_color
+
+SUMI = "#111619"  # Ink: the darkest surfaces and text on green.
+PANEL = "#161D21"
+RAISED = "#222C31"
+LINE = "#2C383E"
+VIEW = "#1D262A"
+GRID = "#2D383E"
+WASHI = "#F3F1EA"  # Paper: text.
+MUTED = "#A9B4B0"
+MOEGI = "#B5E550"  # Sprout green: selection and the main action.
+ACTIVE = "#D6F59A"
+AMBER = "#F2B84B"  # Something needs attention.
+BENI = "#FF5A6E"  # Errors.
+
+# Raise when the colours change, so existing installations get them once.
+THEME_VERSION = 1
+
+_ASSETS = os.path.join(os.path.dirname(__file__), "assets")
+FONT = os.path.join(_ASSETS, "AtkinsonHyperlegibleNext.ttf")
+
+_previews = None
+
+# Blender's default accent and selection colours, by their sRGB value.
+_REPLACE = {
+    "4772B3": MOEGI,  # Selected buttons and fields.
+    "71A8FF": MOEGI,  # Text cursors.
+    "ED5700": MOEGI,  # Selected objects.
+    "FF8500": MOEGI,  # Selected points, edges and faces.
+    "FF8C00": MOEGI,
+    "FFA028": ACTIVE,  # The active object.
+    "FFAF23": ACTIVE,
+}
+
+
+BAR = "#2C6B4F"
+
+
+def _rgb(text):
+    text = text.lstrip("#")
+    return [int(text[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+
+
+def _tinted(rgb):
+    """Shift neutral greys towards the brand: cool in the darks, warm paper in the lights."""
+    value = sum(rgb) / 3
+    if value < 0.5:
+        return [value * 0.88, value * 1.03, value * 1.12]
+    return [min(value * 1.01, 1.0), value * 1.005, value * 0.975]
+
+
+def _recolor(struct, depth=0):
+    for prop in struct.bl_rna.properties:
+        name = prop.identifier
+        if name == "rna_type":
+            continue
+        if prop.type == 'POINTER':
+            child = getattr(struct, name)
+            if child is not None and depth < 4:
+                _recolor(child, depth + 1)
+            continue
+        if prop.type != 'FLOAT' or prop.subtype not in {'COLOR', 'COLOR_GAMMA'} or prop.is_readonly:
+            continue
+        value = list(getattr(struct, name))
+        if len(value) < 3:
+            continue
+        rgb = value[:3]
+        key = "".join("{:02X}".format(int(c * 255 + 0.5)) for c in rgb)
+        if key in _REPLACE:
+            value[:3] = _rgb(_REPLACE[key])
+        elif max(rgb) - min(rgb) < 0.012 and 0.02 < max(rgb) < 0.98:
+            value[:3] = _tinted(rgb)
+        else:
+            continue
+        setattr(struct, name, value)
+
+
+def _put(struct, path, color):
+    """Set one theme colour if this version still has it, keeping its transparency."""
+    *parents, name = path.split(".")
+    for part in parents:
+        struct = getattr(struct, part, None)
+        if struct is None:
+            return
+    value = getattr(struct, name, None)
+    if value is None:
+        return
+    new = _rgb(color)
+    if len(value) == 4:
+        new.append(value[3])
+    setattr(struct, name, new)
+
+
+def apply_theme():
+    preferences = bpy.context.preferences
+    theme = preferences.themes[0]
+    _recolor(theme)
+
+    interface = theme.user_interface
+    # Green buttons need dark text and icons. Not the backgrounds of pop-ups and
+    # tooltips: their titles are drawn with this colour on a dark panel.
+    for name in dir(interface):
+        widget = getattr(interface, name)
+        if name in {"wcol_menu_back", "wcol_tooltip", "wcol_progress"}:
+            continue
+        if not name.startswith("wcol_") or not hasattr(widget, "inner_sel") or not hasattr(widget, "text_sel"):
+            continue
+        if "".join("{:02X}".format(int(c * 255 + 0.5)) for c in widget.inner_sel[:3]) == MOEGI[1:]:
+            widget.text_sel = _rgb(SUMI)
+
+    for path, color in (
+            ("view_3d.space.gradients.high_gradient", VIEW),
+            ("view_3d.space.gradients.gradient", VIEW),
+            ("view_3d.grid", GRID),
+            ("topbar.space.header", SUMI),
+            ("topbar.space.back", SUMI),
+            ("statusbar.space.header", SUMI),
+            ("statusbar.space.back", SUMI),
+            ("properties.space.back", PANEL),
+            ("properties.space.header", PANEL),
+            ("outliner.space.back", PANEL),
+            ("outliner.space.header", PANEL),
+            ("view_3d.space.header", PANEL),
+            # Light text runs across the filled and the empty part of progress bars.
+            ("user_interface.wcol_progress.item", BAR),
+    ):
+        _put(theme, path, color)
+    preferences.is_dirty = True
+
+
+def theme_is_upstream_default():
+    color = bpy.context.preferences.themes[0].user_interface.wcol_regular.inner_sel
+    return "".join("{:02X}".format(int(c * 255 + 0.5)) for c in color[:3]) == "4772B3"
+
+
+def apply_font():
+    view = bpy.context.preferences.view
+    if not view.font_path_ui and os.path.exists(FONT):
+        view.font_path_ui = FONT
+
+
+def logo_icon():
+    """Icon identifier of the logo, for ``layout.operator(..., icon_value=)``."""
+    if _previews is None or "mark" not in _previews:
+        return 0
+    return _previews["mark"].icon_id
+
+
+def color(name):
+    """Linear RGBA of one of the brand colours above."""
+    return hex_color(globals()[name])
+
+
+def register():
+    global _previews
+    _previews = bpy.utils.previews.new()
+    path = os.path.join(_ASSETS, "mark.png")
+    if os.path.exists(path):
+        _previews.load("mark", path, 'IMAGE')
+
+
+def unregister():
+    global _previews
+    if _previews is not None:
+        bpy.utils.previews.remove(_previews)
+        _previews = None

@@ -115,3 +115,6 @@ scripts/modules/_bpy_internal/assets/remote_library/*_openapi.py linguist-genera
 # uploads to public forks.
 release/datafiles/splash.png -filter -diff -merge -text
 aratasi/branding/**/*.png -filter -diff -merge -text
+
+# aratasi interface assets stay in Git itself: GitHub refuses new LFS uploads to a public fork.
+scripts/startup/ui_aratasi/assets/** -filter -diff -merge -text

@@ -487,6 +487,11 @@ def main():
     if not args.install:
         return
 
+    # The logo button in the top bar (square, so it is not stretched).
+    interface = ROOT / "scripts" / "startup" / "ui_aratasi" / "assets"
+    interface.mkdir(parents=True, exist_ok=True)
+    raster(transform(mark("dark"), 1.0, -7, -8.5), 87, 87, 64).save(interface / "mark.png")
+
     datafiles = ROOT / "release" / "datafiles"
     splash_image.save(datafiles / "splash.png")
     # Same file names, canvas sizes and icon identifiers as upstream, so add-ons
