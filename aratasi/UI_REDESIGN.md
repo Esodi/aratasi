@@ -24,9 +24,9 @@ menu behind "More…" on the right button. They have our colours and type, but t
 | `look`, `paint`, `glyphs`, `thumbs` | Colours, drawing, icons, small pictures |
 | `ui`, `canvas`, `shell` | Controls, pointer and keys, the window |
 | `work`, `hand`, `handles` | What the controls do, the one tool, the handles on a thing |
-| `parts`, `table`, `film`, `finish`, `home`, `talk`, `skin` | What is on screen |
+| `parts`, `floor`, `film`, `finish`, `home`, `talk`, `skin` | What is on screen |
 
-Measured on the RTX 3060 laptop with four things on the table: 278 frames a second while turning, of which the
+Measured on the RTX 3060 laptop with four things on the round table it had then: 278 frames a second while turning, of which the
 controls take 1.2 ms each, and no drawing at all while nothing moves.
 
 ## 1. Why it still looks like Blender
@@ -221,9 +221,9 @@ about 6 to 1. Beni finally does the job the brand guide gave it: the selected ve
 which use Beni today, need a different red, for example `#B3261E` by day.
 
 ### The 3D view
-- A **round table with a soft edge and contact shadow** instead of an endless grid. The grid appears only
-  while moving something with snapping on.
-- No red and green axis lines, no 3D cursor. Axis colours show only during a drag.
+- The **flat, endless grid with its red and green axes**, as in Blender, and a soft shadow under each thing. The
+  first version had a round table instead. It was tried and turned down on 2026-12-27.
+- No 3D cursor.
 - Cameras and lamps are hidden except in Light and Picture, where they are drawn as small solid objects, not wires.
 - One **View** button (Front, Side, Top, Camera, Free) replaces the axis ball and the four round buttons.
 - Handles on the object: a flat ring to turn, corner brackets to resize, a dot to move, in place of three arrows.
@@ -260,7 +260,7 @@ drawn. That is why 1.0.0 stopped where it did. A result that does not look like 
 | Remove the top and status bars | | yes | `editors/screen/screen_edit.cc` |
 | Text-line controls, row height, corners, shadows | colours only | yes | `editors/interface/interface_widgets.cc` |
 | Three text sizes | | yes | `interface_style.cc`, layout code |
-| Round table, solid lamps and cameras | rough version | yes | Overlay drawing |
+| Solid lamps and cameras | rough version | yes | Overlay drawing |
 | New icons | in our own panels | yes, for all | `release/datafiles/icons_svg`, compiled in |
 | Home page | rough version | yes | `wm_splash_screen.cc` |
 | Film strip | rough version | yes | New drawing code |

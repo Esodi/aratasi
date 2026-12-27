@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """
-The studio's colours for everything the program draws itself: the light behind the table,
+The studio's colours for everything the program draws itself: the light behind the scene,
 outlines of chosen things, pop-ups, dialogs and the editors in the workshop.
 """
 
@@ -41,7 +41,11 @@ def _view(theme):
     for name in ("vertex_active", "editmesh_active"):
         put(view, name, colors["point"])
     put(view, "face_select", colors["accent"])
+    put(view, "grid", colors["grid"])
     if not look.is_night():
+        # The axes on the floor, dark enough to be seen on a light one.
+        put(theme.user_interface, "axis_x", "#D8404F")
+        put(theme.user_interface, "axis_y", "#4C9A2A")
         for name in ("wire_edit", "wire", "vertex", "face_dot", "facedot"):
             put(view, name, "#4B5551")
 

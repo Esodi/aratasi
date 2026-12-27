@@ -2,15 +2,17 @@
 
 ## Unreleased
 
-- A new screen, the studio. Your things stand on a round table that fills the window. There are no bars, tabs,
+- A new screen, the studio. Your things stand on a grid floor that fills the window. There are no bars, tabs,
   tiled editors or object tree. Stages are on the left, tools on a bench at the bottom, and the settings of a thing
   on a card beside it. It is light by day, with a night version.
-- Click a thing to choose it, drag it to move it over the table, drag beside it to look around. A ring turns it, dots
+- Click a thing to choose it, drag it to move it over the floor, drag beside it to look around. A ring turns it, dots
   stretch it, an arrow lifts it. Sizes can be dragged or typed, with units.
 - A first page with four guided projects and your recent files, an object list made of pictures, materials shown
   as balls, a film strip of poses, and a picture that is developed in front of you.
+- The assistant shows what it is doing while it works (Thinking, Modeling, Sculpting, Animating and so on), and says
+  when it has finished, in how many steps and how long.
 - Space finds anything. The right mouse button shows a short menu for the thing under the pointer.
-- The expert editors open one at a time from the Workshop, each with a button back to the table. The classic layout
+- The expert editors open one at a time from the Workshop, each with a button back to your scene. The classic layout
   is still there, one step further away.
 - The assistant has a column of its own on the right, open when aratasi starts (a switch turns that off).
 - The assistant can use every command and every setting. It chooses points, edges and faces by description, moves

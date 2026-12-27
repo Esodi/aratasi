@@ -22,7 +22,7 @@ def steps():
     yield 0.4
     yield from click("stage.SCULPT")
     yield 0.6
-    check("an empty table offers a ball of clay", has("invite.yes"))
+    check("an empty scene offers a ball of clay", has("invite.yes"))
     yield from click("invite.yes")
     yield 1.0
     clay = bpy.context.object

@@ -61,7 +61,7 @@ def steps():
     yield from click("guide.do")
     yield 0.8
     check("the guide makes a head", bpy.data.objects.get("Head") is not None)
-    check("it stands on the table", work.world_bounds(bpy.data.objects["Head"])[0].z > -1e-3)
+    check("it stands on the floor", work.world_bounds(bpy.data.objects["Head"])[0].z > -1e-3)
     fits("guide")
     yield from click("guide.how")
     yield 0.2

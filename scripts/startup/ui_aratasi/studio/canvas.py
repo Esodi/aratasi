@@ -298,6 +298,12 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
                     io.caret = len(io.text)
                     redraw()
                     return {'RUNNING_MODAL'}
+                field = io.fields.get(io.focus)
+                if field is not None and field.list:
+                    if zone is not None and zone.id != "away":
+                        return {'PASS_THROUGH'}  # The button does its own thing, and ends the typing.
+                    self._end(context, commit=False)
+                    return {'FINISHED', 'PASS_THROUGH'}
                 self._end(context, commit=True)
                 return {'FINISHED', 'PASS_THROUGH'}
             return {'PASS_THROUGH'}

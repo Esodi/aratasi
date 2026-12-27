@@ -5,13 +5,13 @@
 """
 The studio: aratasi's own screen.
 
-One table fills the window, with your things standing on it and light falling on them. There are
-no panes, no bars and no rows of tabs. Everything around the table is drawn here:
+One scene fills the window, with your things standing on its floor and light falling on them. There are
+no panes, no bars and no rows of tabs. Everything around the scene is drawn here:
 
 - :mod:`look` colours, :mod:`paint` drawing, :mod:`glyphs` icons, :mod:`thumbs` small pictures
 - :mod:`ui` controls, :mod:`canvas` pointer and keyboard, :mod:`shell` the window
 - :mod:`work` what the controls do, :mod:`hand` the one tool, :mod:`handles` on the chosen thing
-- :mod:`parts`, :mod:`table`, :mod:`film`, :mod:`finish`, :mod:`home`, :mod:`talk` what is on screen
+- :mod:`parts`, :mod:`floor`, :mod:`film`, :mod:`finish`, :mod:`home`, :mod:`talk` what is on screen
 
 It is built on what the program offers to scripts, so it needs no change of the program itself.
 If it cannot start, the plain screens of ``ui_aratasi`` are used.
@@ -20,7 +20,7 @@ If it cannot start, the plain screens of ``ui_aratasi`` are used.
 import bpy
 from bpy.app.handlers import persistent
 
-from . import canvas, film, finish, hand, handles, home, look, paint, parts, shell, skin, table, talk, thumbs, ui, work
+from . import canvas, film, finish, floor, hand, handles, home, look, paint, parts, shell, skin, talk, thumbs, ui, work
 
 
 @persistent
@@ -34,7 +34,7 @@ def _prepare(drawn):
         from .. import assistant
         session = assistant.session()
         if session is not None and session.busy:
-            home.hide()  # What it makes is on the table.
+            home.hide()  # What it makes is in the scene.
     thumbs.new_frame()
     parts.forget_sheets()
     if ui.io.open not in {"picture"} and home.shown() and ui.io.open not in {None, "talk", "find"}:
@@ -42,9 +42,9 @@ def _prepare(drawn):
 
 
 class ARATASI_OT_studio_back(bpy.types.Operator):
-    """Close this and go back to your table"""
+    """Close this and go back to your scene"""
     bl_idname = "aratasi.studio_back"
-    bl_label = "Back to the table"
+    bl_label = "Back to your scene"
 
     def execute(self, context):
         from .. import state
@@ -78,9 +78,9 @@ def start(*, greet):
 
 
 def register():
-    canvas.scene_parts[:] = [table.draw]
+    canvas.scene_parts[:] = [floor.draw]
     canvas.parts[:] = [
-        _prepare, finish.mat, home.draw, table.label, handles.draw_lamps, handles.draw, handles.draw_points,
+        _prepare, finish.mat, home.draw, handles.draw_lamps, handles.draw, handles.draw_points,
         parts.stage_list, parts.header, parts.guide_note, parts.card, parts.bench, parts.strip, parts.health,
         parts.invitation, parts.objects_button, parts.view_pill, talk.column, parts.wait_note, parts.toast,
         parts.objects_sheet, parts.view_sheet, parts.bring_sheet, parts.menu_sheet, parts.materials_sheet, parts.color_sheet,

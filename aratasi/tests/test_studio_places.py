@@ -48,9 +48,9 @@ class Question:
         pass
 
 
-def at_the_table():
+def in_the_scene():
     from ui_aratasi.studio import shell
-    return shell.place() == 'TABLE' and not shell._place["changing"] and window().screen.show_fullscreen
+    return shell.place() == 'SCENE' and not shell._place["changing"] and window().screen.show_fullscreen
 
 
 def words_width():
@@ -103,9 +103,9 @@ def steps():
         if kind == "ShaderNodeTree":
             check("there is a material to work on", bpy.context.view_layer.objects.active.active_material is not None)
         bpy.ops.aratasi.studio_back()
-        yield from until(at_the_table)
+        yield from until(in_the_scene)
         yield 0.15
-        check("back from {:s}".format(word), shell.place() == 'TABLE' and window().screen.show_fullscreen and has("bench"),
+        check("back from {:s}".format(word), shell.place() == 'SCENE' and window().screen.show_fullscreen and has("bench"),
               (shell.place(), window().screen.show_fullscreen))
 
     # Every setting.
@@ -116,9 +116,9 @@ def steps():
     check("with a way back", has("back"))
     shot("place_settings")
     yield from click("back")
-    yield from until(at_the_table)
+    yield from until(in_the_scene)
     yield 0.2
-    check("back to the table", window().screen.show_fullscreen and shell.place() == 'TABLE')
+    check("back to the scene", window().screen.show_fullscreen and shell.place() == 'SCENE')
 
     # The classic layout.
     parts.classic(None)
@@ -127,13 +127,13 @@ def steps():
     check("it is the usual first one", window().workspace.name == "Layout", window().workspace.name)
     shot("place_classic")
     window().workspace = bpy.data.workspaces["Studio"]
-    yield from until(at_the_table, 6)
+    yield from until(in_the_scene, 6)
     yield 0.2
-    check("choosing the studio's tab leads back", state.is_simple() and at_the_table())
+    check("choosing the studio's tab leads back", state.is_simple() and in_the_scene())
     parts.classic(None)
     yield 0.6
     bpy.ops.aratasi.interface_set(mode='SIMPLE')
-    yield from until(at_the_table, 6)
+    yield from until(in_the_scene, 6)
     yield 0.2
     check("and leads back to the studio", window().screen.show_fullscreen and shell.enabled())
 
@@ -143,7 +143,7 @@ def steps():
     yield 0.3
     bpy.ops.wm.open_mainfile(filepath=path)
     yield 1.2
-    check("a saved project opens on the table", window().screen.show_fullscreen and not home.shown() and has("bench.box"))
+    check("a saved project opens in the scene", window().screen.show_fullscreen and not home.shown() and has("bench.box"))
     check("its words can be seen", words_width() > 20, words_width())
     check("with what was in it", bpy.data.objects.get("Chair") is not None)
     check("and its name", os.path.basename(bpy.data.filepath) == "studio_test.blend")
@@ -174,6 +174,44 @@ def steps():
     check("set up is one click away", has("talk.where.ollama"))
     shot("place_setup")
     yield from close()
+
+    # What it is doing shows while it works, and that it has finished.
+    from ui_aratasi import progress
+    from ui_aratasi.assistant import agent, providers
+
+    class Slow:
+        sees_images = False
+        turns = [("get_scene", {}), ("add_object", {"shape": "BOX", "name": "Slow"}),
+                 ("run_command", {"command": "anim.keyframe_insert"}), None]
+
+        def add_user(self, text):
+            pass
+
+        def add_results(self, results):
+            pass
+
+        def step(self):
+            import time
+            time.sleep(0.9)
+            turn = self.turns.pop(0)
+            if turn is None:
+                return providers.Reply("All done.")
+            return providers.Reply("", [providers.Call("c{:d}".format(len(self.turns)), *turn)], "tools")
+
+    working = assistant._session["value"] = agent.Session(Slow())
+    working.ask("Make it move")
+    assistant._start_timer()
+    seen = []
+    for index in range(80):
+        yield 0.1
+        now = progress.follow(working)
+        if not seen or seen[-1] != now[1]:
+            seen.append(now[1])
+            shot("place_progress{:d}".format(len(seen)))
+        if now[0] != "busy":
+            break
+    check("words follow the work", seen[:1] == ["Thinking"] and "Modeling" in seen and "Animating" in seen, seen)
+    check("and the end is said", seen[-1] in {"Finished", "Stopped"}, seen)
 
     # A script has to be read to its end before it can be allowed.
     question = Question()

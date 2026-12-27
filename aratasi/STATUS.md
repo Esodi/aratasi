@@ -102,12 +102,12 @@ those are compiled: they change with the next build. Changes are listed in `arat
 
 ## What you get
 
-- **The studio**: one round table that fills the window, with your things on it. No bars, no tabs along the top, no
+- **The studio**: one scene that fills the window, with your things on a flat grid floor like Blender's. No bars, no tabs along the top, no
   tiled editors, no object tree.
 - **Six stages on the left**: Build, Sculpt, Paint, Light, Animate, Finish. Each puts its own tools on the bench at
   the bottom.
 - **A card beside the thing you click**, with its size, material and a few switches. *More* makes it longer.
-- **Direct handling**: drag a thing over the table, turn it by its ring, stretch it by its dots, lift it by its arrow.
+- **Direct handling**: drag a thing over the floor, turn it by its ring, stretch it by its dots, lift it by its arrow.
 - **Space** finds anything, and the **right mouse button** shows what can be done with the thing under the pointer.
 - **Day and night**, switched on the first page or under the eye at the bottom right.
 - **The Workshop** (menu at the top left) opens the expert editors one at a time, the full settings, or the
@@ -172,7 +172,7 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
   retention on the account. It may take up to 150 steps for one request, which costs more than before on Claude.
 - Built-in screens are replaced while the program runs, instead of editing Blender's files. If one of ours
   fails, the built-in one is shown.
-- Light by default, an empty table instead of the grey cube, and new films of 5 seconds instead of 10.
+- Light by default, an empty scene instead of the grey cube, and new films of 5 seconds instead of 10.
 - The shapes, lamps and picture settings are my pick of what beginners need. Anything left out is in the Workshop.
 
 ## Waiting for you

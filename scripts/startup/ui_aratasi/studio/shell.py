@@ -25,7 +25,7 @@ STAGE = "aratasi_stage"
 NAME = "Studio"
 LAYOUT_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "studio.blend")  # See build_studio.py.
 
-_place = {"value": 'TABLE', "changing": False, "off": ""}
+_place = {"value": 'SCENE', "changing": False, "off": ""}
 
 
 def enabled():
@@ -143,9 +143,8 @@ def clean_view(area):
     overlay.show_text = False
     overlay.show_stats = False
     overlay.show_cursor = False
-    overlay.show_floor = False
-    overlay.show_axis_x = overlay.show_axis_y = overlay.show_axis_z = False
-    overlay.show_ortho_grid = False
+    from . import floor
+    floor.show(overlay, stage())
     overlay.show_object_origins = False
     overlay.show_relationship_lines = False
     overlay.show_camera_guides = overlay.show_camera_passepartout = False  # See finish.mat().
@@ -153,7 +152,7 @@ def clean_view(area):
     shading.light = 'STUDIO'
     try:
         shading.studio_light = 'paint.sl'  # Bright and even, so colours look like themselves.
-        shading.use_world_space_lighting = True  # It stays with the table when the view turns.
+        shading.use_world_space_lighting = True  # It stays with the scene when the view turns.
     except TypeError:
         pass
     shading.show_cavity = True
@@ -223,11 +222,11 @@ def enter(done=None):
         def finish():
             area = view_area(studio_window())
             clean_view(area)
-            _place.update(value='TABLE', changing=False)
+            _place.update(value='SCENE', changing=False)
             from . import work
             work.arrive(bpy.context)
             if _place.pop("fresh", False):
-                # This file was never on the table before: show all of it.
+                # This file was never in the studio before: show all of it.
                 work.settle(bpy.context)
             if done is not None:
                 done()
@@ -244,7 +243,7 @@ def leave():
         window = studio_window()
         if is_full(window):
             _toggle_full(window)
-        _place["value"] = 'TABLE'
+        _place["value"] = 'SCENE'
 
         def other():
             window = studio_window()
@@ -262,7 +261,7 @@ def open_settings():
     """The settings editor beside the view."""
     def step():
         if _place["changing"]:
-            later(step, 0.05)  # Still on the way to the table.
+            later(step, 0.05)  # Still on the way to the studio.
             return
         window = studio_window()
         if is_full(window):
@@ -306,7 +305,7 @@ def open_editor(kind):
     """One of the editors for experts fills the window. ``kind`` is an area's ``ui_type``."""
     def step():
         if _place["changing"]:
-            later(step, 0.05)  # Still on the way to the table.
+            later(step, 0.05)  # Still on the way to the studio.
             return
         window = studio_window()
         area = view_area(window)
@@ -341,7 +340,7 @@ def open_editor(kind):
 
 
 def back():
-    """From settings or an editor back to the table."""
+    """From settings or an editor back to the scene."""
     def step():
         window = studio_window()
         if _place["value"] == 'WORKSHOP':
@@ -361,7 +360,7 @@ def back():
 def watch():
     """
     The corner of a full window has a button of the program's own that brings the bars back.
-    Whoever finds it by accident is brought back to the table.
+    Whoever finds it by accident is brought back to the scene.
     """
     if _place["changing"]:
         return
@@ -372,7 +371,7 @@ def watch():
         state.put("interface", 'SIMPLE')
         enter()
         return
-    if not enabled() or _place["value"] != 'TABLE':
+    if not enabled() or _place["value"] != 'SCENE':
         return
     if window is None or not is_studio(window.workspace) or window.modal_operators:
         return

@@ -5,7 +5,7 @@
 """
 The hand: the one tool for working with whole objects.
 
-Click a thing to choose it, drag it to move it over the table, drag the empty air to look
+Click a thing to choose it, drag it to move it over the floor, drag the empty air to look
 around. The usual mouse buttons and shortcuts for turning the view go on working.
 """
 
@@ -30,7 +30,7 @@ def thing_under(context, x, y):
 
 
 class ARATASI_OT_studio_hold(bpy.types.Operator):
-    """Move what is under the pointer over the table, or look around"""
+    """Move what is under the pointer over the floor, or look around"""
     bl_idname = "aratasi.studio_hold"
     bl_label = "Move or look around"
     bl_options = {'INTERNAL'}
@@ -50,7 +50,7 @@ class ARATASI_OT_studio_hold(bpy.types.Operator):
             stages.make_active(context, obj)
         elif context.view_layer.objects.active != obj:
             context.view_layer.objects.active = obj
-        # Along the table, unless it is seen from the edge. Shift is slower, Ctrl snaps, Z goes up.
+        # Along the floor, unless it is seen from the edge. Shift is slower, Ctrl snaps, Z goes up.
         eye = context.region_data.view_rotation @ Vector((0.0, 0.0, 1.0))
         along = {} if abs(eye.z) < 0.09 else {"orient_type": 'GLOBAL', "constraint_axis": (True, True, False)}
         return self._hand_over(bpy.ops.transform.translate('INVOKE_DEFAULT', True, release_confirm=True, **along))
@@ -115,7 +115,7 @@ class ARATASI_OT_studio_menu(bpy.types.Operator):
     bl_options = {'INTERNAL'}
 
     def invoke(self, context, event):
-        if not shell.shown(context) or context.region.type != 'WINDOW' or shell.place() != 'TABLE':
+        if not shell.shown(context) or context.region.type != 'WINDOW' or shell.place() != 'SCENE':
             return {'PASS_THROUGH'}
         from . import home
         x, y = event.mouse_region_x, event.mouse_region_y
@@ -139,7 +139,7 @@ class AratasiHand(bpy.types.WorkSpaceTool):
     bl_context_mode = 'OBJECT'
     bl_idname = "aratasi.hand"
     bl_label = "Hand"
-    bl_description = "Click to choose, drag to move over the table, drag beside it to look around"
+    bl_description = "Click to choose, drag to move over the floor, drag beside it to look around"
     bl_icon = "ops.generic.select"
     bl_keymap = (
         ("view3d.select", {"type": 'LEFTMOUSE', "value": 'CLICK'}, {"properties": [("deselect_all", True)]}),

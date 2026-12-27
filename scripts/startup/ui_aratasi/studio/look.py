@@ -11,8 +11,8 @@ from .. import state
 DAY = {
     "backdrop": "#E3E4E2",
     "backdrop_edge": "#CBCECC",
-    "table": "#F1F0EC",
-    "table_mark": "#8F9894",
+    "edge": "#8F9894",
+    "grid": "#B4B9B5",
     "paper": "#F8F6F0",
     "well": "#ECE9E0",
     "hover": "#E5E1D6",
@@ -38,8 +38,8 @@ DAY = {
 NIGHT = {
     "backdrop": "#2B3033",
     "backdrop_edge": "#1B1F21",
-    "table": "#33393C",
-    "table_mark": "#8A9691",
+    "edge": "#8A9691",
+    "grid": "#4A5357",
     "paper": "#191F22",
     "well": "#232B2F",
     "hover": "#2D373C",

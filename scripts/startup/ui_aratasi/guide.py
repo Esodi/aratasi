@@ -306,7 +306,7 @@ TRACKS = {
     ),
     'CHARACTER': (
         Step("Start from a ball", "Sculpting works best on a round shape with many points.",
-             "Go to Sculpt on an empty table and take the ball of clay it offers.",
+             "Go to Sculpt in an empty scene and take the ball of clay it offers.",
              _add_head, lambda c: any(len(o.data.vertices) > 2000 for o in _meshes(c))),
         Step("Pull out the big shapes", "Get the silhouette right before any detail.",
              "Choose Pull below and drag the clay into a chin and a brow. The Size slider changes the brush.",

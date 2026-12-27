@@ -9,11 +9,13 @@ Everything here goes through the assistant's own functions and operators, so wha
 what has to be asked first is decided in one place.
 """
 
+import math
 import os
+import time
 
 import bpy
 
-from .. import assistant, state
+from .. import assistant, progress, state
 from ..assistant import checkpoints, keystore, providers, views
 from . import look, paint, parts, shell, ui
 from .ui import io
@@ -105,18 +107,30 @@ def column(drawn):
 
 
 def _working(drawn, x, y, w, current):
-    import math
-    import time
     p, s = drawn.p, drawn.s
-    for index in range(3):
-        beat = 0.5 if look.reduced_motion() else 0.5 + 0.5 * math.sin(time.monotonic() * 5 - index * 0.9)
-        p.rect(x + index * 11 * s, y + 11 * s, 7 * s, 7 * s, "accent", 4 * s, alpha=0.3 + 0.7 * beat)
-    words = "Waits until you are done…" if current.held else "Working, step {:d}".format(max(current.steps, 1))
-    p.text(x + 42 * s, y + 10 * s, words, 13, "quiet")
+    _state, _words, seconds, steps = progress.follow(current)
+    p.text(x, y + 10 * s, "Step {:d}, {:s}".format(steps, progress.duration(seconds)), 13, "quiet")
     drawn.button("talk.stop", x + w - 74 * s, y + 1 * s, 76 * s, 28 * s, "Stop", lambda c: bpy.ops.aratasi.assistant_stop(),
                  icon="stop", size=13, kind='SOFT')
     io.restless = not look.reduced_motion() or io.restless
     return y + 32 * s
+
+
+def _status(drawn, x, y, w, now):
+    """Under the last message: what it is doing right now, or that it has finished."""
+    p, s = drawn.p, drawn.s
+    what, words, seconds, steps = now
+    middle = y + 13 * s
+    if what == "busy":
+        turn = 0.0 if look.reduced_motion() else time.monotonic() * 5
+        ring = [(x + 8 * s + math.cos(turn - i * 0.22) * 7 * s, middle + math.sin(turn - i * 0.22) * 7 * s) for i in range(21)]
+        p.line(ring, 2.4 * s, "accent")
+        dots = 3 if look.reduced_motion() else int(time.monotonic() * 2.5) % 4
+        p.text(x + 26 * s, middle - 5 * s, words + "." * dots, 14.5, "accent", bold=True, width=w - 30 * s)
+        return
+    p.icon("check" if what == "done" else "alert", x + 1 * s, middle - 7 * s, 14 * s, 'PLAIN' if what == "done" else 'BAD')
+    p.text(x + 26 * s, middle - 5 * s, "{:s}, {:d} step{:s} in {:s}".format(
+        words, steps, "" if steps == 1 else "s", progress.duration(seconds)), 13, "ink", bold=True, width=w - 30 * s)
 
 
 def _messages(drawn, x, y, w, h, inner, width, current):
@@ -138,7 +152,8 @@ def _messages(drawn, x, y, w, h, inner, width, current):
             heights.append(p.paragraph_height(text, width - 26 * s, 12.5) + gap * 0.55)
         else:
             heights.append(p.paragraph_height(text, width - 28 * s, 13) + 16 * s + gap)
-    content = sum(heights) + 8 * s
+    now = progress.follow(current)
+    content = sum(heights) + (34 if now else 8) * s
     at = drawn.scrolled("talk", x, y, w, h, content, stick=True)
     if content < h:
         at = y + h
@@ -161,6 +176,8 @@ def _messages(drawn, x, y, w, h, inner, width, current):
                 p.icon("alert", inner + 2 * s, at - 24 * s, 15 * s, 'BAD')
                 p.paragraph(inner + 24 * s, at - 8 * s, text, width - 28 * s, 13, "ink")
         at -= height
+    if now and at > y:
+        _status(drawn, inner, at - 28 * s, width, now)
     drawn.scrolled_end()
 
 
@@ -168,7 +185,7 @@ def _start(drawn, x, y, w, h):
     """An empty column says what it is for."""
     p, s, context = drawn.p, drawn.s, drawn.context
     top = y + h - 6 * s
-    top -= p.paragraph(x, top, "Say what you want in your own words. It works on the same table as you, and Undo takes back "
+    top -= p.paragraph(x, top, "Say what you want in your own words. It works in the same scene as you, and Undo takes back "
                        "whatever it does.", w, 14, "quiet") + 18 * s
     from . import home
     ideas = _IDEAS['HOME' if home.shown() else shell.stage(context)]

@@ -84,7 +84,7 @@ def _begin(project):
 
 
 def _empty(context):
-    """Clear the table of what a new file starts with."""
+    """Clear the scene of what a new file starts with."""
     guide.remove_starting_cube(context)
     for name in ("Light", "Camera"):
         obj = context.scene.objects.get(name)
@@ -137,7 +137,7 @@ def draw(drawn):
                    tip="Open the assistant")
 
     p.text(x, top - 34 * s, "What do you want to make?", 34, "ink", bold=True)
-    note = "Pick one to be shown how, or start with an empty table."
+    note = "Pick one to be shown how, or start with an empty scene."
     p.text(x, top - 66 * s, note, 15, "quiet")
 
     y = top - 96 * s - card_h
@@ -147,9 +147,9 @@ def draw(drawn):
         _card(drawn, "home." + key, x + index * (each + gap), y, each, card_h, label, words, icon, _begin(key))
     left = x + 4 * (each + gap)
     hover = drawn.zone("home.empty", left, y, each, card_h, click=_fresh)
-    p.rect(left, y, each, card_h, "paper" if hover else None, 20 * s, edge="accent" if hover else "table_mark", edge_width=2 * s)
+    p.rect(left, y, each, card_h, "paper" if hover else None, 20 * s, edge="accent" if hover else "edge", edge_width=2 * s)
     p.icon("plus", left + each / 2 - 20 * s, y + card_h - 100 * s, 40 * s, 'INK')
-    p.text(left + each / 2, y + 40 * s, "Empty table", 17, "ink", bold=True, align='CENTER', width=each - 20 * s)
+    p.text(left + each / 2, y + 40 * s, "Empty scene", 17, "ink", bold=True, align='CENTER', width=each - 20 * s)
     p.text(left + each / 2, y + 20 * s, "Start on your own", 13, "quiet", align='CENTER', width=each - 20 * s)
 
     if not files:

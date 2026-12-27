@@ -82,14 +82,15 @@ io = Io()
 
 class Field:
     """A place to type in."""
-    __slots__ = ("id", "commit", "cancel", "live", "keep")
+    __slots__ = ("id", "commit", "cancel", "live", "keep", "list")
 
-    def __init__(self, id, commit, cancel=None, live=None, keep=False):
+    def __init__(self, id, commit, cancel=None, live=None, keep=False, list=False):
         self.id = id
         self.commit = commit  # commit(context, text)
         self.cancel = cancel
         self.live = live  # live(text) at every key
         self.keep = keep  # Stay in the field after Enter, as in a chat.
+        self.list = list  # Has buttons for what was typed: a click on one is not the same as Enter.
 
 
 def ease(id, target, speed=14.0):
@@ -396,12 +397,12 @@ class Ui:
         p.rect(left + before, base - 4 * s, max(1.6 * s, 1), pixels + 4 * s, "accent")
 
     def field(self, id, x, y, w, h, value, commit, *, hint="", icon=None, live=None, keep=False, cancel=None, size=14,
-              radius=None):
+              radius=None, list=False):
         """A box to type one line in."""
         p, s = self.p, self.s
         typing = io.focus == id
         hover = self.zone(id, x, y, w, h, click=lambda c: begin_typing(id, value))
-        self.fields[id] = Field(id, commit, cancel, live, keep)
+        self.fields[id] = Field(id, commit, cancel, live, keep, list)
         radius = h / 2 if radius is None else radius
         p.rect(x, y, w, h, "paper" if typing else ("hover" if hover else "well"), radius,
                edge="accent" if typing else None, edge_width=2 * s)

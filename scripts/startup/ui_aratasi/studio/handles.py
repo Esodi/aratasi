@@ -4,8 +4,8 @@
 
 """
 Handles on the selected object, all at once and without choosing a tool first: a ring on the
-table turns it, dots on its sides stretch it, a corner resizes it and an arrow lifts it. Moving
-needs no handle, the object itself is dragged over the table.
+floor turns it, dots on its sides stretch it, a corner resizes it and an arrow lifts it. Moving
+needs no handle, the object itself is dragged over the floor.
 """
 
 import math
@@ -24,9 +24,9 @@ _start = {}
 
 
 def _away():
-    """Whether something other than the table is in front."""
+    """Whether something other than the scene is in front."""
     from . import home
-    return home.shown() or shell.place() != 'TABLE'
+    return home.shown() or shell.place() != 'SCENE'
 
 
 def _to_screen(context, point):
@@ -125,7 +125,7 @@ def draw(drawn):
     if not io.pressed or not io.pressed.startswith("handle."):
         _start.clear()
 
-    # The ring on the table.
+    # The ring on the floor.
     reach = half * 1.14
     floor = Vector((center.x, center.y, low.z))
     points = [_to_screen(context, floor + Vector((math.cos(a), math.sin(a), 0.0)) * reach)
@@ -218,13 +218,13 @@ def draw(drawn):
             moved = (dx * pull.x + dy * pull.y) / pull.length_squared
             height = begun["low"].z + moved
             if abs(height) * pull.length < 9 and not event.shift:
-                height = 0.0  # The table is where most things belong.
+                height = 0.0  # The floor is where most things belong.
             placed = begun["matrix"].copy()
             placed.translation.z += height - begun["low"].z
             obj.matrix_world = placed
-            io.readout = "On the table" if abs(height) < 1e-6 else work.show_length(height) + " up"
+            io.readout = "On the floor" if abs(height) < 1e-6 else work.show_length(height) + " up"
         p.line((top + up * 8 * s, at), 1.6 * s, "accent", alpha=0.45)
-        _dot(drawn, "handle.lift", at, "Drag to lift it off the table", lift, _finish("Lift"), icon="up")
+        _dot(drawn, "handle.lift", at, "Drag to lift it off the floor", lift, _finish("Lift"), icon="up")
         if io.pressed == "handle.lift" and io.dragging:
             _readout(drawn, at, io.readout)
 
@@ -249,7 +249,7 @@ def draw(drawn):
 
 
 def draw_lamps(drawn):
-    """Lamps and cameras as things on the table, in the stages where they matter."""
+    """Lamps and cameras as things in the scene, in the stages where they matter."""
     context = drawn.context
     stage = shell.stage(context)
     if _away() or stage not in {'LIGHT', 'ANIMATE'} or context.mode != 'OBJECT' or \

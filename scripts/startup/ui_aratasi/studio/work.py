@@ -87,6 +87,8 @@ def arrive(context, leaving=None):
         shading.use_scene_world = lit
         shading.studiolight_background_alpha = 0.0
         shading.studiolight_background_blur = 0.5
+    from . import floor
+    floor.show(overlay, stage)
     # Lamps and cameras are drawn by the studio, and only where they matter.
     overlay.show_extras = context.mode not in {'OBJECT', 'SCULPT', 'PAINT_TEXTURE'}
     if stage == 'RENDER':
@@ -106,7 +108,7 @@ def arrive(context, leaving=None):
     space.lock_camera = stage == 'RENDER'  # Turning the view then moves the camera with it.
     for item in context.view_layer.objects:
         if lighting.FLOOR_TAG in item and item.hide_get() == lit:
-            item.hide_set(not lit)  # Elsewhere the table is the floor.
+            item.hide_set(not lit)  # Elsewhere the grid is the floor.
 
     mode = context.mode
     if mode == 'OBJECT':
@@ -257,7 +259,7 @@ def _unit(context):
 
 
 def free_place(context, radius):
-    """A spot on the table beside what is there."""
+    """A spot on the floor beside what is there."""
     taken = []
     for obj in lighting._subjects(context.scene, context.view_layer):
         low, high = world_bounds(obj)
@@ -279,7 +281,7 @@ def free_place(context, radius):
 
 
 def add_shape(context, kind):
-    """Add a shape standing on the table, beside what is there."""
+    """Add a shape standing on the floor, beside what is there."""
     stages.set_mode('OBJECT')
     size = _unit(context)
     spot = free_place(context, size * 0.62)
@@ -369,7 +371,7 @@ def selected(context):
 
 
 def set_dimension(obj, axis, value):
-    """Resize along one side, keeping what stands on the table standing on it."""
+    """Resize along one side, keeping what stands on the floor standing on it."""
     standing = abs(world_bounds(obj)[0].z) < 1e-4 * max(max(obj.dimensions), 1.0)
     if obj.dimensions[axis] <= 1e-9:
         return
@@ -383,11 +385,11 @@ def set_dimension(obj, axis, value):
 
 
 def drop(context):
-    """Put the selection down on the table."""
+    """Put the selection down on the floor."""
     for obj in context.selected_objects:
         if obj.parent is None:
             obj.location.z -= world_bounds(obj)[0].z
-    ui.undo_step("Put on the table")
+    ui.undo_step("Put on the floor")
 
 
 def _smooth(obj, on):
@@ -511,7 +513,7 @@ def fit(context, *, everything=False, smooth=True):
         center, radius = lighting.scene_bounds(context.scene, context.view_layer)
         if not lighting._subjects(context.scene, context.view_layer):
             center, radius = Vector(), 1.0
-        # A little of the table around the work.
+        # A little of the floor around the work.
         radius *= 1.25
     _look(center, radius, region_3d.view_rotation.copy(), smooth)
 
@@ -550,7 +552,7 @@ def _glide(place, turn, distance, smooth=True):
 
     def step():
         if _gliding["goal"] is not goal or view() is None:
-            return None  # Something newer, or the table is no longer in front.
+            return None  # Something newer, or the scene is no longer in front.
         t = min((time.monotonic() - start[3]) / 0.28, 1.0)
         t = 1.0 - (1.0 - t) ** 3
         region_3d = view().region_3d
@@ -562,10 +564,8 @@ def _glide(place, turn, distance, smooth=True):
 
 
 def settle(context):
-    """A fresh table: its size, and the view on it."""
+    """The first view on a project."""
     from mathutils import Euler
-    from . import table
-    table.start_over()
     context.view_layer.update()
     center, radius = lighting.scene_bounds(context.scene, context.view_layer)
     if not lighting._subjects(context.scene, context.view_layer):

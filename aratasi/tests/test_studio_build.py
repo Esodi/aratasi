@@ -12,7 +12,7 @@ import bpy
 
 from common import check
 from studio_driver import (
-    center, click, click_at, close, drag, event, has, io, key, point, region, run, shot, window, write)
+    center, click, click_at, close, drag, event, has, io, key, point, region, run, shot, until, window, write)
 
 
 def active():
@@ -34,12 +34,16 @@ def steps():
     yield from click("home.empty")
     yield 0.6
     check("home is gone", not home.shown() and has("bench.box"))
-    check("the table is empty", not [o for o in bpy.data.objects if o.type == 'MESH'], list(bpy.data.objects))
+    check("the scene is empty", not [o for o in bpy.data.objects if o.type == 'MESH'], list(bpy.data.objects))
+    from ui_aratasi.studio import shell
+    overlay = shell.view_area(window()).spaces.active.overlay
+    check("the floor is a grid with its two axes",
+          overlay.show_floor and overlay.show_axis_x and overlay.show_axis_y and overlay.show_ortho_grid)
 
     yield from click("bench.box")
     yield 0.5
     box = active()
-    check("a box stands on the table", box is not None and box.name == "Box" and abs(work.world_bounds(box)[0].z) < 1e-5)
+    check("a box stands on the floor", box is not None and box.name == "Box" and abs(work.world_bounds(box)[0].z) < 1e-5)
     check("its card is beside it", has("card.size0") and has("handle.turn"))
     shot("studio_box")
 
@@ -53,7 +57,7 @@ def steps():
     yield from write("2")
     yield from key('RET')
     check("a bare number means the unit that shows", abs(box.dimensions.z - 2.0) < 1e-4, box.dimensions)
-    check("it still stands on the table", abs(work.world_bounds(box)[0].z) < 1e-4)
+    check("it still stands on the floor", abs(work.world_bounds(box)[0].z) < 1e-4)
 
     # Dragging a number, and taking that back.
     start = center("card.size1")
@@ -95,7 +99,7 @@ def steps():
     after = active().dimensions
     check("a dot stretches one side only", after.z < before.z * 0.97 and abs(after.x - before.x) < 1e-3, (before, after))
 
-    # The thing itself, moved over the table.
+    # The thing itself, moved over the floor.
     yield from click("bench.ball")
     yield 0.6
     ball = active()
@@ -105,7 +109,7 @@ def steps():
     yield 0.2
     moved = active().matrix_world.translation - before
     check("dragging a thing moves it", moved.xy.length > 0.05, moved)
-    check("and keeps it on the table", abs(moved.z) < 1e-5, moved)
+    check("and keeps it on the floor", abs(moved.z) < 1e-5, moved)
 
     # Empty air.
     view = work.view().region_3d
@@ -115,6 +119,7 @@ def steps():
     check("dragging beside things looks around", (view.view_rotation - before).magnitude > 0.01)
     yield from click_at(*free)
     check("a click beside things chooses nothing", work.selected(bpy.context) is None)
+    yield from until(lambda: not has("card.size0"), 2)
     check("and the card is gone", not has("card.size0"))
     yield from click_at(*point(active()))
     check("a click on a thing chooses it", work.selected(bpy.context) is not None)
@@ -164,6 +169,27 @@ def steps():
     yield from key('RET')
     yield 0.4
     check("typing ring and Enter adds a ring", active().name == "Ring", active().name)
+    yield from key('SPACE')
+    yield 0.2
+    yield from write("add")
+    yield 0.2
+    yield from click("find.1")
+    yield 0.4
+    check("a click takes the line that was clicked, not the first", active().name.startswith("Ball"), active().name)
+    yield from key('DEL')
+    yield 0.3
+    yield from key('SPACE')
+    yield 0.2
+    yield from write("armature")
+    yield 0.2
+    yield from click_at(region().x + 30, region().y + region().height * 0.6)
+    yield 0.3
+    check("a click beside the search puts it away and asks nobody",
+          io().open is None and io().focus is None and io().text == "", (io().open, io().focus, io().text))
+    ring = bpy.data.objects["Ring"]
+    ring.select_set(True)
+    bpy.context.view_layer.objects.active = ring
+    yield 0.3
 
     # Reshape.
     yield from click("bench.points")

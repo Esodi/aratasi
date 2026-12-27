@@ -30,7 +30,7 @@ _card = {"object": "", "x": None, "y": None, "side": 1}
 
 
 def assistant_shown():
-    return bool(state.data["assistant_enabled"]) and shell.place() == 'TABLE'
+    return bool(state.data["assistant_enabled"]) and shell.place() == 'SCENE'
 
 
 def io_home():
@@ -93,13 +93,17 @@ def header(drawn):
 
     right = p.width - ((ASSISTANT + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
     if shell.place() == 'SETTINGS':
-        drawn.button("back", right - 150 * s, top, 150 * s, 36 * s, "Back to the table", lambda c: shell.back(),
+        drawn.button("back", right - 150 * s, top, 150 * s, 36 * s, "Back to your scene", lambda c: shell.back(),
                      kind='MAIN', icon="back", size=13)
         return
     if not assistant_shown():
-        w = 116 * s
+        from .. import assistant, progress
+        current = assistant.session()
+        busy = current is not None and current.busy
+        word = progress.follow(current)[1] + "…" if busy else "Assistant"
+        w = (max(paint.text_width(word, round(13.5 * s, 1), True) / s, 66) + 50) * s
         p.sheet(right - w, top - 4 * s, w, 44 * s, 16 * s, lift=0.6)
-        drawn.button("assistant.open", right - w + 4 * s, top, w - 8 * s, 36 * s, "Assistant", _toggle_assistant, icon="spark",
+        drawn.button("assistant.open", right - w + 4 * s, top, w - 8 * s, 36 * s, word, _toggle_assistant, icon="spark",
                      kind='QUIET', size=13.5, tip="Say what you want in your own words")
         right -= w + 8 * s
     if shell.stage(context) != 'RENDER':
@@ -140,7 +144,7 @@ def take_picture(context):
 # Left: where you are
 
 def stage_list(drawn):
-    if io_home() or shell.place() != 'TABLE':
+    if io_home() or shell.place() != 'SCENE':
         return
     p, s, context = drawn.p, drawn.s, drawn.context
     current = shell.stage(context)
@@ -259,7 +263,7 @@ def _bench_items(context):
         return finish.bench_items(context)
 
     shapes = [(icon, word, icon, lambda c, icon=icon: work.add_shape(c, icon), False,
-               "Add a {:s} to the table".format(word.lower()), 'TILE') for icon, word in work.SHAPES]
+               "Add a {:s} to the scene".format(word.lower()), 'TILE') for icon, word in work.SHAPES]
     groups = [shapes, [("bring", "Bring in", "file", lambda c: io.toggle("bring"), io.open == "bring",
                         "Add something from a file", 'TILE')]]
     obj = work.selected(context)
@@ -291,7 +295,7 @@ def done_shaping(context):
 
 
 def bench(drawn):
-    if io_home() or shell.place() != 'TABLE' or io.open == "picture":
+    if io_home() or shell.place() != 'SCENE' or io.open == "picture":
         return
     p, s, context = drawn.p, drawn.s, drawn.context
     groups = _bench_items(context)
@@ -346,7 +350,7 @@ def _select_kind(context):
 
 def _strip_height():
     context = bpy.context
-    if io_home() or shell.place() != 'TABLE':
+    if io_home() or shell.place() != 'SCENE':
         return 0
     stage = shell.stage(context)
     if stage == 'ANIMATE' and context.mode in {'OBJECT', 'POSE'}:
@@ -549,7 +553,7 @@ def _strip_light(drawn):
 # Corners of the bench
 
 def objects_button(drawn):
-    if io_home() or shell.place() != 'TABLE' or io.open == "picture":
+    if io_home() or shell.place() != 'SCENE' or io.open == "picture":
         return
     p, s, context = drawn.p, drawn.s, drawn.context
     things = [o for o in context.view_layer.objects if work.is_thing(o)]
@@ -567,7 +571,7 @@ _VIEWS = (("FRONT", "Front"), ("SIDE", "Side"), ("TOP", "Top"), ("CORNER", "Corn
 
 
 def view_pill(drawn):
-    if io_home() or shell.place() != 'TABLE' or io.open == "picture":
+    if io_home() or shell.place() != 'SCENE' or io.open == "picture":
         return
     p, s, context = drawn.p, drawn.s, drawn.context
     right = p.width - ((ASSISTANT + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
@@ -769,7 +773,7 @@ def _here(context, on_thing):
     if on_thing and obj is not None:
         rows = [("copy", "Copy", "copy", work.copy_selection), ("fit", "Look at it", "fit", work.ui_fit)]
         if work.is_thing(obj):
-            rows += [("drop", "Put on table", "drop", work.drop)]
+            rows += [("drop", "Put on floor", "drop", work.drop)]
         if obj.type == 'MESH':
             rows += [None, ("shape", "Reshape", "points", lambda c: (work.go(c, 'MODEL'), shape(c))),
                      ("sculpt", "Sculpt it", "ball", lambda c: work.go(c, 'SCULPT')),
@@ -1057,7 +1061,7 @@ def _card_rows(drawn, obj):
                 else:
                     plain("repeat", "In a row", copies.count, lambda v: setattr(copies, "count", int(round(v))), "In a row",
                           step=0.03, low=1, high=200, show=lambda v: str(int(v)))
-            for axis, label in enumerate(("Left, right", "Front, back", "Height above table")):
+            for axis, label in enumerate(("Left, right", "Front, back", "Height above floor")):
                 if axis == 2:
                     base = work.world_bounds(obj)[0].z
                     length("place2", label, base, lambda v, base=base: _raise(obj, v), "Move", step=max(obj.dimensions) * 0.004, low=None)
@@ -1142,7 +1146,7 @@ def _turn(obj, degrees):
 
 
 def card(drawn):
-    if io_home() or shell.place() != 'TABLE' or drawn.context.mode != 'OBJECT' or io.open in {"picture", "workshop"}:
+    if io_home() or shell.place() != 'SCENE' or drawn.context.mode != 'OBJECT' or io.open in {"picture", "workshop"}:
         _card["object"] = ""
         return
     p, s, context = drawn.p, drawn.s, drawn.context
@@ -1213,8 +1217,8 @@ def card(drawn):
         drawn.button("card.more", x + 10 * s, y + 7 * s, 84 * s, 30 * s, "Less" if more else "More", _toggle_more,
                      icon="down" if more else "up", size=13)
         if stage == 'MODEL':
-            drawn.button("card.drop", x + w - 134 * s, y + 7 * s, 124 * s, 30 * s, "Put on table", work.drop, icon="drop", size=13,
-                         tip="Set it down on the table")
+            drawn.button("card.drop", x + w - 134 * s, y + 7 * s, 124 * s, 30 * s, "Put on floor", work.drop, icon="drop", size=13,
+                         tip="Set it down on the floor")
     p.fade = 1.0
 
 
@@ -1394,7 +1398,7 @@ def color_sheet(drawn):
 # Notes
 
 def invitation(drawn):
-    if io_home() or shell.place() != 'TABLE' or io.open:
+    if io_home() or shell.place() != 'SCENE' or io.open:
         return
     p, s, context = drawn.p, drawn.s, drawn.context
     found = work.invite(context)
@@ -1421,7 +1425,7 @@ def invitation(drawn):
 
 def health(drawn):
     """Silent while all is well. Otherwise one line with its remedy."""
-    if io_home() or shell.place() != 'TABLE' or io.open or not doctor.issues or work.invite(drawn.context):
+    if io_home() or shell.place() != 'SCENE' or io.open or not doctor.issues or work.invite(drawn.context):
         return
     stage = shell.stage(drawn.context)
     issues = [i for i in doctor.issues if stage in {'RENDER', 'LIGHT'} or i.key.startswith(("inside", "heavy", "memory", "missing"))]
@@ -1451,7 +1455,7 @@ _dismissed = set()
 def wait_note(drawn):
     """The first time a material is seen in true light, the graphics card has to prepare it."""
     context = drawn.context
-    if io_home() or shell.place() != 'TABLE' or context.space_data.shading.type == 'SOLID' or \
+    if io_home() or shell.place() != 'SCENE' or context.space_data.shading.type == 'SOLID' or \
             not bpy.app.is_job_running('SHADER_COMPILATION'):
         ui.gone("wait")
         return
@@ -1492,7 +1496,7 @@ _explained = {"step": None}  # The step whose "how" is shown instead of its "why
 
 def guide_note(drawn):
     """The present step of the guided project: what, why, and a way to have it done."""
-    if io_home() or shell.place() != 'TABLE' or not state.data["guide"] or io.open in {"picture", "workshop"}:
+    if io_home() or shell.place() != 'SCENE' or not state.data["guide"] or io.open in {"picture", "workshop"}:
         return
     p, s, context = drawn.p, drawn.s, drawn.context
     steps = guide.steps()
@@ -1568,7 +1572,7 @@ def _found(text):
             ("Save", "check", save), ("Home", "leaf", _go_home), ("Workshop", "tools", lambda c: io.toggle("workshop")),
             ("Night", "moon", lambda c: set_look(c, 'NIGHT')), ("Day", "sun", lambda c: set_look(c, 'DAY')),
             ("Copy", "copy", work.copy_selection), ("Delete", "bin", work.delete_selection),
-            ("Put on table", "drop", work.drop), ("Reshape", "points", shape), ("Preferences", "gear",
+            ("Put on floor", "drop", work.drop), ("Reshape", "points", shape), ("Preferences", "gear",
              lambda c: _open_dialog(lambda: bpy.ops.screen.userpref_show('INVOKE_DEFAULT')))]
     return [item for item in own if all(any(part.startswith(word) for part in item[0].lower().split()) for word in words)][:6]
 
@@ -1600,7 +1604,7 @@ def find_sheet(drawn):
         else:
             talk.ask(context, words)
     drawn.field("find", left, top - 46 * s, inner, 46 * s, "", commit, hint="Find anything, or say what you want", icon="search", size=16,
-                radius=13 * s, cancel=io.close)
+                radius=13 * s, cancel=io.close, list=True)
     at = top - 58 * s
     for index, (word, icon, action) in enumerate(found):
         at -= 40 * s

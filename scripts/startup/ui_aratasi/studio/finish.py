@@ -142,7 +142,7 @@ def prepare(context):
 
 def mat(drawn):
     """Around the picture, like the card around a photograph, so that its edges are clear."""
-    if parts.io_home() or shell.place() != 'TABLE':
+    if parts.io_home() or shell.place() != 'SCENE':
         return
     found = work.camera_frame()
     if found is None:
@@ -163,7 +163,7 @@ def _prepare(context):
     """A camera and light, when the person has not placed any. Returns why it cannot work, or ''."""
     scene = context.scene
     if not lighting._subjects(scene, context.view_layer):
-        return "There is nothing on the table to take a picture of yet."
+        return "There is nothing here to take a picture of yet."
     region_3d = work.view().region_3d
     if scene.camera is None or lighting.is_starting_camera(scene.camera):
         direction = region_3d.view_rotation @ Vector((0.0, 0.0, 1.0))

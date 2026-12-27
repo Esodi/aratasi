@@ -11,7 +11,7 @@ import bpy
 
 DEFAULTS = {
     "interface": "SIMPLE",  # 'SIMPLE' is the aratasi screens, 'FULL' shows every control.
-    "studio": True,  # The table that fills the window. Without it, the plain screens with panes are used.
+    "studio": True,  # One scene that fills the window. Without it, the plain screens with panes are used.
     "studio_look": "DAY",  # DAY, NIGHT, or SYSTEM to follow the computer.
     "first_run_done": False,
     "project": "FURNITURE",  # What the person said they want to make first.
