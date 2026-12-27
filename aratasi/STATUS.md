@@ -210,13 +210,13 @@ Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. Th
 - It was built from what GitHub had, which is everything up to the layout choice at the first start. The graphics card kernels in
   the copy on your PC are from the official Blender 5.2.6.
 - With the new program and everything above, all passed. Without a window: actions 117, assistant 305, adapting to weak models 105,
-  services 122, reach of the tools 49, plans 51, feedback 68, tests of the work 107, any size 207, people 44, sight 41, project and
+  services 122, reach of the tools 49, plans 51, feedback 68, tests of the work 107, any size 214, people 44, sight 41, project and
   skills 97, movements 33, wording 13. In a real window, with a simulated mouse and keyboard, also at 1100 by 700: the studio 319
   in seven parts, sculpting and undo 62, plain screens 17.
 - A small local model (gemma4) was given two real jobs several times, a tower with windows and a ring with stones. Each run
   showed where the tools misled it, and that was put right. It now mostly finishes by itself, in three to seven minutes on your
-  PC, and the main sizes were right each time. Details still go wrong in most runs, such as stones that stand 0.75 mm off the
-  ring, so look at its work. A stronger model should do better, but that is untested: no online AI was asked, because that would
+  PC, and the main sizes were right each time. Details still went wrong in most runs, such as stones that stand 0.75 mm off the
+  ring or a tower without materials, so look at its work. A stronger model should do better, but that is untested: no online AI was asked, because that would
   have used your account.
 - Small renders ran on the RTX 3060, with CUDA and with OptiX.
 - **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last

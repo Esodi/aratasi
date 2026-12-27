@@ -206,6 +206,26 @@ def the_same_again():
     text, _image, bad = run("update_object", name="Gem", size=[0.002] * 3, keep="CENTER")
     after = copies.reach(whole)
     check("also in its size", not bad and abs(after[1][2] - before[1][2] - 0.0005) < 1e-6 and abs(before[0][0] - after[0][0] - 0.0005) < 1e-6, (text, before, after))
+    for tool, given in (("set_material", {"names": ["Gem copies"], "preset": "GLASS"}), ("check_scene", {"name": "Gem copies"}),
+                        ("add_modifier", {"name": "Gem copies", "kind": "BEVEL"})):
+        text, _image, bad = run(tool, **given)
+        check("the places of copies are no shape: " + tool, bad and "Do this to Gem instead" in text, text)
+    before = copies.reach(whole)
+    bpy.context.view_layer.objects.active = whole
+    bpy.ops.object.mode_set(mode='EDIT')
+    within = copies.reach(whole)
+    check("their box is known while their places are edited", within is not None and (within[1] - before[1]).length < 1e-7, within)
+    copies._known.clear()
+    check("and nothing breaks if it is not", copies.reach(whole) is None and motion._bounds(whole) is not None)
+    text, _image, bad = run("run_python", code="1 / 0", why="a test")
+    check("nor in a step that fails there", bad and "ZeroDivisionError" in text, text)
+    stages.set_mode('OBJECT')
+    kept, feedback.Watch.report = feedback.Watch.report, lambda self, failed=False: 1 / 0
+    try:
+        text, _image, bad = run("delete_objects", names=["Nothing"])
+    finally:
+        feedback.Watch.report = kept
+    check("a fault in the measuring of a failed step does not end the request", bad and "Nothing" in text, text)
     text, _image, bad = run("combine", name="Band", other="Gem", how="CUT")
     check("what copies are drawn from is not used up", bad and "Gem copies" in text and "Gem" in bpy.data.objects, text)
     text, _image, bad = run("delete_objects", names=["Gem"])

@@ -133,6 +133,10 @@ def reach(obj):
     if not shown or not len(obj.data.vertices) or _TURN not in obj.data.attributes:
         return None
     count = len(obj.data.vertices)
+    if any(key not in obj.data.attributes or len(obj.data.attributes[key].data) != count for key in (_TURN, _SIZE)):
+        # While its points are being edited, how the copies are turned cannot be read. Until then it is where it was.
+        known = _known.get(obj.name)
+        return (known[1].copy(), known[2].copy()) if known else None
 
     def read(items, name):
         values = numpy.empty(count * 3, numpy.float32)

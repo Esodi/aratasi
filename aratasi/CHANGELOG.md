@@ -70,6 +70,7 @@
   slightly misnamed are put right or asked for again. A model that only says what it will do is told to do it, and one that
   goes round in circles is stopped.
 - Commands that crashed the program, or never ended, when an assistant used them without a mouse are caught.
+- An error while a step is being measured no longer ends the whole request.
 - Seven places for the assistant to run: your own Claude, ChatGPT or Google account (through Claude Code, Codex or
   Antigravity, signed in by you), a Claude API key, OpenRouter, Kilo, or a model on this computer. The top of the
   assistant says which one is in use; a press on it changes it. Antigravity is used only after you accept its warning.

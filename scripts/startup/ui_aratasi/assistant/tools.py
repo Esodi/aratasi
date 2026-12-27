@@ -1261,6 +1261,10 @@ def _instead(wanted, before):
     return "added {0:s} in the place of the first {0:s}, which was not as planned and is removed".format(one_line(wanted))
 
 
+# Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
+_ON_A_SHAPE = {"add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "name_part"}
+
+
 def execute(name, arguments):
     """``(text, image or None, is_error, may_have_changed_something_before_failing)``."""
     desk.now().last.clear()
@@ -1274,11 +1278,27 @@ def execute(name, arguments):
             if holder is not None and name not in _MAKES_NEW:
                 return ("{:s} is being worked on by the other assistant{:s} right now. Do another part of your work, or leave this to "
                         "that one".format(one_line(thing), " (" + one_line(holder.title) + ")" if holder.title else "")), None, True, False
-    watch = feedback.Watch(name, arguments) if name not in READ_ONLY else None
+    if name in _ON_A_SHAPE:
+        for thing in (arguments.get("names") or [arguments.get("name")]):
+            obj = bpy.context.scene.objects.get(meant(thing)) if isinstance(thing, str) else None
+            if obj is not None and copies.TAG in obj:
+                shown = [one_line(source[0].name) for source in copies.sources(obj)]
+                return ("{:s} has no shape of its own: its points are only the places of its {:d} copies. Do this to {:s} instead, and all copies "
+                        "have it too".format(one_line(obj.name), obj[copies.TAG], " or ".join(shown) or "what it shows")), None, True, False
+    try:
+        watch = feedback.Watch(name, arguments) if name not in READ_ONLY else None
+    except Exception:
+        traceback.print_exc()
+        watch = None
 
     def failed(message, partial):
         # What went wrong comes last, where it is looked for.
-        return adapt.cap(watch.report(failed=True) if watch else "", adapt.cap(message)).lstrip("\n"), None, True, partial
+        try:
+            told = watch.report(failed=True) if watch else ""
+        except Exception:
+            traceback.print_exc()
+            told = ""
+        return adapt.cap(told, adapt.cap(message)).lstrip("\n"), None, True, partial
 
     try:
         # Sizes and positions of just-changed objects are stale until this.
