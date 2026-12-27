@@ -13,6 +13,34 @@ from .base import ToolError, find, one_line
 _REFUSED = ("Script", "OutputFile")
 
 
+# These read a file from the computer, whose text or shape then is in the scene for the model to see.
+_READS = "GeometryNodeImport"
+
+
+def _has_reader(tree, seen=()):
+    return tree is not None and tree.name not in seen and any(
+        node.bl_idname.startswith(_READS) or _has_reader(getattr(node, "node_tree", None), (*seen, tree.name))
+        for node in tree.nodes)
+
+
+def reads_files(args):
+    """Whether this edit could make the scene read a file: by a new node, or in a tree that has such a node."""
+    for item in args.get("add") or ():
+        if str(item.get("type", "")).startswith(_READS):
+            return True
+        group = (item.get("settings") or {}).get("node_tree")
+        if isinstance(group, str) and _has_reader(bpy.data.node_groups.get(group)):
+            return True
+    for item in args.get("set") or ():
+        group = (item.get("settings") or {}).get("node_tree")
+        if isinstance(group, str) and _has_reader(bpy.data.node_groups.get(group)):
+            return True
+    if args.get("target") != 'GEOMETRY':
+        return False
+    obj = bpy.context.scene.objects.get(args.get("name", ""))
+    return obj is not None and any(m.type == 'NODES' and _has_reader(m.node_group) for m in obj.modifiers)
+
+
 def _tree(target, name):
     if target == 'WORLD':
         world = bpy.context.scene.world

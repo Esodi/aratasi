@@ -134,7 +134,8 @@ def reword(text):
 def register():
     table = {(context, text): reword(text) for text in messages.MESSAGES for context in _CONTEXTS}
     # "en_US" is what the program looks up when no other language is chosen.
-    bpy.app.translations.register(__name__, {"en_US": table, "en_GB": table})
+    # "en" is for the English of every other country, when the language follows the computer.
+    bpy.app.translations.register(__name__, {"en_US": table, "en_GB": table, "en": table})
 
 
 def unregister():

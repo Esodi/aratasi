@@ -28,7 +28,7 @@ class Zone:
         self.click = click  # click(context)
         self.drag = drag  # drag(context, start, dx, dy, event); ``start`` is what ``field`` or the first call kept
         self.release = release  # release(context) after a drag
-        self.scroll = scroll  # scroll(steps)
+        self.scroll = scroll  # scroll(steps), a part of a step from a touchpad
         self.tip = tip
         self.field = field
 
@@ -161,6 +161,7 @@ class Ui:
         self.context = context
         self.zones = []
         self.fields = {}
+        self._bar = None
         self._view = None  # While a scrolled list is drawn: what of it can be seen.
 
     # -- Places ---------------------------------------------------------------
@@ -444,13 +445,24 @@ class Ui:
         self.zones.append(Zone(id, (x, y, w, h), scroll=scroll))
         self.p.clip((x, y, w, h))
         self._view = (x, y, w, h)
+        self._bar = None
         if furthest > 0:
-            bar = max(h * h / content, 24 * self.s)
-            self.p.rect(x + w - 4 * self.s, y + h - bar - (h - bar) * offset / furthest, 3 * self.s, bar, "line", 2 * self.s)
+            bar = max(h * h / content, 32 * self.s)
+            held = io.pressed == id + ":bar" or io.hover == id + ":bar"
+            wide = (7 if held else 4) * self.s
+            self.p.rect(x + w - wide - 1 * self.s, y + h - bar - (h - bar) * offset / furthest, wide, bar,
+                        "quiet" if held else "edge", wide / 2, alpha=0.8 if held else 0.55)
+
+            def drag(_context, start, _dx, dy, _event):
+                scroll((start - dy * furthest / max(h - bar, 1.0) - io.scrolls.get(id, 0.0)) / (48 * self.s))
+            self._bar = Zone(id + ":bar", (x + w - 14 * self.s, y, 14 * self.s, h), drag=drag, field=lambda: io.scrolls.get(id, 0.0))
         return y + h + offset
 
     def scrolled_end(self):
         self._view = None
+        if self._bar is not None:
+            self.zones.append(self._bar)  # Over what is in the list.
+            self._bar = None
         self.p.clip(None)
 
     # -- Help -----------------------------------------------------------------

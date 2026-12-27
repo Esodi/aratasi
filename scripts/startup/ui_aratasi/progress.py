@@ -26,7 +26,8 @@ _COMMANDS = {
 _LOOKING = {"Looking at it", "Checking", "Measuring", "Looking things up"}
 _SHOWN = 6.0  # Seconds a finished step keeps its word, before it is thinking again.
 
-_now = {"request": None, "began": 0.0, "ended": 0.0, "step": 0, "since": 0.0, "words": "Thinking", "results": None}
+_now = {"request": None, "began": 0.0, "ended": 0.0, "step": 0, "since": 0.0, "words": "Thinking", "results": None,
+        "moved": False, "shown": False}
 
 
 def words_for(name, arguments):
@@ -46,7 +47,8 @@ def follow(session):
     if request != _now["request"]:
         if not session.busy:
             return None
-        _now.update(request=request, began=now, ended=0.0, step=steps, since=0.0, words="Thinking", results=results)
+        _now.update(request=request, began=now, ended=0.0, step=steps, since=0.0, words="Thinking", results=results,
+                    moved=False, shown=False)
     if not session.busy:
         _now["ended"] = _now["ended"] or now
         failed = bool(log) and log[-1][0] == "error"
@@ -58,6 +60,8 @@ def follow(session):
         _now["step"] = steps
         if results and results is not _now["results"]:
             did = [words_for(r.call.name, r.call.input) for r in results]
+            _now["moved"] = _now["moved"] or any(
+                word == "Animating" and not r.is_error for word, r in zip(did, results))
             _now.update(words=next((w for w in reversed(did) if w not in _LOOKING), did[-1]), since=now)
         _now["results"] = results
     if session.status == "approval":
@@ -69,6 +73,19 @@ def follow(session):
     else:
         words = _now["words"] if _now["since"] and now - _now["since"] < _SHOWN else "Thinking"
     return "busy", words, now - _now["began"], steps
+
+
+def moved():
+    """Whether the request that was followed last made something move."""
+    return _now["moved"]
+
+
+def first_look():
+    """True once, when a request that made something move has ended."""
+    if not _now["moved"] or not _now["ended"] or _now["shown"]:
+        return False
+    _now["shown"] = True
+    return True
 
 
 def duration(seconds):

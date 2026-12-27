@@ -10,9 +10,9 @@ import time
 import bpy
 
 from .. import guide, state
-from . import look, parts, thumbs, ui, work
+from . import look, parts, shell, thumbs, ui, work
 
-_state = {"shown": False, "recent": None}
+_state = {"shown": False, "recent": None, "then": None}
 
 _CARDS = (
     ('FURNITURE', "Furniture", "A chair, step by step", "slab"),
@@ -71,6 +71,41 @@ def _ago(moment):
     return time.strftime("%d.%m.%Y", time.localtime(moment))
 
 
+def _load(operator, **options):
+    """Replace what is open, after asking about work that is not saved."""
+    def load():
+        if bpy.data.is_dirty and bpy.context.preferences.view.use_save_prompt:
+            with bpy.context.temp_override(window=shell.studio_window()):
+                operator('INVOKE_DEFAULT', **options)
+        else:
+            # Without our context: loading a file replaces everything there is.
+            operator(**options)
+    bpy.app.timers.register(load, first_interval=0.02)
+
+
+def has_work():
+    """Whether something is open that a new project must not be mixed with."""
+    return bool(bpy.data.filepath) or bpy.data.is_dirty and any(work.is_thing(o) for o in bpy.context.scene.objects)
+
+
+def _new(click):
+    """``click`` in a new file, if there is work in this one."""
+    def start(context):
+        if not has_work():
+            click(context)
+            return
+        _state["then"] = click
+        _load(bpy.ops.wm.read_homefile)
+    return start
+
+
+def go_on(greet):
+    """After a file was read: what was chosen before it, if this is the new file for it."""
+    click, _state["then"] = _state["then"], None
+    if greet and click is not None:
+        shell.later(lambda: click(bpy.context), 0.1)
+
+
 def _begin(project):
     def click(context):
         state.put("project", project)
@@ -102,10 +137,8 @@ def _fresh(context):
 
 def _open(path):
     def click(_context):
-        def load():
-            bpy.ops.wm.open_mainfile(filepath=path)
-        # From a timer without our context: loading a file replaces everything there is.
-        bpy.app.timers.register(lambda: load(), first_interval=0.02)
+        _state["then"] = None
+        _load(bpy.ops.wm.open_mainfile, filepath=path, display_file_selector=False)
     return click
 
 
@@ -139,14 +172,17 @@ def draw(drawn):
     p.text(x, top - 34 * s, "What do you want to make?", 34, "ink", bold=True)
     note = "Pick one to be shown how, or start with an empty scene."
     p.text(x, top - 66 * s, note, 15, "quiet")
+    if has_work():
+        drawn.button("home.back", right - 186 * s, top - 50 * s, 186 * s, 38 * s, "Back to your scene", lambda c: hide(), icon="back",
+                     kind='MAIN', size=14)
 
     y = top - 96 * s - card_h
     gap = 14 * s
     each = (w - gap * 4) / 5
     for index, (key, label, words, icon) in enumerate(_CARDS):
-        _card(drawn, "home." + key, x + index * (each + gap), y, each, card_h, label, words, icon, _begin(key))
+        _card(drawn, "home." + key, x + index * (each + gap), y, each, card_h, label, words, icon, _new(_begin(key)))
     left = x + 4 * (each + gap)
-    hover = drawn.zone("home.empty", left, y, each, card_h, click=_fresh)
+    hover = drawn.zone("home.empty", left, y, each, card_h, click=_new(_fresh))
     p.rect(left, y, each, card_h, "paper" if hover else None, 20 * s, edge="accent" if hover else "edge", edge_width=2 * s)
     p.icon("plus", left + each / 2 - 20 * s, y + card_h - 100 * s, 40 * s, 'INK')
     p.text(left + each / 2, y + 40 * s, "Empty scene", 17, "ink", bold=True, align='CENTER', width=each - 20 * s)

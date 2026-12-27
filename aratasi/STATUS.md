@@ -2,7 +2,7 @@
 
 ## Try it
 
-Double-click **`C:\Users\HP VICTUS\Documents\Projects\aratasi-preview\aratasi-launcher.exe`**
+Double-click **`aratasi-launcher.exe`** in the folder `aratasi-preview`, which is beside this project's folder.
 
 It is aratasi with its own name, icon, splash picture and interface. It keeps its settings in
 `%APPDATA%\Aratasi`, separate from your Blender.

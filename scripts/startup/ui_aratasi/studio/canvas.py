@@ -219,11 +219,14 @@ class ARATASI_OT_studio_scroll(bpy.types.Operator):
 
     def invoke(self, context, event):
         x, y = event.mouse_region_x, event.mouse_region_y
+        steps = self.steps
+        if event.type == 'TRACKPADPAN':  # Two fingers on a touchpad: the page goes along with them.
+            steps = (event.mouse_y - event.mouse_prev_y) / (48 * scale(context.region))
         if _over_control(context, event) is None:
             return {'PASS_THROUGH'}
         zone = next((z for z in reversed(io.zones) if z.scroll is not None and z.contains(x, y)), None)
         if zone is not None:
-            zone.scroll(self.steps)
+            zone.scroll(steps)
             context.region.tag_redraw()
         return {'FINISHED'}
 
@@ -287,7 +290,7 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
             return self._end(context, commit=False)
         kind = event.type
         if kind in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'MIDDLEMOUSE',
-                    'WINDOW_DEACTIVATE', 'NONE'} or kind.startswith('TIMER'):
+                    'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE', 'MOUSESMARTZOOM', 'WINDOW_DEACTIVATE', 'NONE'} or kind.startswith('TIMER'):
             return {'PASS_THROUGH'}
         if kind in {'LEFTMOUSE', 'RIGHTMOUSE'}:
             _area, region = region_of(context.window)
@@ -394,6 +397,8 @@ def register():
         space = 'VIEW_3D' if keymap == "3D View" else 'EMPTY'
         add_key(keymap, "aratasi.studio_scroll", 'WHEELUPMOUSE', 'PRESS', space, {"steps": -1})
         add_key(keymap, "aratasi.studio_scroll", 'WHEELDOWNMOUSE', 'PRESS', space, {"steps": 1})
+        add_key(keymap, "aratasi.studio_scroll", 'TRACKPADPAN', 'ANY', space, {"steps": 0})
+        add_key(keymap, "aratasi.studio_shield", 'TRACKPADZOOM', 'ANY', space)
         add_key(keymap, "aratasi.studio_shield", 'RIGHTMOUSE', 'PRESS', space)
         add_key(keymap, "aratasi.studio_shield", 'MIDDLEMOUSE', 'PRESS', space)
 

@@ -89,10 +89,13 @@ def send(text):
         return "Still working on the last request."
     elif current.restart:
         current.start_over(make_provider())
+    notes = []
     if views.reference["path"]:
-        current.ask(text, note="(A reference picture is attached: look with view REFERENCE.)")
-    else:
-        current.ask(text)
+        notes.append("(A reference picture is attached: look with view REFERENCE.)")
+    if state.data["assistant_provider"] == 'ollama':
+        # Small models tend to begin without looking, and then add what is there already.
+        notes.append("(The scene right now, so use these names:\n{:s})".format(tools.run("get_scene", {})[0][:6000]))
+    current.ask(text, note="\n".join(notes))
     _start_timer()
     return ""
 

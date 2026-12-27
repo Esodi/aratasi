@@ -536,6 +536,35 @@ def _look(center, radius, turn, smooth=True):
     _glide(center - turn @ Vector((aside, above, 0.0)), turn, distance, smooth)
 
 
+def see_movement(context):
+    """Turn no further than needed to have everything that moves in view, wherever it goes."""
+    from bpy_extras import view3d_utils
+    from . import parts
+    space = view()
+    if space.region_3d.view_perspective == 'CAMERA':
+        return
+    scene, now = context.scene, context.scene.frame_current
+    moving = [o for o in context.view_layer.objects if is_thing(o) and o.visible_get() and motion.pose_frames(o)][:20]
+    corners = []
+    for frame in sorted({f for o in moving for f in motion.pose_frames(o)})[:40]:
+        scene.frame_set(frame)
+        for obj in moving:
+            corners += world_bounds(obj)
+    scene.frame_set(now)
+    if not corners:
+        return
+    low = Vector([min(c[i] for c in corners) for i in range(3)])
+    high = Vector([max(c[i] for c in corners) for i in range(3)])
+    region = next(r for r in shell.view_area(shell.studio_window()).regions if r.type == 'WINDOW')
+    left, bottom, width, height = parts.free_area(region.width, region.height)
+    for index in range(8):
+        corner = Vector([(low, high)[index >> axis & 1][axis] for axis in range(3)])
+        at = view3d_utils.location_3d_to_region_2d(region, space.region_3d, corner)
+        if at is None or not (left <= at.x <= left + width and bottom <= at.y <= bottom + height):
+            _look((low + high) / 2, max((high - low).length / 2, 0.001) * 1.1, space.region_3d.view_rotation.copy(), False)
+            return
+
+
 _gliding = {"goal": None}
 
 

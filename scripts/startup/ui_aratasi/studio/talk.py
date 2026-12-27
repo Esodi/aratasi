@@ -9,8 +9,10 @@ Everything here goes through the assistant's own functions and operators, so wha
 what has to be asked first is decided in one place.
 """
 
+import functools
 import math
 import os
+import re
 import time
 
 import bpy
@@ -39,6 +41,8 @@ def ask(context, text):
     """Send ``text``. What stands in the way is shown in the column."""
     if not state.data["assistant_enabled"]:
         state.put("assistant_enabled", True)
+    if context.screen.is_animation_playing:
+        bpy.ops.screen.animation_cancel(restore_frame=False)  # It works on a scene that stands still.
     problem = assistant.send(text.strip())
     _problem["text"] = problem
     if problem:
@@ -116,6 +120,35 @@ def _working(drawn, x, y, w, current):
     return y + 32 * s
 
 
+@functools.lru_cache(maxsize=200)
+def _plain(text):
+    """What a model writes, without the marks it uses for bold words, headings and lists."""
+    lines = []
+    for line in text.split("\n"):
+        if line.strip().startswith("```"):
+            continue
+        line = re.sub(r"^\s*#{1,6}\s+", "", line)
+        line = re.sub(r"^(\s*)[*\-+]\s+", r"\1• ", line)
+        line = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", line)
+        line = re.sub(r"(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])", r"\1", line)
+        lines.append(re.sub(r"`([^`]+)`", r"\1", line))
+    return "\n".join(lines).strip()
+
+
+def _watch(_context=None):
+    """Play what was made to move from its beginning, with the film strip in view."""
+    context = bpy.context
+    if context.screen.is_animation_playing:
+        ui.run("screen.animation_play", undo=False)
+        return
+    from . import work
+    if shell.stage(context) in {'MODEL', 'LIGHT'} and context.mode == 'OBJECT':
+        work.go(context, 'ANIMATE')
+    work.see_movement(context)
+    context.scene.frame_set(context.scene.frame_start)
+    ui.run("screen.animation_play", undo=False)
+
+
 def _status(drawn, x, y, w, now):
     """Under the last message: what it is doing right now, or that it has finished."""
     p, s = drawn.p, drawn.s
@@ -128,6 +161,14 @@ def _status(drawn, x, y, w, now):
         dots = 3 if look.reduced_motion() else int(time.monotonic() * 2.5) % 4
         p.text(x + 26 * s, middle - 5 * s, words + "." * dots, 14.5, "accent", bold=True, width=w - 30 * s)
         return
+    if progress.moved():
+        playing = drawn.context.screen.is_animation_playing
+        drawn.button("talk.play", x + w - 78 * s, y - 2 * s, 80 * s, 30 * s, "Stop" if playing else "Play",
+                     lambda c: shell.later(_watch), icon="pause" if playing else "play", kind='SOFT', size=13,
+                     tip="Watch it move (Space)")
+        w -= 86 * s
+        if shell.place() == 'SCENE' and progress.first_look():
+            shell.later(_watch, 0.1)
     p.icon("check" if what == "done" else "alert", x + 1 * s, middle - 7 * s, 14 * s, 'PLAIN' if what == "done" else 'BAD')
     p.text(x + 26 * s, middle - 5 * s, "{:s}, {:d} step{:s} in {:s}".format(
         words, steps, "" if steps == 1 else "s", progress.duration(seconds)), 13, "ink", bold=True, width=w - 30 * s)
@@ -137,7 +178,7 @@ def _messages(drawn, x, y, w, h, inner, width, current):
     p, s, context = drawn.p, drawn.s, drawn.context
     if h < 40 * s:
         return
-    log = current.log[-40:] if current is not None else []
+    log = [(kind, _plain(text) if kind == "assistant" else text) for kind, text in current.log[-120:]] if current is not None else []
     if not log:
         _start(drawn, inner, y, width, h)
         return

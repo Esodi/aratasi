@@ -28,7 +28,7 @@ SCRIPT_HEADER = "# A copy to read. What runs is the script as the assistant sent
 # While one of these runs, changing the scene under it can lose work or crash.
 _EDITING_OPERATORS = (
     "TRANSFORM_OT_", "SCULPT_OT_", "PAINT_OT_", "MESH_OT_", "OBJECT_OT_", "CURVE_OT_", "CURVES_OT_",
-    "GREASE_PENCIL_OT_", "UV_OT_", "ARMATURE_OT_", "POSE_OT_",
+    "GREASE_PENCIL_OT_", "UV_OT_", "ARMATURE_OT_", "POSE_OT_", "GIZMOGROUP_OT_",  # The last: a handle or slider is held.
 )
 
 SYSTEM = """You are the assistant inside aratasi, a 3D creation program. Its commands, settings and bpy module are \
@@ -71,7 +71,8 @@ skin and wax, transmission for glass. Soft key, fill and rim light; a 50 to 100 
 picture.
 
 Do what was asked without extending it. Every change can be undone, so act rather than asking permission, but ask \
-when the request could mean clearly different things. Anything that reaches outside the scene (files, scripts, \
+when the request could mean clearly different things. When the person only says yes, go on or continue, carry on \
+with your own last suggestion or whatever is unfinished, using the tools; do not ask again what they want. Anything that reaches outside the scene (files, scripts, \
 add-ons, preferences) asks the person first, so use it only when the job needs it. Prefer any other tool to \
 run_python. If a command cannot run, read command_help for the mode and selection it needs. Finish with a short \
 plain account of what you changed; say so if part of it did not work, and never say something was done unless a \

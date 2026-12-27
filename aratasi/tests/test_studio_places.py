@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 
 from common import check
-from studio_driver import OUT, click, close, has, in_view, io, key, run, shot, until, window, write
+from studio_driver import (
+    OUT, center, click, close, drag, event, has, in_view, io, key, region, run, shot, until, window, write)
 
 
 class Call:
@@ -162,6 +163,40 @@ def steps():
     check("the window finds its way back", window().screen.show_fullscreen)
     yield 0.4
 
+    # Home, with work that is not saved: nothing may be replaced without a question.
+    recent = os.path.join(bpy.utils.user_resource('CONFIG', create=True), "recent-files.txt")
+    other = os.path.join(OUT, "other.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=other, copy=True)
+    with open(recent, "w", encoding="utf-8") as handle:
+        handle.write(other + "\n")
+    bpy.context.preferences.view.use_save_prompt = True
+    bpy.ops.mesh.primitive_cube_add()
+    bpy.context.object.name = "Unsaved"
+    bpy.ops.ed.undo_push(message="Unsaved")
+    yield 0.3
+    for control in ("home.file0", "home.empty"):
+        home.show()
+        yield 0.5
+        check("home has a way back to the scene", has("home.back"))
+        yield from click(control)
+        yield 1.0
+        shot("place_ask_" + control.replace(".", "_"))
+        check("asks before it replaces unsaved work: " + control, "Unsaved" in bpy.data.objects and home.shown())
+        yield from key('ESC')
+        yield 0.4
+        check("and leaves it after No", "Unsaved" in bpy.data.objects)
+    yield from click("home.back")
+    yield 0.3
+    check("back in the scene", not home.shown() and "Unsaved" in bpy.data.objects)
+    bpy.context.preferences.view.use_save_prompt = False
+    home.show()
+    yield 0.4
+    yield from click("home.empty")
+    yield from until(lambda: "Unsaved" not in bpy.data.objects, 6)
+    yield from until(lambda: in_the_scene() and not home.shown() and has("bench.box"), 6)
+    check("Empty scene is a new, empty one", not home.shown() and not bpy.data.filepath and
+          not [o for o in bpy.data.objects if o.type == 'MESH'], [o.name for o in bpy.data.objects])
+
     # Words that are typed are kept while the assistant is not set up.
     yield from click("talk.prompt")
     yield from write("a red ball")
@@ -181,8 +216,9 @@ def steps():
 
     class Slow:
         sees_images = False
-        turns = [("get_scene", {}), ("add_object", {"shape": "BOX", "name": "Slow"}),
-                 ("run_command", {"command": "anim.keyframe_insert"}), None]
+        turns = [("get_scene", {}), ("add_object", {"shape": "CUBE", "name": "Slow", "location": [0, 0, 1]}),
+                 ("animate", {"name": "Slow", "poses": [{"frame": 1, "location": [0, 0, 1]}, {"frame": 24, "location": [0, 0, 3]}]}),
+                 None]
 
         def add_user(self, text):
             pass
@@ -195,10 +231,12 @@ def steps():
             time.sleep(0.9)
             turn = self.turns.pop(0)
             if turn is None:
-                return providers.Reply("All done.")
+                return providers.Reply("**All** done:\n* `Slow` goes *up*")
             return providers.Reply("", [providers.Call("c{:d}".format(len(self.turns)), *turn)], "tools")
 
     working = assistant._session["value"] = agent.Session(Slow())
+    asks = state.data["assistant_ask_first"]
+    state.data["assistant_ask_first"] = False
     working.ask("Make it move")
     assistant._start_timer()
     seen = []
@@ -211,7 +249,62 @@ def steps():
         if now[0] != "busy":
             break
     check("words follow the work", seen[:1] == ["Thinking"] and "Modeling" in seen and "Animating" in seen, seen)
-    check("and the end is said", seen[-1] in {"Finished", "Stopped"}, seen)
+    check("and the end is said", seen[-1] == "Finished", seen)
+    state.data["assistant_ask_first"] = asks
+    yield from until(lambda: window().screen.is_animation_playing, 4)
+    check("what it animated is played at once", window().screen.is_animation_playing)
+    yield 0.3
+    from ui_aratasi.studio import parts, work
+    spots = []
+    for height in (1.0, 3.0):
+        from bpy_extras import view3d_utils
+        spots.append(view3d_utils.location_3d_to_region_2d(region(), work.view().region_3d, (0.0, 0.0, height)))
+    left, bottom, width, height = parts.free_area(region().width, region().height)
+    check("all of the movement is in view", all(
+        at is not None and left < at.x < left + width and bottom < at.y < bottom + height for at in spots), spots)
+    yield 0.4
+    shot("place_played")
+    yield from click("talk.play")
+    yield 0.4
+    check("and can be stopped where it is said", not window().screen.is_animation_playing)
+    check("marks for bold and lists are not shown", talk._plain(working.log[-1][1]) == "All done:\n• Slow goes up",
+          talk._plain(working.log[-1][1]))
+    check("sums and names stay as they are", talk._plain("2 * 3 * 4, my_long_name") == "2 * 3 * 4, my_long_name")
+
+    # A long conversation can be scrolled: with a wheel, two fingers, and by its bar.
+    working.log += [("assistant", "Line {:d} of a long story".format(index)) for index in range(60)]
+    from ui_aratasi.studio import canvas
+    canvas.redraw()
+    yield 0.3
+
+    def offset():
+        return io().scrolls["talk"]
+    x, y, w, h = io().zone("talk:bar").box
+    middle = region().x + x - w * 0.5, region().y + y + h / 2
+    end = offset()
+    event('MOUSEMOVE', 'NOTHING', *middle)
+    yield 0.1
+    event('WHEELUPMOUSE', 'PRESS', *middle)
+    yield 0.3
+    check("a wheel scrolls it", 0 < offset() < end, (offset(), end))
+    for focused in (False, True):
+        if focused:
+            yield from click("talk.prompt")
+            event('MOUSEMOVE', 'NOTHING', *middle)
+            yield 0.1
+        before = offset()
+        event('TRACKPADPAN', 'NOTHING', middle[0], middle[1] - 90)
+        yield 0.3
+        check("two fingers scroll it" + (" while typing" if focused else ""), offset() < before - 40, (offset(), before))
+        event('MOUSEMOVE', 'NOTHING', *middle)
+        yield 0.1
+    yield from key('ESC')
+    yield 0.2
+    before = offset()
+    bar = center("talk:bar")
+    yield from drag(bar, (bar[0], bar[1] + 60))
+    yield 0.2
+    check("its bar can be pulled", offset() < before - 40, (offset(), before))
 
     # A script has to be read to its end before it can be allowed.
     question = Question()

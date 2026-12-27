@@ -137,13 +137,18 @@ TOOLS = [
         "Place the camera. Without location it frames the whole scene from the front right."),
      "parameters": _object({"location": _VECTOR, "look_at": _VECTOR, "lens": _NUMBER})},
     {"name": "animate", "description": (
-        "Save poses for one object and choose how it moves between them. Each pose has a frame and any of "
-        "location, rotation, size. 24 frames are one second."),
+        "Make one object that is already in the scene move. For a usual movement give motion, and if asked how many "
+        "times and seconds: BOUNCE falls and bounces on what is below, HOP jumps on the spot, SPIN turns around, SWING "
+        "goes from side to side, FLOAT rises and sinks, SHAKE trembles, GROW appears. It is sized to the object by "
+        "itself; height in metres changes that. For any other movement give poses: each has a frame and any of location, "
+        "rotation, size, and style says how it goes between them. 24 frames are one second. Distances must fit the "
+        "object: a ball 1 m wide has to move about 1 m to be seen moving."),
      "parameters": _object({
-         "name": _TEXT, "style": _choice('STEADY', 'SMOOTH', 'BOUNCY'),
+         "name": _TEXT, "motion": _choice(*motion.READY_MADE), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER,
+         "style": _choice('STEADY', 'SMOOTH', 'BOUNCY'),
          "poses": {"type": "array", "items": _object({
              "frame": _INTEGER, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR}, ["frame"])},
-         "first_frame": _INTEGER, "last_frame": _INTEGER}, ["name", "poses"])},
+         "first_frame": _INTEGER, "last_frame": _INTEGER}, ["name"])},
     {"name": "set_render", "description": "Choose render quality and picture size in pixels.",
      "parameters": _object({
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
@@ -262,6 +267,8 @@ def needs_approval(name, ask_first, arguments=None):
         return True
     if name == "set_settings" and commands.points_at_files(arguments.get("changes")):
         return True
+    if name == "edit_nodes" and nodes.reads_files(arguments):
+        return True
     return ask_first and name not in READ_ONLY
 
 
@@ -282,6 +289,10 @@ def approval_text(name, arguments):
     if name == "set_settings" and commands.points_at_files(arguments.get("changes")):
         return "Change these settings, which include where a file is:", "\n".join(
             "{:s} = {!r}".format(change["path"], change.get("value")) for change in arguments["changes"])
+    if name == "edit_nodes" and nodes.reads_files(arguments):
+        return "Use nodes that read a file from this computer. What is in it can then be seen by the model:", json.dumps(
+            {key: arguments[key] for key in ("target", "name", "add", "set", "link", "remove") if key in arguments},
+            indent=2, ensure_ascii=False)
     return describe(name, arguments), ""
 
 
@@ -414,6 +425,9 @@ def _add_object(args):
         _resize(obj, args["size"])
     if "rotation" in args:
         obj.rotation_euler = [math.radians(a) for a in _vector(args["rotation"], "rotation")]
+    if obj.name != name and args.get("name"):
+        return ("added {0:s}: there already was a {1:s}, so the new one has another name. If you meant the one that was "
+                "there, remove {0:s} with delete_objects and change {1:s}").format(obj.name, name)
     return "added {:s}".format(obj.name)
 
 
@@ -620,7 +634,11 @@ def _set_camera(args):
 
 def _animate(args):
     obj = _find(args["name"])
+    if not args.get("poses") and "motion" not in args:
+        raise ToolError("give motion, such as BOUNCE or SPIN, or poses")
     stages.set_mode('OBJECT')
+    if "motion" in args:
+        return _ready_made(obj, args)
     if obj.rotation_mode in {'QUATERNION', 'AXIS_ANGLE'} and any("rotation" in p for p in args["poses"]):
         if any(c.data_path.startswith(("rotation_quaternion", "rotation_axis")) for c in motion.fcurves(obj)):
             raise ToolError("{:s} already has turning animated in another way; leave rotation out".format(obj.name))
@@ -644,8 +662,27 @@ def _animate(args):
         if any(o != obj and o.animation_data and o.animation_data.action for o in scene.objects):
             end = max(end, scene.frame_end)  # Never cut another object's movement short.
         scene.frame_end = int(args.get("last_frame", end))
+    problem = motion.what_shows(obj)
     scene.frame_set(scene.frame_start)
-    return "{:s} has poses at frames {!s}".format(obj.name, frames)
+    return "{:s} has poses at frames {!s}. {:s}".format(obj.name, frames, problem).strip()
+
+
+def _ready_made(obj, args):
+    if args["motion"] in {'SPIN', 'SWING'} and obj.rotation_mode in {'QUATERNION', 'AXIS_ANGLE'} and any(
+            c.data_path.startswith(("rotation_quaternion", "rotation_axis")) for c in motion.fcurves(obj)):
+        raise ToolError("{:s} already has turning animated in another way".format(obj.name))
+    for key, low, high in (("times", 1, 100), ("seconds", 0.1, 600), ("height", 1e-4, 1e4)):
+        if key in args and not low <= args[key] <= high:
+            raise ToolError("{:s} has to be from {:g} to {:g}".format(key, low, high))
+    scene = bpy.context.scene
+    first = int(args.get("first_frame", 1))
+    last, words = motion.ready_made(
+        obj, args["motion"], times=args.get("times"), seconds=args.get("seconds"), height=args.get("height"), start=first)
+    others = any(o != obj and o.animation_data and o.animation_data.action for o in scene.objects)
+    scene.frame_start = min(scene.frame_start, first) if others else first
+    scene.frame_end = int(args.get("last_frame", max(last, scene.frame_end) if others else last))
+    scene.frame_set(scene.frame_start)
+    return "{:s} {:s}, from frame {:d} to {:d}. This is complete and visible.".format(obj.name, words, first, last)
 
 
 def _set_render(args):
@@ -792,6 +829,8 @@ def describe(name, arguments):
     else:
         target = one_line(args.get("name", ""))
     text = (words + " " + target).strip()
+    if name == "animate" and args.get("motion"):
+        text += " ({:s})".format(one_line(args["motion"]).lower())
     if name == "update_object":
         changes = [key.replace("_", " ") for key in args if key != "name"]
         if changes:

@@ -12,7 +12,7 @@ echo Starting aratasi and waiting for it to exit....
 setlocal
 
 set PYTHONPATH=
-set DEBUGLOGS="%temp%\aratasi\debug_logs"
+set "DEBUGLOGS=%temp%\aratasi\debug_logs"
 set VK_LOADER_DEBUG=all
 mkdir "%DEBUGLOGS%" > NUL 2>&1
 

@@ -1,6 +1,6 @@
 # Run an aratasi test with a Blender or aratasi build, without touching your own settings.
 #
-#   .\run.ps1 -Exe C:\path\to\blender.exe -Test test_interface.py          (no window)
+#   .\run.ps1 -Exe C:\path\to\blender.exe -Test test_actions.py            (no window)
 #   .\run.ps1 -Exe C:\path\to\blender.exe -Test test_screens.py -Window    (opens a window)
 #
 # The scripts are taken from this repository, so a build does not need to contain them.
@@ -21,11 +21,16 @@ if (Test-Path -LiteralPath $UserDir) {
 New-Item -ItemType Directory -Force $UserDir, $Out | Out-Null
 
 $env:BLENDER_USER_RESOURCES = $UserDir
+# The program leaves quit.blend, for Recover Last Session, in the temporary folder: not in yours.
+$env:TEMP = $env:TMP = Join-Path $UserDir "temp"
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
 # A copy of aratasi's own folder only: the repository's other scripts would take the place of the
 # build's, and some of their data files are not downloaded (Git LFS).
 $scripts = Join-Path $UserDir "aratasi_scripts"
 New-Item -ItemType Directory -Force (Join-Path $scripts "startup") | Out-Null
-Copy-Item -Recurse (Join-Path $repo "scripts\startup\ui_aratasi") (Join-Path $scripts "startup")
+foreach ($name in "ui_aratasi", "aratasi_words") {
+    Copy-Item -Recurse (Join-Path $repo "scripts\startup\$name") (Join-Path $scripts "startup")
+}
 $env:BLENDER_SYSTEM_SCRIPTS = $scripts
 # A build that already contains aratasi must not load the folder twice.
 $builtin = Get-ChildItem -Path (Join-Path (Split-Path -Parent $Exe) "*\scripts\startup\ui_aratasi") -ErrorAction SilentlyContinue

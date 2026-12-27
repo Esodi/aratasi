@@ -12,7 +12,7 @@ echo Starting aratasi and waiting for it to exit....
 setlocal
 
 set PYTHONPATH=
-set DEBUGLOGS="%temp%\aratasi\debug_logs"
+set "DEBUGLOGS=%temp%\aratasi\debug_logs"
 mkdir "%DEBUGLOGS%" > NUL 2>&1
 
 "%~dp0\aratasi" --factory-startup --gpu-backend vulkan --python-expr "import bpy; bpy.context.preferences.filepaths.temporary_directory=r'%DEBUGLOGS%'; bpy.ops.wm.sysinfo(filepath=r'%DEBUGLOGS%\aratasi_system_info.txt')" > "%DEBUGLOGS%\aratasi_debug_output.txt" 2>&1 < %0

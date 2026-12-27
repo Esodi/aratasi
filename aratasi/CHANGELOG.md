@@ -11,6 +11,13 @@
   as balls, a film strip of poses, and a picture that is developed in front of you.
 - The assistant shows what it is doing while it works (Thinking, Modeling, Sculpting, Animating and so on), and says
   when it has finished, in how many steps and how long.
+- Things can be made to bounce, hop, spin, swing, float, shake or grow by asking. The movement fits the size of the
+  thing, and it plays as soon as it is made, with a button to stop it or watch it again.
+- The conversation scrolls with the wheel, with two fingers on a touchpad, or by its bar.
+- "All tools" opens every menu there is, for whatever the screen does not show.
+- Home asks before it replaces work that is not saved, and has a way back to the scene.
+- The assistant asks before it uses nodes that read a file from the computer.
+- The helper scripts beside the program work when the name of the Windows account has a space in it.
 - Space finds anything. The right mouse button shows a short menu for the thing under the pointer.
 - The expert editors open one at a time from the Workshop, each with a button back to your scene. The classic layout
   is still there, one step further away.

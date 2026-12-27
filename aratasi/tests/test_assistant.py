@@ -624,6 +624,15 @@ def what_asks_first():
 
     changes = [{"path": "scene.render.filepath", "value": "C:/somewhere/x"}]
     check("a setting that names a file asks", tools.needs_approval("set_settings", False, {"changes": changes}))
+    reader = {"target": "GEOMETRY", "name": "Cube", "add": [
+        {"type": "GeometryNodeImportText", "name": "Read", "inputs": {"Path": "C:/private.txt"}}]}
+    check("a node that reads a file asks", tools.needs_approval("edit_nodes", False, reader))
+    check("and the question shows which file", "C:/private.txt" in tools.approval_text("edit_nodes", reader)[1])
+    check("an ordinary node does not", not tools.needs_approval("edit_nodes", False, {
+        "target": "GEOMETRY", "name": "Cube", "add": [{"type": "GeometryNodeSubdivisionSurface"}]}))
+    tools.run("edit_nodes", {**reader, "add": [{"type": "GeometryNodeImportText", "name": "Read"}]})
+    check("nor can it be led there in two steps", tools.needs_approval("edit_nodes", False, {
+        "target": "GEOMETRY", "name": "Cube", "set": [{"node": "Read", "inputs": {"Path": "C:/private.txt"}}]}))
     check("an ordinary setting does not", not tools.needs_approval(
         "set_settings", False, {"changes": [{"path": "scene.render.fps", "value": 25}]}))
     sentence, code = tools.approval_text("run_command", {"command": "wm.save_as_mainfile",

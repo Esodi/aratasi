@@ -74,6 +74,7 @@ def start(*, greet):
         home.show()
     else:
         home.hide()
+    home.go_on(greet)
     shell.enter()
 
 
