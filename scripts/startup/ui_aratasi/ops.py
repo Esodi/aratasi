@@ -9,7 +9,7 @@ import os
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatVectorProperty, StringProperty
 
-from . import doctor, hardware, lighting, materials, motion, quality, stages, state
+from . import column, doctor, hardware, lighting, materials, motion, quality, stages, state
 
 
 def rescan(context):
@@ -30,6 +30,7 @@ def set_interface(context, mode):
                     pass
                 space.show_region_header = mode == 'FULL'
                 space.outliner_sync = 'NEVER' if mode == 'SIMPLE' else 'AUTO'
+    column.request(context.window)
     state.redraw()
 
 

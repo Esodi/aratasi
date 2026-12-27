@@ -1,5 +1,16 @@
 # aratasi changes
 
+## Unreleased
+
+- The assistant has a column of its own down the left, and is open when aratasi starts (a tick box turns that
+  off). The tools and settings keep the right hand side. A window too narrow for both puts it back on the right.
+- The assistant can use every command and every setting. It chooses points, edges and faces by description, moves
+  them exactly, sculpts with real brushes, edits material and geometry nodes, looks from the front, side, top or
+  as a wireframe, compares with a reference picture you attach, checks a mesh for faults, and undoes its own steps.
+- It asks first before anything that reaches outside your scene: files, scripts, add-ons, preferences,
+  quitting, the clipboard.
+- A ticked box's label was dark on a dark panel.
+
 ## 1.0.0 (2026-12-27)
 
 The first version. Built on Blender 5.2.6 LTS, and it opens and saves the same `.blend` files.

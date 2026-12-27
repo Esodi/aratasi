@@ -241,10 +241,13 @@ def switch(window, stage):
         return None
 
     def finish():
+        from . import column  # It builds on this module.
+
         with bpy.context.temp_override(**view3d_override(window)):
             prepare_editors(window.screen)
             set_view(window, view)
             enter(bpy.context, stage)
+        column.request(window)
         state.redraw()
         if not bpy.app.background:
             # The brush strip only exists once the mode change has been drawn.

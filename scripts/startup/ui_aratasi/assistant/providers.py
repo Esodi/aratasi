@@ -218,7 +218,7 @@ class Ollama:
         data = _post(
             self.url + "/api/chat",
             {"model": self.model, "messages": self.messages, "tools": self.tools, "stream": False,
-             "options": {"num_ctx": 16384}},
+             "options": {"num_ctx": 32768}},
             {}, timeout=900, opener=_LOCAL)
         message = data.get("message")
         if not isinstance(message, dict):

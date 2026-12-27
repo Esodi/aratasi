@@ -12,18 +12,37 @@ slower. The cloud build did not have NVIDIA's OptiX headers. I have changed the 
 that only takes effect, and can only be tested, with the next build. AMD ray tracing and Intel graphics cards
 are not switched on either.
 
-## Opening the assistant
+## The assistant
 
-Press **Assistant** at the top right. A panel appears on the right. (If aratasi was open before 2026-12-27,
-close it and open it again first.) Then choose one:
+It now opens by itself in a column down the left. Close it with its **×**; the **Assistant** button at the top
+brings it back. **Restart aratasi to get these changes.** Then choose one:
 
 - **This computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
   minute and a half while the model loaded; later ones about 10 seconds.
 - **Claude (online):** tick *Allow online access*, press *Add API key*, and paste a key from
   platform.claude.com. Use is billed to that account.
 
-Type what you want and press **Send**. **Set Up aratasi** on the welcome screen had drawn itself unreadably;
-it is fixed.
+Type what you want and press **Send**. **Add reference picture** gives it something to model from.
+
+### What it can do now
+
+- Every command and every setting, so anything you can do by hand it can attempt.
+- Exact modelling: it reads coordinates, picks faces by description ("the top ones"), moves points.
+- Sculpting with 25 of the real brushes, aimed at points on the surface.
+- Looking from the front, side, top or as a wireframe, checking a mesh for holes and overlaps, undoing its steps.
+
+### What it still asks you about
+
+Anything that reaches outside the scene: saving, opening or exporting files, running a script, add-ons,
+preferences, quitting, the clipboard. It cannot press its own **Allow** button. Tick *Ask before every change*
+if you want to approve everything.
+
+### Limits
+
+- **How good a model turns out depends mostly on the AI model**, not on these tools. Do not expect finished
+  ultrarealistic sculpts from a single sentence. No request has been sent to Claude.
+- Twist brushing needs a circling hand, which points cannot express; it rotates the selection instead.
+- Undo of its own steps needs the window, and stops if you have done something since.
 
 ## Version 1.0.0
 
@@ -36,8 +55,9 @@ those are compiled: they change with the next build. Changes are listed in `arat
 - The cloud build succeeded (1 hour 40 minutes): https://github.com/Esodi/aratasi/actions/runs/51953739067
 - It was built from what GitHub had (the rename and the build workflow). I added the new interface and the
   graphics card kernels (from the official Blender 5.2.6) to the copy on your PC.
-- On that copy: load check passed, actions 117, assistant 144, screens 17, all passed. A normal start works
-  twice over, and a small CUDA render ran on the RTX 3060.
+- On that copy, with the changes above: load check passed, actions 117, assistant 245, screens 17, sculpting
+  and undo 51, all passed. A local model (gemma4) did a real request correctly. A small CUDA render ran on the
+  RTX 3060.
 - All later work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me
   not to.
 - The copy takes 0.8 GB. Your C: drive is nearly full (about 3.4 GB free).
@@ -46,13 +66,14 @@ those are compiled: they change with the next build. Changes are listed in `arat
 
 - **Six stages** along the top: Model, Sculpt, Paint, Animate, Light, Render, each with a short labelled tool rail.
 - **One column on the right** with only what the stage needs. "All settings" brings back every control.
+- **The assistant's own column** on the left.
 - **A guided first project**: chair, head, room or bouncing ball, each step by hand or with "Do it for me".
 - **Render quality in three choices** (Draft, Good, Best), with time estimates learned from your own renders.
 - **Health checks**, such as a missing camera, no light, a lamp hidden inside an object, or rendering on the
   processor when a graphics card is there.
-- **An assistant**, off until you turn it on. It can use Claude (online, needs your API key) or a model running
-  on this computer (Ollama). It asks before running any script and saves a copy of your file before changes.
-  A script you allow can do anything a program on your computer can, so allow only one you understand.
+- **An assistant**. It can use Claude (online, needs your API key) or a model running on this computer
+  (Ollama). Nothing is sent until you press Send. It saves a copy of your file before changes. A script you allow
+  can do anything a program on your computer can, so allow only one you understand.
 - Its own theme, font and welcome screen. The files live in `scripts/startup/ui_aratasi/`, so merging new
   Blender releases should not conflict.
 
@@ -89,8 +110,7 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 - **Most of Blender's deeper weaknesses are untouched**: a slow viewport in heavy scenes, very high detail
   sculpting, large simulations, precision for engineering, and its open bugs. Those are in the C++ core. What
   is addressed is mainly that it is hard to learn, plus render setup and some common mistakes.
-- **It is not a text-to-3D generator.** The assistant builds with shapes, materials, lights, animation and
-  Python.
+- **It is not a text-to-3D generator.** The assistant builds with the same tools you have.
 - **No request has been sent to Claude.** That needs your key and costs money. The assistant was tested
   against a stand-in server.
 - **Small local models are weak at this.** `llama3.2` (3B) calls the tools, but often with wrong details.
@@ -100,8 +120,8 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 ## Decisions I made for you
 
 - Newcomers first, keeping Blender's familiar shortcuts as the default, with a mouse-first option.
-- The assistant is off by default and uses Claude Opus 5.6 when turned on. Claude Opus 5.6 needs 30-day data
-  retention on the account.
+- The assistant is open at start, as you asked, and uses Claude Opus 5.6. Claude Opus 5.6 needs 30-day data
+  retention on the account. It may take up to 150 steps for one request, which costs more than before on Claude.
 - Built-in screens are replaced while the program runs, instead of editing Blender's files. If one of ours
   fails, the built-in one is shown.
 
@@ -120,6 +140,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_actions.py
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_assistant.py
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_screens.py -Window   # saves a picture of every screen
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_sculpt.py -Window    # brush strokes and undo
 ```
 
 `aratasi/tools/try.ps1 -Exe <Blender 5.2 program>` opens the repository's current scripts with their own settings.

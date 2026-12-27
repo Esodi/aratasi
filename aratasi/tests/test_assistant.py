@@ -19,7 +19,7 @@ import common
 from common import check
 
 from ui_aratasi import assistant, quality, state
-from ui_aratasi.assistant import agent, checkpoints, keystore, providers, tools
+from ui_aratasi.assistant import agent, checkpoints, keystore, providers, tools, views
 
 replies = []  # (status, body) to hand out, in order.
 received = []  # (path, headers, body)
@@ -278,12 +278,23 @@ def every_tool():
         ("check_scene", {}),
         ("delete_objects", {"names": ["Pyramid"]}),
         ("run_python", {"code": "print(len(bpy.data.objects))", "why": "count"}),
+        ("find_commands", {"query": "bevel edges"}),
+        ("command_help", {"command": "mesh.inset"}),
+        ("run_command", {"command": "object.shade_smooth", "object": "Ball"}),
+        ("get_settings", {"path": "scene.render"}),
+        ("set_settings", {"changes": [{"path": "scene.render.fps", "value": 30}]}),
+        ("read_mesh", {"name": "Cube"}),
+        ("select_mesh", {"name": "Cube", "facing": "+Z"}),
+        ("move_vertices", {"name": "Cube", "indices": [0], "by": [0, 0, 0.1]}),
+        ("edit_nodes", {"target": "MATERIAL", "name": "Test"}),
+        ("undo", {}),
     )
     for name, arguments in calls:
         text, _image, failed = tools.run(name, arguments)
         check("tool " + name, not failed, text)
     scene = bpy.context.scene
-    check("every tool is covered", {name for name, _ in calls} | {"look"} == {t["name"] for t in tools.TOOLS})
+    check("every tool is covered",
+          {name for name, _ in calls} | {"look", "sculpt"} == {t["name"] for t in tools.TOOLS})
 
     engine, percent, path = scene.render.engine, scene.render.resolution_percentage, scene.render.filepath
     text, image, failed = tools.run("look", {})
@@ -534,18 +545,197 @@ def key_storage():
     check("an empty key removes it", keystore.api_key() == "")
 
 
-def off_until_asked():
-    check("off by default", not state.data["assistant_enabled"])
+def every_command():
+    common.new_file()
+    run = tools.run
+    text = run("find_commands", {"query": "inset faces"})[0]
+    check("finds a command from plain words", "mesh.inset:" in text, text[:300])
+    text = run("command_help", {"command": "mesh.inset"})[0]
+    check("explains its arguments", "thickness (float" in text and "runs now" in text, text[:400])
+    text = run("command_help", {"command": "mesh.extrude_region_move"})[0]
+    check("explains arguments inside arguments", "TRANSFORM_OT_translate (object with)" in text, text[:400])
+
+    cube = bpy.context.scene.objects["Cube"]
+    run("select_mesh", {"name": "Cube", "facing": "+Z"})
+    check("picks the top face", cube.mode == 'EDIT', cube.mode)
+    text, _image, failed = run("run_command", {"command": "mesh.inset", "arguments": {"thickness": 0.3}})
+    check("insets it", not failed and "faces 6 to 10" in text, text)
+    text, _image, failed = run("run_command", {"command": "mesh.extrude_region_move", "arguments": {
+        "TRANSFORM_OT_translate": {"value": [0, 0, 1]}}})
+    bpy.context.view_layer.update()
+    top = run("read_mesh", {"name": "Cube"})[0]
+    check("and pulls it up", not failed and "z -1 to 2" in top, (text, top[:200]))
+    text, _image, failed = run("run_command", {"command": "object.duplicate", "object": "Cube", "mode": "OBJECT"})
+    check("switches mode and runs on an object", not failed and "objects 3 to 4" in text, text)
+    text, _image, failed = run("run_command", {"command": "uv.smart_project", "object": "Cube", "mode": "EDIT"})
+    check("unwraps", not failed, text)
+    text, _image, failed = run("run_command", {"command": "node.add_node", "arguments": {"type": "x"}})
+    check("says when a command cannot run", failed, text)
+    text, _image, failed = run("run_command", {"command": "mesh.inset", "arguments": {"depht": 1}})
+    check("names the arguments there are", failed and "thickness" in text, text)
+    text, _image, failed = run("run_command", {"command": "mesh.inset", "arguments": {"thickness": "0.1"}})
+    check("reads a number sent as text", "needs a float" not in text, text)
+
+
+def what_asks_first():
+    common.new_file()
+
+    def asks(command, **arguments):
+        return tools.needs_approval("run_command", False, {"command": command, "arguments": arguments})
+
+    for command in ("mesh.inset", "mesh.bevel", "object.voxel_remesh", "uv.unwrap", "sculpt.mesh_filter",
+                    "object.modifier_apply", "brush.asset_activate", "object.join", "pose.transforms_clear",
+                    "node.clipboard_paste"):
+        check("runs without asking: " + command, not asks(command))
+    for command in ("wm.save_as_mainfile", "wm.open_mainfile", "wm.quit_blender", "preferences.addon_enable",
+                    "extensions.package_install", "script.python_file_run", "text.run_script", "render.render",
+                    "image.open", "image.save_as", "image.project_edit", "font.text_paste", "font.open",
+                    "object.multires_external_save", "collection.export_all", "uv.export_layout",
+                    "image.clipboard_paste", "console.execute", "ed.undo", "screen.userpref_show",
+                    "wm.context_set_value", "brush.asset_save_as", "object.geometry_node_bake_single"):
+        check("asks first: " + command, asks(command))
+    check("asks when a command is given a file", asks("image.pack") is False and
+          asks("node.add_image", filepath="x.png") and asks("graph.sound_to_samples", filepath="a.wav"))
+    check("asks when given settings to evaluate", asks("node.add_node", settings=[{"name": "a", "value": "b"}]))
+    check("baking inside the file is free", not asks("object.bake"))
+    bpy.context.scene.render.bake.save_mode = 'EXTERNAL'
+    check("baking to picture files asks", asks("object.bake"))
+
+    for command in ("aratasi.assistant_answer", "aratasi.assistant_key", "aratasi.assistant_send"):
+        text, _image, failed = tools.run("run_command", {"command": command})
+        check("cannot press its own buttons: " + command, failed and "only the person" in text, text)
+    check("nor find them", "aratasi." not in tools.run("find_commands", {"query": "assistant"})[0])
+
+    changes = [{"path": "scene.render.filepath", "value": "C:/somewhere/x"}]
+    check("a setting that names a file asks", tools.needs_approval("set_settings", False, {"changes": changes}))
+    check("an ordinary setting does not", not tools.needs_approval(
+        "set_settings", False, {"changes": [{"path": "scene.render.fps", "value": 25}]}))
+    sentence, code = tools.approval_text("run_command", {"command": "wm.save_as_mainfile",
+                                                         "arguments": {"filepath": "C:/x.blend"}})
+    check("the question shows exactly what would run",
+          code == "bpy.ops.wm.save_as_mainfile(\n    filepath='C:/x.blend',\n)" and "outside" in sentence, code)
+
+
+def every_setting():
+    common.new_file()
+    run = tools.run
+    text = run("get_settings", {"path": "scene.cycles"})[0]
+    check("reads a whole panel", "samples = " in text and "device = " in text, text[:200])
+    changes = [{"path": "scene.render.fps", "value": 25}, {"path": 'data.objects["Cube"].location', "value": [1, 2, 3]},
+               {"path": 'data.objects["Cube"].location[2]', "value": 5},
+               {"path": "tool_settings.sculpt.use_symmetry_x", "value": False},
+               {"path": 'data.objects["Cube"]["note"]', "value": 1}]
+    text, _image, failed = run("set_settings", {"changes": changes[:4]})
+    scene = bpy.context.scene
+    check("changes several settings", not failed and scene.render.fps == 25 and
+          tuple(scene.objects["Cube"].location) == (1, 2, 5), text)
+    scene.objects["Cube"]["note"] = 0
+    run("set_settings", {"changes": changes[4:]})
+    check("and custom ones", scene.objects["Cube"]["note"] == 1)
+    text, _image, failed = run("set_settings", {"changes": [
+        {"path": "scene.render.fps", "value": 60}, {"path": "scene.render.nonsense", "value": 1}]})
+    check("all or nothing when one is wrong", failed and scene.render.fps == 25, text)
+    bpy.data.texts.new("t")
+    for path in ('data.texts["t"]', "data.window_managers", 'data.objects["Cube"].animation_data.drivers',
+                 "scene.__class__", "scene.bl_rna", "preferences.system", 'data["texts"]', "data.screens"):
+        text, _image, failed = run("get_settings", {"path": path})
+        check("keeps out of " + path, failed, text[:200])
+    text, _image, failed = run("set_settings", {"changes": [{"path": "scene.name.__class__", "value": 1}]})
+    check("no way round through Python", failed, text)
+
+
+def precise_modelling():
+    common.new_file()
+    run = tools.run
+    text = run("read_mesh", {"name": "Cube", "element": "FACE"})[0]
+    check("reads faces", "facing [0.0, 0.0, 1.0]" in text, text)
+    text = run("read_mesh", {"name": "Cube", "points": [[0, 0, 3]]})[0]
+    check("finds the surface under a point", "[0.0, 0.0, 1.0], facing [0.0, 0.0, 1.0]" in text, text)
+    text = run("select_mesh", {"name": "Cube", "element": "VERT", "box_min": [-2, -2, 0.5]})[0]
+    check("chooses by place", text.startswith("4 matched"), text)
+    text = run("select_mesh", {"name": "Cube", "element": "VERT", "indices": [0], "grow": 1})[0]
+    check("widens a choice", "7 points" in text, text)  # The three faces at that corner.
+    text = run("select_mesh", {"name": "Cube", "all": True, "action": "REMOVE"})[0]
+    check("and lets go", "0 faces" in text, text)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    cube = bpy.context.scene.objects["Cube"]
+    top = [v.index for v in cube.data.vertices if v.co.z > 0]
+    text, _image, failed = run("move_vertices", {"name": "Cube", "indices": top, "by": [0, 0, 0.5]})
+    bpy.context.view_layer.update()
+    check("moves exact points", not failed and abs(cube.dimensions.z - 2.5) < 1e-4, text)
+    text = run("check_scene", {"name": "Cube"})[0]
+    check("a closed cube has no faults", "holes or borders): 0;" in text and "each other: 0" in text and
+          "symmetry across X: 100%" in text and "symmetry across Z: 0%" in text, text)
+    run("select_mesh", {"name": "Cube", "facing": "+Z"})
+    run("run_command", {"command": "mesh.delete", "arguments": {"type": "FACE"}})
+    text = run("check_scene", {"name": "Cube"})[0]
+    check("a hole is found", "holes or borders): 4;" in text, text)
+
+
+def nodes_and_views():
+    common.new_file()
+    run = tools.run
+    text, _image, failed = run("edit_nodes", {
+        "target": "MATERIAL", "name": "Skin",
+        "add": [{"type": "ShaderNodeTexNoise", "name": "Pores", "inputs": {"Scale": 40}}],
+        "set": [{"node": "Principled BSDF", "inputs": {"Base Color": "#d9a58c", "Subsurface Weight": 0.3}}],
+        "link": [{"from_node": "Pores", "from_output": "Fac", "to_node": "Principled BSDF", "to_input": "Roughness"}]})
+    tree = bpy.data.materials["Skin"].node_tree
+    check("builds a material", not failed and tree.nodes["Principled BSDF"].inputs["Roughness"].is_linked and
+          tree.nodes["Pores"].inputs["Scale"].default_value == 40, text)
+    text, _image, failed = run("edit_nodes", {"target": "MATERIAL", "name": "Skin",
+                                              "add": [{"type": "ShaderNodeScript"}]})
+    check("no script nodes", failed, text)
+    text, _image, failed = run("edit_nodes", {"target": "GEOMETRY", "name": "Cube", "add": [
+        {"type": "GeometryNodeSubdivisionSurface", "name": "Smooth"}]})
+    check("starts geometry nodes", not failed and "Smooth" in text, text)
+
+    for view, style in (("FRONT", "SOLID"), ("TOP", "SOLID"), ("CORNER", "RENDERED"), ("CAMERA", "SOLID")):
+        text, image, failed = run("look", {"view": view, "style": style, "focus": "Cube"})
+        check("looks: {:s} {:s}".format(view, style), not failed and image and image.startswith("iVBOR"), text)
+    check("looking leaves nothing behind", bpy.context.scene.camera.name == "Camera" and
+          len(bpy.data.cameras) == 1, len(bpy.data.cameras))
+    text, _image, failed = run("look", {"view": "REFERENCE"})
+    check("says when there is no reference", failed and "not added" in text, text)
+    picture = os.path.join(bpy.app.tempdir, "ref.png")
+    image = bpy.data.images.new("ref", 2000, 1000)
+    image.filepath_raw, image.file_format = picture, 'PNG'
+    image.save()
+    bpy.data.images.remove(image)
+    views.reference["path"] = picture
+    images = len(bpy.data.images)
+    text, data, failed = run("look", {"view": "REFERENCE"})
+    views.reference["path"] = ""
+    check("shows the reference picture", not failed and data.startswith("iVBOR") and len(bpy.data.images) == images,
+          text)
+
+
+def asked_in_the_conversation():
+    common.new_file()
+    target = os.path.join(bpy.app.tempdir, "not_this.blend")
+    replies[:] = [claude(use("t1", "run_command", command="wm.save_as_mainfile", arguments={"filepath": target}),
+                         use("t2", "run_command", command="object.shade_smooth", object="Cube")), DONE]
+    session = new_session()
+    session.ask("go")
+    asked = drive(session, answer=lambda call: False)
+    check("saving asks, smoothing does not", asked == ["run_command"], asked)
+    check("and a no means no file", not os.path.exists(target))
+    check("the rest was still done", bpy.context.scene.objects["Cube"].data.polygons[0].use_smooth)
+
+
+def open_by_default():
+    check("open by default", state.data["assistant_enabled"] and state.data["assistant_at_start"])
     state.put("assistant_provider", "anthropic")
     check("without access or a key it says so", assistant.problem_before_sending() != "")
     check("send refuses", assistant.send("hello") != "" and assistant.session() is None)
 
 
-for function in (off_until_asked, key_storage, conversation, refusing_a_script, ask_before_every_change,
+for function in (open_by_default, key_storage, conversation, refusing_a_script, ask_before_every_change,
                  bad_replies, local_model, honest_about_failure, every_tool, bad_arguments,
                  approval_shows_what_will_run, long_scripts_are_whole, going_back, no_copy_no_change,
                  waits_for_the_person, script_that_opens_a_file, preview_leaves_the_scene,
-                 heavy_or_destructive, the_network):
+                 heavy_or_destructive, the_network, every_command, what_asks_first, every_setting, precise_modelling,
+                 nodes_and_views, asked_in_the_conversation):
     common.section(function)
 server.shutdown()
 common.finish()

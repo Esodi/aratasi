@@ -13,7 +13,7 @@ this one has to come after ``bl_ui``, whose screens it replaces.
 import bpy
 from bpy.app.handlers import persistent
 
-from . import assistant, brand, doctor, guide, hardware, hooks, icons, ops, quality, stages, state
+from . import assistant, brand, column, doctor, guide, hardware, hooks, icons, ops, quality, stages, state
 from . import ui_inspector, ui_splash, ui_statusbar, ui_topbar, ui_viewport
 
 _modules = (
@@ -72,6 +72,8 @@ def _after_load():
                 bpy.app.timers.register(_show_welcome, first_interval=0.4)
         if state.is_simple() and not bpy.context.preferences.app_template:
             stages.prepare_editors(window.screen)
+        # After any change of screen asked for above.
+        bpy.app.timers.register(lambda: column.request(bpy.context.window_manager.windows[0]), first_interval=0.15)
         state.redraw()
     except Exception:
         hooks.record_error("after load")
@@ -101,6 +103,12 @@ def _watch():
     """Keep the health bar current."""
     try:
         manager = bpy.context.window_manager
+        if manager is not None and manager.windows:
+            # A workspace can be changed in other ways than the stage buttons.
+            window = manager.windows[0]
+            if _session.get("workspace") != window.workspace.name:
+                _session["workspace"] = window.workspace.name
+                column.request(window)
         if manager is not None and manager.windows and state.is_simple() and not quality.is_rendering():
             with bpy.context.temp_override(window=manager.windows[0]):
                 if doctor.scan(bpy.context):
@@ -112,6 +120,8 @@ def _watch():
 
 def register():
     state.load()
+    # Closing the assistant lasts until aratasi is closed, unless the person chose otherwise.
+    state.data["assistant_enabled"] = state.data["assistant_at_start"]
     for module in _modules:
         module.register()
     bpy.app.handlers.load_post.append(_load_post)

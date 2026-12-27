@@ -10,18 +10,18 @@ runs on the main thread. ``run_python`` can do anything a script can, including
 deleting files, so the caller must ask the person first: see :func:`needs_approval`.
 """
 
-import base64
 import contextlib
 import io
 import json
 import math
-import os
 import traceback
 
 import bpy
 from mathutils import Vector
 
 from .. import doctor, guide, lighting, materials, motion, quality, stages
+from . import commands, meshes, nodes, sculpting, views
+from .base import ToolError, find as _find, one_line, rounded as _rounded, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
 
@@ -41,6 +41,16 @@ _COLOR = {"type": "string", "description": "#RRGGBB"}
 
 def _choice(*values):
     return {"type": "string", "enum": list(values)}
+
+
+def _list(items):
+    return {"type": "array", "items": items}
+
+
+_NAMES = _list(_TEXT)
+_POINTS = _list(_THREE)
+_ELEMENT = _choice('VERT', 'EDGE', 'FACE')
+_FREE = {"type": "object"}  # Arguments that depend on the command or node, checked where they are used.
 
 
 _SHAPES = ('CUBE', 'SPHERE', 'ICOSPHERE', 'CYLINDER', 'CONE', 'TORUS', 'PLANE', 'EMPTY', 'TEXT')
@@ -104,9 +114,87 @@ TOOLS = [
      "parameters": _object({
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
-        "Render a small quick preview through the camera and return the picture, to check your work. "
-        "Without a camera it looks from the front right.")},
-    {"name": "check_scene", "description": "Run the health check: what is wrong or slow, in words."},
+        "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
+        "are straight-on views without perspective; REFERENCE is the picture the person attached. style SOLID shows "
+        "form, RENDERED shows materials and light, WIREFRAME shows the mesh. focus frames one object."),
+     "parameters": _object({
+         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT})},
+    {"name": "check_scene", "description": (
+        "Without name: what is wrong or slow in the scene. With the name of a mesh: its faults (holes, overlaps, "
+        "many-sided faces, doubled points, normals) and how symmetrical it is."),
+     "parameters": _object({"name": _TEXT})},
+    {"name": "find_commands", "description": (
+        "Search every command of the program, which is everything its buttons, menus and shortcuts do: modelling, "
+        "UVs, rigging, constraints, simulation, baking and more. Give one to three words, such as 'bevel edges'."),
+     "parameters": _object({"query": _TEXT}, ["query"])},
+    {"name": "command_help", "description": (
+        "The arguments of one command, with their choices and defaults, and whether it can run right now. Read this "
+        "before using a command you are not sure of."),
+     "parameters": _object({"command": _TEXT}, ["command"])},
+    {"name": "run_command", "description": (
+        "Run any command, such as mesh.inset or object.voxel_remesh. arguments is an object; angles are radians. "
+        "object makes that object active first and mode switches it (commands starting mesh. need EDIT, and act on "
+        "what is selected). Commands that reach files, add-ons or settings outside the scene ask the person first."),
+     "parameters": _object({
+         "command": _TEXT, "arguments": _FREE, "object": _TEXT,
+         "mode": _choice('OBJECT', 'EDIT', 'SCULPT', 'POSE', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT')},
+         ["command"])},
+    {"name": "get_settings", "description": (
+        "Read any setting: a whole panel of one thing with its values, such as object.modifiers[\"Bevel\"], "
+        "scene.cycles, tool_settings.sculpt, data.materials[\"Oak\"] or object.data. Paths start with data, scene, "
+        "object (the active one), tool_settings, view_layer or world."),
+     "parameters": _object({"path": _TEXT}, ["path"])},
+    {"name": "set_settings", "description": (
+        "Change any settings, such as scene.cycles.samples or object.modifiers[\"Bevel\"].width. Pointers take "
+        "the name of the thing to point at, colours a list or #RRGGBB, angles radians."),
+     "parameters": _object({
+         "changes": _list(_object({"path": _TEXT, "value": {}}, ["path", "value"]))}, ["changes"])},
+    {"name": "read_mesh", "description": (
+        "Exact coordinates of a mesh's points, edges or faces, in scene metres. With points instead, the nearest "
+        "place on the surface to each, which way it faces, and on which face: use it to aim sculpt strokes."),
+     "parameters": _object({
+         "name": _TEXT, "element": _ELEMENT, "selected_only": {"type": "boolean"}, "offset": _INTEGER,
+         "limit": _INTEGER, "points": _POINTS}, ["name"])},
+    {"name": "select_mesh", "description": (
+        "Choose parts of a mesh by description, ready for mesh commands: facing (within angle degrees), inside a "
+        "box (box_min, box_max), near a point within radius, by indices, open boundary, non_manifold, or all. "
+        "Conditions combine. grow widens the selection by that many steps."),
+     "parameters": _object({
+         "name": _TEXT, "element": _ELEMENT, "action": _choice('SET', 'ADD', 'REMOVE'), "all": {"type": "boolean"},
+         "indices": _list(_INTEGER), "facing": _choice("+X", "-X", "+Y", "-Y", "+Z", "-Z"), "angle": _NUMBER,
+         "box_min": _THREE, "box_max": _THREE, "near": _THREE, "radius": _NUMBER, "boundary": {"type": "boolean"},
+         "non_manifold": {"type": "boolean"}, "grow": _INTEGER}, ["name"])},
+    {"name": "move_vertices", "description": (
+        "Move exact points of a mesh: all by one offset (by), or each to its own new position (to, same order as "
+        "indices). falloff (metres) pulls the surrounding points along smoothly."),
+     "parameters": _object({
+         "name": _TEXT, "indices": _list(_INTEGER), "by": _THREE, "to": _POINTS, "falloff": _NUMBER},
+         ["name", "indices"])},
+    {"name": "sculpt", "description": (
+        "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
+        "travels through them. radius is in metres, strength 0 to 1, invert carves instead of building. Grab, Snake "
+        "Hook, Pull, Elastic Grab, Thumb and Nudge take hold at the first point and drag to the last. symmetry mirrors the "
+        "stroke across the object's own axes."),
+     "parameters": _object({
+         "name": _TEXT, "brush": _choice(*sculpting.BRUSHES), "radius": _NUMBER, "strength": _NUMBER,
+         "strokes": _list(_object({"points": _POINTS}, ["points"])), "invert": {"type": "boolean"},
+         "symmetry": _list(_choice('X', 'Y', 'Z')), "pressure": _NUMBER}, ["name", "brush", "radius", "strokes"])},
+    {"name": "edit_nodes", "description": (
+        "Build or adjust the nodes of a material, the world, or an object's geometry nodes: add nodes (type like "
+        "ShaderNodeTexNoise), set their inputs and settings, link and remove them. A missing material is created. "
+        "With nothing to change it lists the nodes."),
+     "parameters": _object({
+         "target": _choice('MATERIAL', 'WORLD', 'GEOMETRY'), "name": _TEXT,
+         "add": _list(_object({
+             "type": _TEXT, "name": _TEXT, "inputs": _FREE, "settings": _FREE,
+             "location": _list(_NUMBER)}, ["type"])),
+         "set": _list(_object({"node": _TEXT, "inputs": _FREE, "settings": _FREE}, ["node"])),
+         "link": _list(_object({
+             "from_node": _TEXT, "from_output": _TEXT, "to_node": _TEXT, "to_input": _TEXT},
+             ["from_node", "from_output", "to_node", "to_input"])),
+         "remove": _NAMES}, ["target"])},
+    {"name": "undo", "description": "Take back your own last changes in this request, one step per change.",
+     "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
         "Run Python with the bpy module for anything the other tools cannot do (modifiers, nodes, rigs, "
         "batch changes). The person must approve each script, so explain what it does in `why`. "
@@ -118,17 +206,44 @@ for _tool in TOOLS:
 
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
-# Tools that only read; everything else is preceded by a checkpoint.
-READ_ONLY = {"get_scene", "check_scene", "look"}
+# Tools that change nothing in the model; everything else is preceded by a checkpoint.
+READ_ONLY = {"get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
+             "select_mesh"}
 
 
-def needs_approval(name, ask_first):
-    """Scripts always need a yes. ``ask_first`` extends that to every change."""
-    return name == "run_python" or (ask_first and name not in READ_ONLY)
+def needs_approval(name, ask_first, arguments=None):
+    """
+    Scripts always need a yes, and so does anything that reaches outside the open
+    scene. ``ask_first`` extends that to every change.
+    """
+    arguments = arguments or {}
+    if name == "run_python":
+        return True
+    if name == "run_command" and commands.reaches_outside(arguments.get("command", ""), arguments.get("arguments")):
+        return True
+    if name == "set_settings" and commands.points_at_files(arguments.get("changes")):
+        return True
+    return ask_first and name not in READ_ONLY
 
 
-class ToolError(Exception):
-    pass
+def approval_text(name, arguments):
+    """
+    ``(sentence, code)`` for the question to the person. Built from what will
+    really happen; ``code`` is shown in full and may be empty.
+    """
+    if name == "run_python":
+        return "Run a script. It says: " + one_line(arguments.get("why", ""))[:300], arguments.get("code", "")
+    if name == "run_command" and commands.reaches_outside(arguments.get("command", ""), arguments.get("arguments")):
+        inner = "".join("\n    {:s}={!r},".format(key, value)
+                        for key, value in (arguments.get("arguments") or {}).items())
+        code = "bpy.ops.{:s}({:s})".format(arguments["command"], inner + "\n" if inner else "")
+        if arguments.get("object"):
+            code += "\n# on the object {!r}".format(arguments["object"])
+        return "Use a command that reaches outside your scene (files, add-ons, settings or code):", code
+    if name == "set_settings" and commands.points_at_files(arguments.get("changes")):
+        return "Change these settings, which include where a file is:", "\n".join(
+            "{:s} = {!r}".format(change["path"], change.get("value")) for change in arguments["changes"])
+    return describe(name, arguments), ""
 
 
 def _coerce(value, schema):
@@ -162,8 +277,8 @@ def _validate(value, schema, path):
             raise ToolError("{:s} must be a whole number".format(path))
     if "enum" in schema and value not in schema["enum"]:
         raise ToolError("{:s} must be one of {:s}".format(path, ", ".join(schema["enum"])))
-    if kind == "object":
-        properties = schema.get("properties", {})
+    if kind == "object" and "properties" in schema:
+        properties = schema["properties"]
         for key in schema.get("required", ()):
             if key not in value:
                 raise ToolError("{:s} is missing".format(key))
@@ -171,30 +286,9 @@ def _validate(value, schema, path):
             _validate(item, properties[key], key)
     elif kind == "array" and "items" in schema:
         if not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)):
-            raise ToolError("{:s} needs {:d} numbers".format(path, schema["minItems"]))
+            raise ToolError("{:s} needs {:d} numbers".format(path, schema.get("minItems", 0)))
         for index, item in enumerate(value):
             _validate(item, schema["items"], "{:s}[{:d}]".format(path, index))
-
-
-def _vector(value, path):
-    if len(value) != 3:
-        raise ToolError("{:s} needs three numbers".format(path))
-    return Vector(value)
-
-
-def _find(name):
-    obj = bpy.context.scene.objects.get(name)
-    if obj is None:
-        objects = bpy.context.scene.objects
-        names = ", ".join(o.name for o in objects[:30]) or "nothing"
-        if len(objects) > 30:
-            names += " and {:d} more".format(len(objects) - 30)
-        raise ToolError("there is no object called {!r}; the scene has: {:s}".format(name, names))
-    return obj
-
-
-def _rounded(vector):
-    return [round(v, 3) for v in vector]
 
 
 def _get_scene(_args):
@@ -488,43 +582,9 @@ def _set_render(args):
     return "render {:d}x{:d}".format(scene.render.resolution_x, scene.render.resolution_y)
 
 
-def _look(_args):
-    """A small, quick render. The scene and its settings are left as they were."""
-    context = bpy.context
-    scene = context.scene
-    render = scene.render
-    output = render.image_settings
-    temporary = lighting.add_framing_camera(context) if scene.camera is None else None
-    path = os.path.join(bpy.app.tempdir, "assistant_look.png")
-    # Compositing is off so that a File Output node cannot write anywhere.
-    saved = {name: getattr(render, name) for name in
-             ("engine", "resolution_percentage", "filepath", "use_compositing", "use_sequencer")}
-    saved_media, saved_format = output.media_type, output.file_format
-    try:
-        quality.previewing = True
-        render.engine = 'BLENDER_EEVEE'
-        render.resolution_percentage = max(1, min(100, round(64000 / max(render.resolution_x, 1))))
-        render.use_compositing = render.use_sequencer = False
-        output.media_type = 'IMAGE'
-        output.file_format = 'PNG'
-        render.filepath = path
-        bpy.ops.render.render(write_still=True)
-    finally:
-        quality.previewing = False
-        for name, value in saved.items():
-            setattr(render, name, value)
-        output.media_type = saved_media
-        output.file_format = saved_format
-        if temporary is not None:
-            data = temporary.data
-            bpy.data.objects.remove(temporary)
-            bpy.data.cameras.remove(data)
-    with open(path, "rb") as handle:
-        data = base64.b64encode(handle.read()).decode("ascii")
-    return "picture through the camera", data
-
-
-def _check_scene(_args):
+def _check_scene(args):
+    if args.get("name"):
+        return meshes.analyse(meshes.find_mesh(args["name"]))
     doctor.scan(bpy.context)
     if not doctor.issues:
         return "nothing to fix"
@@ -547,9 +607,21 @@ _RUN = {
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": _update_object, "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
-    "set_camera": _set_camera, "animate": _animate, "set_render": _set_render, "look": _look,
+    "set_camera": _set_camera, "animate": _animate, "set_render": _set_render, "look": views.look,
     "check_scene": _check_scene, "run_python": _run_python,
+    "find_commands": lambda args: commands.find_commands(args["query"]),
+    "command_help": lambda args: commands.command_help(args["command"]),
+    "run_command": lambda args: commands.run_command(
+        args["command"], args.get("arguments") or {}, args.get("object", ""), args.get("mode", "")),
+    "get_settings": lambda args: commands.get_settings(args["path"]),
+    "set_settings": lambda args: commands.set_settings(args["changes"]),
+    "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
+    "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes,
+    # The conversation counts its own steps and takes them back: see agent.Session.
+    "undo": lambda _args: "nothing to take back",
 }
+# These can fail after part of their work is done.
+_MAY_STOP_HALF_WAY = {"run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def prepare(name, arguments):
@@ -589,8 +661,8 @@ def execute(name, arguments):
         bpy.context.view_layer.update()
         result = _RUN[name](arguments)
     except ToolError as ex:
-        # The tools check before they touch anything; only a script can stop half way.
-        return str(ex), None, True, name == "run_python"
+        # Most tools check everything before they touch anything.
+        return str(ex), None, True, name in _MAY_STOP_HALF_WAY
     except Exception as ex:
         traceback.print_exc()
         return "{:s}: {!s}".format(type(ex).__name__, ex), None, True, True
@@ -605,11 +677,6 @@ def run(name, arguments):
     return execute(name, arguments)[:3]
 
 
-def one_line(value):
-    """Text from a model or a scene, with nothing that could start a new line."""
-    return " ".join(str(value).split())
-
-
 def describe(name, arguments):
     """
     One line saying what a call does, for the transcript and the approval question.
@@ -619,13 +686,26 @@ def describe(name, arguments):
     if tool is None or not isinstance(arguments, dict):
         return "Using a tool that cannot run"
     args = {key: value for key, value in arguments.items() if key in tool["parameters"].get("properties", {})}
+    if name == "edit_nodes":
+        return nodes.describe(args)
+    if name == "run_command":
+        target = one_line(args.get("object", ""))
+        return "Using {:s}{:s}".format(one_line(args.get("command", "a command")), " on " + target if target else "")
+    if name == "set_settings":
+        changes = args.get("changes") if isinstance(args.get("changes"), list) else []
+        paths = [one_line(c.get("path", "")) for c in changes if isinstance(c, dict)]
+        return ("Changing settings: " + ", ".join(paths))[:300]
     words = {
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
         "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating",
         "set_render": "Setting up the render", "look": "Taking a look", "check_scene": "Checking the scene",
-        "run_python": "Running a script",
+        "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
+        "command_help": "Reading how to use " + one_line(args.get("command", "")),
+        "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",
+        "select_mesh": "Selecting parts of", "move_vertices": "Moving points of",
+        "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
     }[name]
     if name in {"delete_objects", "set_material"}:
         names = args.get("names", [])

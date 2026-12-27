@@ -92,7 +92,8 @@ def _tool_tab_panels():
 def _simple_poll(original):
     def poll(cls, context):
         area = context.area
-        if area is not None and area.type == 'PROPERTIES' and state.column_fits(context):
+        if state.is_assistant_column(area) or (
+                area is not None and area.type == 'PROPERTIES' and state.column_fits(context)):
             return False
         return True if original is None else original.__func__(cls, context)
     return classmethod(poll)

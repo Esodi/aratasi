@@ -28,7 +28,7 @@ AMBER = "#F2B84B"  # Something needs attention.
 BENI = "#FF5A6E"  # Errors.
 
 # Raise when the colours change, so existing installations get them once.
-THEME_VERSION = 1
+THEME_VERSION = 2
 
 _ASSETS = os.path.join(os.path.dirname(__file__), "assets")
 FONT = os.path.join(_ASSETS, "AtkinsonHyperlegibleNext.ttf")
@@ -115,7 +115,8 @@ def apply_theme():
     # tooltips: their titles are drawn with this colour on a dark panel.
     for name in dir(interface):
         widget = getattr(interface, name)
-        if name in {"wcol_menu_back", "wcol_tooltip", "wcol_progress"}:
+        # A ticked box's label is beside the box, on the panel, not on the green.
+        if name in {"wcol_menu_back", "wcol_tooltip", "wcol_progress", "wcol_option"}:
             continue
         if not name.startswith("wcol_") or not hasattr(widget, "inner_sel") or not hasattr(widget, "text_sel"):
             continue
@@ -123,6 +124,8 @@ def apply_theme():
             widget.text_sel = _rgb(SUMI)
 
     for path, color in (
+            ("user_interface.wcol_option.text_sel", WASHI),
+            ("user_interface.wcol_option.item", SUMI),  # The tick itself.
             ("view_3d.space.gradients.high_gradient", VIEW),
             ("view_3d.space.gradients.gradient", VIEW),
             ("view_3d.grid", GRID),

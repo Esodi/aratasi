@@ -9,7 +9,8 @@ import textwrap
 import bpy
 from bpy.props import EnumProperty, FloatProperty, PointerProperty
 
-from . import assistant, guide, hardware, hooks, icons, lighting, materials, motion, quality, stages, state
+from . import (
+    assistant, column, guide, hardware, hooks, icons, lighting, materials, motion, quality, stages, state)
 
 
 class AratasiScene(bpy.types.PropertyGroup):
@@ -296,8 +297,13 @@ def _draw_guide(layout, context):
         _wrapped(box, context, "You made it. Choose another project above.", icon='FUND')
 
 
+def _assistant_has_no_column(context):
+    """The window is too narrow for two columns: the assistant joins the one on the right."""
+    return state.data["assistant_enabled"] and column.find(context.screen) is None
+
+
 class ARATASI_PT_side(bpy.types.Panel):
-    """The right hand column: assistant and guide when wanted, then the settings of the stage"""
+    """The right hand column (guide and the settings of the stage), and the assistant's own column"""
     bl_label = "Settings"
     # The settings editor's tool tab shows the viewport's "Tool" panels, and unlike
     # the other tabs it has no title row naming the scene.
@@ -310,7 +316,9 @@ class ARATASI_PT_side(bpy.types.Panel):
     def poll(cls, context):
         if context.area is None or context.area.type != 'PROPERTIES' or not state.is_simple():
             return False
-        return state.column_fits(context) or state.data["assistant_enabled"]
+        if state.is_assistant_column(context.area):
+            return True
+        return state.column_fits(context) or _assistant_has_no_column(context)
 
     def draw(self, context):
         layout = self.layout
@@ -325,7 +333,10 @@ class ARATASI_PT_side(bpy.types.Panel):
             _all_settings(layout, "All settings")
 
     def _draw_column(self, layout, context):
-        if state.data["assistant_enabled"]:
+        if state.is_assistant_column(context.area):
+            assistant.draw_panel(layout, context)
+            return
+        if _assistant_has_no_column(context):
             assistant.draw_panel(layout, context)
             layout.separator()
         if not state.column_fits(context):
@@ -351,6 +362,8 @@ class ARATASI_MT_materials(bpy.types.Menu):
 
 
 def _properties_header(self, context, original):
+    if state.is_assistant_column(context.area):
+        return
     if context.space_data.context != 'TOOL' or not state.column_fits(context):
         original(self, context)
         return
@@ -358,6 +371,8 @@ def _properties_header(self, context, original):
 
 
 def _properties_tabs(self, context, original):
+    if state.is_assistant_column(context.area):
+        return
     if context.space_data.context != 'TOOL' or not state.column_fits(context):
         # Not our column, for example another tab in a file made elsewhere: keep the tabs,
         # so there is a way back.

@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """
-The assistant: off until someone turns it on, and nothing is sent anywhere
-before they press Send.
+The assistant: open beside the work, and nothing is sent anywhere before the
+person presses Send.
 """
 
 import os
@@ -15,8 +15,8 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
-from .. import hooks, state
-from . import agent, checkpoints, keystore, providers, tools
+from .. import column, hooks, state
+from . import agent, checkpoints, keystore, providers, tools, views
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
@@ -89,7 +89,10 @@ def send(text):
         return "Still working on the last request."
     elif current.restart:
         current.start_over(make_provider())
-    current.ask(text)
+    if views.reference["path"]:
+        current.ask(text, note="(A reference picture is attached: look with view REFERENCE.)")
+    else:
+        current.ask(text)
     _start_timer()
     return ""
 
@@ -102,10 +105,11 @@ class ARATASI_OT_assistant_toggle(bpy.types.Operator):
     bl_idname = "aratasi.assistant_toggle"
     bl_label = "Assistant"
 
-    def execute(self, _context):
+    def execute(self, context):
         state.put("assistant_enabled", not state.data["assistant_enabled"])
         if not state.data["assistant_enabled"]:
             reset()
+        column.request(context.window)
         state.redraw()
         return {'FINISHED'}
 
@@ -362,6 +366,7 @@ def _draw_settings(context, layout, width):
     else:
         note = "Stays on this computer. Small models make more mistakes."
     box.prop(context.window_manager, "aratasi_ask_first", text="Ask before every change")
+    box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
     _paragraph(box, width - 2, note)
 
 
@@ -405,16 +410,14 @@ def code_rows(code, max_width, limit=_SCRIPT_ROWS):
 
 def _draw_question(layout, width, context, current):
     call = current.pending[0]
-    arguments = current.question or {}
-    script = call.name == "run_python"
+    sentence, code = current.question_text
+    script = bool(code)
     box = layout.box()
     box.label(text="May the assistant do this?", icon='QUESTION')
+    _paragraph(box, width - 2, sentence)
     if script:
-        _paragraph(box, width - 2, "Run a script. It says: " + tools.one_line(arguments.get("why", ""))[:300])
-        rows, complete = code_rows(
-            arguments.get("code", ""), context.region.width - 48 * context.preferences.system.ui_scale)
+        rows, complete = code_rows(code, context.region.width - 48 * context.preferences.system.ui_scale)
     else:
-        _paragraph(box, width - 2, tools.describe(call.name, arguments))
         rows, complete = [], True
     readable = complete or current.script_opened == call.id
 
@@ -439,7 +442,7 @@ def _draw_question(layout, width, context, current):
 
 
 def draw_panel(layout, context):
-    """The assistant, at the top of the right hand column."""
+    """The assistant, in its own column."""
     layout = layout.column()
     head = layout.row()
     head.label(text="Assistant")
@@ -452,7 +455,8 @@ def draw_panel(layout, context):
         _draw_question(layout, width, context, current)
     elif current is not None and current.busy:
         row = layout.row()
-        row.label(text="Waiting until you finish…" if current.held else "Working…", icon='SORTTIME')
+        row.label(text="Waiting until you finish…" if current.held else "Working… step {:d}".format(current.steps),
+                  icon='SORTTIME', translate=False)
         row.operator("aratasi.assistant_stop", icon='CANCEL')
 
     if current is not None:
@@ -476,6 +480,13 @@ def draw_panel(layout, context):
     row.scale_y = 1.4
     row.enabled = not problem
     row.operator("aratasi.assistant_send", depress=True)
+    picture = views.reference["path"]
+    row = col.row(align=True)
+    if picture:
+        row.operator("aratasi.assistant_reference", text=os.path.basename(picture), icon='IMAGE_DATA')
+        row.operator("aratasi.assistant_reference_clear", text="", icon='X')
+    else:
+        row.operator("aratasi.assistant_reference", icon='IMAGE_DATA')
     if problem:
         _paragraph(layout, width - 2, problem, 'INFO')
 
@@ -486,13 +497,48 @@ def draw_panel(layout, context):
         if checkpoints.recent():
             row.menu("ARATASI_MT_assistant_checkpoints", icon='LOOP_BACK')
 
-    # Settings take room: once a conversation is going, show them only on request.
+    # Settings take room: once everything is set up, show them only on request.
     manager = context.window_manager
-    if current is not None and not problem:
+    if not problem:
         layout.prop(manager, "aratasi_assistant_settings", icon='PREFERENCES', toggle=True)
         if not manager.aratasi_assistant_settings:
             return
     _draw_settings(context, layout, width)
+
+
+class ARATASI_OT_assistant_reference(bpy.types.Operator):
+    """Choose a picture for the assistant to model from and compare with"""
+    bl_idname = "aratasi.assistant_reference"
+    bl_label = "Add reference picture"
+    bl_options = {'INTERNAL'}
+
+    filepath: StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
+    filter_image: BoolProperty(default=True, options={'HIDDEN'})
+    filter_folder: BoolProperty(default=True, options={'HIDDEN'})
+
+    def invoke(self, context, _event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, _context):
+        if not os.path.isfile(self.filepath):
+            self.report({'WARNING'}, "Choose a picture file")
+            return {'CANCELLED'}
+        views.reference["path"] = self.filepath
+        state.redraw()
+        return {'FINISHED'}
+
+
+class ARATASI_OT_assistant_reference_clear(bpy.types.Operator):
+    """Take the reference picture away"""
+    bl_idname = "aratasi.assistant_reference_clear"
+    bl_label = "Remove reference picture"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, _context):
+        views.reference["path"] = ""
+        state.redraw()
+        return {'FINISHED'}
 
 
 class ARATASI_OT_assistant_show_code(bpy.types.Operator):
@@ -507,7 +553,7 @@ class ARATASI_OT_assistant_show_code(bpy.types.Operator):
         current._remove_script_text()
         # Always a new one: never written over a text of the person's own.
         text = bpy.data.texts.new("Assistant script")
-        text.write(agent.SCRIPT_HEADER + current.question.get("code", ""))
+        text.write(agent.SCRIPT_HEADER + current.question_text[1])
         text.use_module = False  # Never run when the file is opened.
         current.script_text = text.name
         manager = context.window_manager
@@ -544,6 +590,14 @@ def _set_ask_first(_self, value):
     state.put("assistant_ask_first", value)
 
 
+def _get_at_start(_self):
+    return state.data["assistant_at_start"]
+
+
+def _set_at_start(_self, value):
+    state.put("assistant_at_start", value)
+
+
 @persistent
 def _file_opened(*_args):
     reset()
@@ -561,6 +615,8 @@ classes = (
     ARATASI_OT_assistant_provider,
     ARATASI_OT_assistant_model,
     ARATASI_OT_assistant_show_code,
+    ARATASI_OT_assistant_reference,
+    ARATASI_OT_assistant_reference_clear,
     ARATASI_MT_assistant_models,
     ARATASI_MT_assistant_checkpoints,
 )
@@ -574,6 +630,8 @@ def register():
         name="Assistant settings", options={'SKIP_SAVE'})
     bpy.types.WindowManager.aratasi_ask_first = BoolProperty(
         name="Ask before every change", get=_get_ask_first, set=_set_ask_first)
+    bpy.types.WindowManager.aratasi_at_start = BoolProperty(
+        name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
     bpy.app.handlers.load_pre.append(_file_opened)
 
 
@@ -582,6 +640,7 @@ def unregister():
     bpy.app.handlers.load_pre.remove(_file_opened)
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
+    del bpy.types.WindowManager.aratasi_at_start
     del bpy.types.WindowManager.aratasi_assistant_settings
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

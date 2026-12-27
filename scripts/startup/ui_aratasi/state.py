@@ -19,7 +19,8 @@ DEFAULTS = {
     "quality": "GOOD",
     "profile": "AUTO",
     "theme_version": 0,
-    "assistant_enabled": False,
+    "assistant_enabled": True,
+    "assistant_at_start": True,  # Whether it is open again each time aratasi starts.
     "assistant_provider": "anthropic",
     "assistant_model_anthropic": "claude-opus-5-6",
     "assistant_model_ollama": "",
@@ -79,6 +80,21 @@ def put(key, value):
 
 def is_simple():
     return data["interface"] == "SIMPLE"
+
+
+# The assistant's column is a settings editor that offers none of these tabs: saved with the file.
+_COLUMN_MARK = ("show_properties_render", "show_properties_scene", "show_properties_object")
+
+
+def is_assistant_column(area):
+    """Whether this is the assistant's own column, made by ``column.py``."""
+    return area is not None and area.type == 'PROPERTIES' and not any(
+        getattr(area.spaces.active, name) for name in _COLUMN_MARK)
+
+
+def mark_assistant_column(space):
+    for name in _COLUMN_MARK:
+        setattr(space, name, False)
 
 
 # The modes our tool rail and settings column are made for. Elsewhere, such as drawing with

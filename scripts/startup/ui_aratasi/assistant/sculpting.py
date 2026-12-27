@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+Real brush strokes, placed by 3D points.
+
+The stroke is made the way a person makes it: the view turns to face the spot,
+and the brush travels across the screen. Each stroke is run by the program's own
+sculpting command, so every brush behaves exactly as it does by hand.
+"""
+
+import bpy
+from bpy_extras.view3d_utils import location_3d_to_region_2d
+from mathutils import Vector
+
+from .. import stages
+from .base import ToolError, find_mesh, vector
+
+_LIBRARY = "brushes/essentials_brushes-mesh_sculpt.blend/Brush/"
+# Those that a list of points can drive: a twist needs a circling hand, and is left to transform.rotate.
+BRUSHES = (
+    "Draw", "Draw Sharp", "Clay", "Clay Strips", "Clay Thumb", "Layer", "Inflate/Deflate", "Blob",
+    "Crease Sharp", "Crease Polish", "Smooth", "Flatten/Contrast", "Fill/Deepen", "Scrape/Fill",
+    "Scrape Multiplane", "Plateau", "Pinch/Magnify", "Grab", "Snake Hook", "Elastic Grab", "Pull", "Thumb",
+    "Nudge", "Trim", "Mask",
+)
+# These drag what is under the first point towards the last one.
+_DRAGS = frozenset(("Grab", "Snake Hook", "Elastic Grab", "Pull", "Thumb", "Nudge"))
+# Of those, these carry on where the drag leaves the surface; the rest are placed on what is under them.
+_LEAVES_SURFACE = _DRAGS - {"Nudge"}
+_MAX_DABS = 600
+
+
+def _positions(mesh):
+    values = [0.0] * (len(mesh.vertices) * 3)
+    mesh.vertices.foreach_get("co", values)
+    return values
+
+
+def _surface(obj, point):
+    """The nearest point of the surface to ``point``, and which way it faces."""
+    matrix = obj.matrix_world
+    found, location, normal, _face = obj.closest_point_on_mesh(matrix.inverted_safe() @ point)
+    if not found:
+        raise ToolError("{:s} has no surface to sculpt".format(obj.name))
+    return matrix @ location, (matrix.to_3x3().inverted_safe().transposed() @ normal).normalized()
+
+
+def _facing(obj, brush, points, radius):
+    """The direction to look from, and the points the stroke really goes through."""
+    start, normal = _surface(obj, points[0])
+    if brush in _DRAGS:
+        if len(points) < 2 or (points[-1] - points[0]).length < 1e-6:
+            raise ToolError("{:s} needs where to take hold and where to drag to".format(brush))
+        drag = (points[-1] - points[0]).normalized()
+        side = normal - drag * normal.dot(drag)
+        if side.length < 0.3:
+            # Pulling straight out: look from the side, tipped so the spot stays in sight.
+            side = drag.orthogonal().normalized() + normal * 0.2
+        offset = start - points[0]
+        return side.normalized(), [point + offset for point in points]
+    snapped, total = [], Vector()
+    for point in points:
+        on_surface, normal = _surface(obj, point)
+        if (on_surface - point).length > radius * 2:
+            raise ToolError("{!s} is {:.3f} m from the surface; take points from read_mesh with points".format(
+                [round(v, 3) for v in point], (on_surface - point).length))
+        snapped.append(on_surface)
+        total += normal
+    if total.length < 0.3 * len(points):
+        raise ToolError("the stroke goes round to a side that faces away; split it into shorter strokes")
+    return total.normalized(), snapped
+
+
+def _stroke(area, region, brush, direction, points, radius, pressure):
+    view = area.spaces.active.region_3d
+    centre = sum(points, Vector()) / len(points)
+    reach = max((p - centre).length for p in points)
+    view.view_perspective = 'ORTHO'
+    view.view_rotation = direction.to_track_quat('Z', 'Y')
+    view.view_location = centre
+    view.view_distance = max((reach + radius * 2) * 3, 0.05)
+
+    dabs = [points[0]]
+    for a, b in zip(points, points[1:]):
+        steps = max(1, int((b - a).length / (radius * 0.2)))
+        dabs += [a.lerp(b, i / steps) for i in range(1, steps + 1)]
+    if len(dabs) > _MAX_DABS:
+        raise ToolError("that stroke is very long for so small a brush; split it or use a larger radius")
+
+    for _attempt in range(8):
+        view.update()
+        screen = [location_3d_to_region_2d(region, view, p) for p in dabs]
+        if all(co is not None and 0 < co.x < region.width and 0 < co.y < region.height for co in screen):
+            break
+        view.view_distance *= 1.6
+    else:
+        raise ToolError("the stroke could not be brought into view")
+
+    edge = location_3d_to_region_2d(region, view, centre + view.view_rotation @ Vector((radius, 0, 0)))
+    pixels = max((edge - location_3d_to_region_2d(region, view, centre)).length, 1.0)
+    elements = [
+        {"name": "", "mouse": co, "mouse_event": co, "location": point, "is_start": index == 0,
+         "pressure": pressure, "size": pixels, "time": index * 0.02, "x_tilt": 0, "y_tilt": 0}
+        for index, (point, co) in enumerate(zip(dabs, screen))]
+    # No undo step of its own: the assistant records one for the whole action.
+    # With override_location a dab that misses the mesh is skipped, which would end a pull outwards at once.
+    return bpy.ops.sculpt.brush_stroke(
+        'EXEC_DEFAULT', stroke=elements, override_location=brush not in _LEAVES_SURFACE)
+
+
+def sculpt(args):
+    if bpy.app.background:
+        raise ToolError("sculpting needs the aratasi window")
+    obj = find_mesh(args["name"])
+    brush_name = args["brush"]
+    radius = args["radius"]
+    if radius <= 0:
+        raise ToolError("radius must be more than zero")
+    strokes = [[vector(p, "point") for p in stroke["points"]] for stroke in args["strokes"]]
+    if not strokes or len(strokes) > 60 or any(not s for s in strokes):
+        raise ToolError("give 1 to 60 strokes, each with at least one point")
+    strength = min(max(args.get("strength", 0.5), 0.0), 1.0)
+    pressure = min(max(args.get("pressure", 1.0), 0.01), 1.0)
+    symmetry = set(args.get("symmetry", ()))
+
+    window = bpy.context.window or bpy.context.window_manager.windows[0]
+    area = stages.view3d_area(window.screen)
+    if area is None:
+        raise ToolError("there is no 3D view to sculpt in")
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        stages.make_active(bpy.context, obj)
+        stages.set_mode('SCULPT')
+        if obj.mode != 'SCULPT':
+            raise ToolError("{:s} cannot be sculpted".format(obj.name))
+        if bpy.ops.brush.asset_activate(
+                asset_library_type='ESSENTIALS', relative_asset_identifier=_LIBRARY + brush_name) != {'FINISHED'}:
+            raise ToolError("the {:s} brush could not be picked up".format(brush_name))
+        paint = bpy.context.scene.tool_settings.sculpt
+        brush = paint.brush
+        shared = paint.unified_paint_settings
+
+        view = area.spaces.active.region_3d
+        old_view = (view.view_perspective, view.view_location.copy(), view.view_rotation.copy(), view.view_distance)
+        kept = [(owner, name, getattr(owner, name)) for owner in (brush, shared)
+                for name in ("use_locked_size", "unprojected_size", "strength")]
+        kept.append((brush, "direction", brush.direction))
+        mirrors = [(name, getattr(obj.data, name)) for name in ("use_mirror_x", "use_mirror_y", "use_mirror_z")]
+        for owner in (brush, shared):
+            owner.use_locked_size = 'SCENE'
+            owner.unprojected_size = radius * 2
+            owner.strength = strength
+        if args.get("invert"):
+            try:
+                brush.direction = 'SUBTRACT'
+            except TypeError:
+                raise ToolError("the {:s} brush has no opposite direction".format(brush_name)) from None
+        for axis, (name, _value) in zip("XYZ", mirrors):
+            setattr(obj.data, name, axis in symmetry)
+
+        before = _positions(obj.data)
+        done = 0
+        try:
+            for points in strokes:
+                bpy.context.view_layer.update()
+                direction, points = _facing(obj, brush_name, points, radius)
+                if _stroke(area, region, brush_name, direction, points, radius, pressure) == {'FINISHED'}:
+                    done += 1
+        finally:
+            for owner, name, value in kept:
+                try:
+                    setattr(owner, name, value)
+                except TypeError:
+                    pass
+            for name, value in mirrors:
+                setattr(obj.data, name, value)
+            view.view_perspective, view.view_location, view.view_rotation, view.view_distance = old_view
+
+    after = _positions(obj.data)
+    moved, furthest = 0, 0.0
+    scale = obj.matrix_world.to_3x3()
+    if len(after) == len(before):
+        for i in range(0, len(after), 3):
+            step = (scale @ Vector((after[i] - before[i], after[i + 1] - before[i + 1], after[i + 2] - before[i + 2])))
+            if step.length > 1e-6:
+                moved += 1
+                furthest = max(furthest, step.length)
+    result = "{:d} of {:d} strokes made with {:s}".format(done, len(strokes), brush_name)
+    if brush_name == "Mask":
+        return result
+    if any(m.type == 'MULTIRES' for m in obj.modifiers) or bpy.context.sculpt_object and \
+            bpy.context.sculpt_object.use_dynamic_topology_sculpting:
+        return result + ". Look to check it: changes at this level cannot be measured"
+    if not moved:
+        return result + (". Nothing moved: either the mesh is too coarse for this radius (add points with "
+                         "object.voxel_remesh or a subdivision) or this brush has nothing to do on such a surface")
+    return result + ". {:d} of {:d} points moved, the furthest by {:.4f} m".format(moved, len(after) // 3, furthest)
