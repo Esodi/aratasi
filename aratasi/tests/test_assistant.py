@@ -291,6 +291,10 @@ def every_tool():
     check("look restores the settings", (scene.render.engine, scene.render.resolution_percentage,
                                          scene.render.filepath) == (engine, percent, path))
 
+    common.new_file()
+    listing = tools.run("get_scene", {})[0]
+    check("the listing says where a shape's top is", "bottom z -1, top z 1" in listing, listing)
+
 
 def bad_arguments():
     common.new_file()

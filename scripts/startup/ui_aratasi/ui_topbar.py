@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Top bar: menus, the six stages, search, Guide, Focus and the Render button."""
+"""Top bar: menus, the six stages, search, Guide, Assistant, Focus and the Render button."""
 
 import bpy
 
@@ -46,6 +46,10 @@ def _draw_right(self, context):
         layout.template_running_jobs()
 
     layout.operator("aratasi.guide_toggle", text="Guide", icon='HELP', depress=state.data["guide"])
+    # Focus view has no side column for the assistant to appear in.
+    if not screen.show_fullscreen:
+        layout.operator("aratasi.assistant_toggle", text="Assistant", icon='SHADERFX',
+                        depress=state.data["assistant_enabled"])
     layout.operator("aratasi.focus", text="Focus", icon='FULLSCREEN_ENTER')
     layout.separator(type='LINE')
 

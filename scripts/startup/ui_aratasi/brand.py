@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""Colours, typeface and logo."""
+"""Version, colours, typeface and logo."""
 
 import os
 
@@ -10,6 +10,9 @@ import bpy
 import bpy.utils.previews
 
 from .materials import hex_color
+
+# Of aratasi itself; bpy.app.version is that of the core it is built on.
+VERSION = "1.0.0"
 
 SUMI = "#111619"  # Ink: the darkest surfaces and text on green.
 PANEL = "#161D21"

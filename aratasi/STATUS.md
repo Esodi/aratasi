@@ -1,4 +1,4 @@
-# aratasi status, 2026-12-26
+# aratasi 1.0.0 status, 2026-12-27
 
 ## Try it
 
@@ -11,6 +11,25 @@ It is aratasi with its own name, icon, splash picture and interface. It keeps it
 slower. The cloud build did not have NVIDIA's OptiX headers. I have changed the build file to fetch them, but
 that only takes effect, and can only be tested, with the next build. AMD ray tracing and Intel graphics cards
 are not switched on either.
+
+## Opening the assistant
+
+Press **Assistant** at the top right. A panel appears on the right. (If aratasi was open before 2026-12-27,
+close it and open it again first.) Then choose one:
+
+- **This computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
+  minute and a half while the model loaded; later ones about 10 seconds.
+- **Claude (online):** tick *Allow online access*, press *Add API key*, and paste a key from
+  platform.claude.com. Use is billed to that account.
+
+Type what you want and press **Send**. **Set Up aratasi** on the welcome screen had drawn itself unreadably;
+it is fixed.
+
+## Version 1.0.0
+
+The About window says 1.0.0. The corner of the splash picture and the window title still say 5.2.6, because
+those are compiled: they change with the next build. Changes are listed in `aratasi/CHANGELOG.md`. The tag
+`v1.0.0` is on your PC only.
 
 ## Where things stand
 

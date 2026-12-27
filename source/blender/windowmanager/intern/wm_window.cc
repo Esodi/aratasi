@@ -48,6 +48,7 @@
 #include "BLT_translation.hh"
 
 #include "BKE_autoexec.hh"
+#include "BKE_aratasi_version.h"
 #include "BKE_blender_version.h"
 #include "BKE_context.hh"
 #include "BKE_global.hh"
@@ -691,7 +692,7 @@ static std::string wm_window_title_text(
     }
   }
 
-  win_title.append(fmt::format(" - Aratasi {}", BKE_blender_version_string()));
+  win_title.append(fmt::format(" - Aratasi {}", ARATASI_VERSION_STRING));
 
   return win_title;
 }

@@ -199,10 +199,15 @@ def _rounded(vector):
 
 def _get_scene(_args):
     scene = bpy.context.scene
+    bpy.context.view_layer.update()  # So that positions include changes made a moment ago.
     lines = []
     for obj in list(scene.objects)[:200]:
         line = "{:s} [{:s}] at {!s} size {!s}".format(
             obj.name, obj.type, _rounded(obj.location), _rounded(obj.dimensions))
+        if obj.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}:
+            # Said outright: working it out from the centre and the size is where small models slip.
+            heights = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
+            line += ", bottom z {:g}, top z {:g}".format(round(min(heights), 3), round(max(heights), 3))
         if any(abs(a) > 1e-4 for a in obj.rotation_euler):
             line += " rotation {!s}".format([round(math.degrees(a), 1) for a in obj.rotation_euler])
         if obj.type == 'MESH':

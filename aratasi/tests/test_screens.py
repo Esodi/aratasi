@@ -83,6 +83,12 @@ def tour():
     shot("03_welcome_screen")
     yield from close_popup()
 
+    yield from middle()
+    in_view(lambda: bpy.ops.aratasi.setup('INVOKE_DEFAULT'))
+    yield 1.0
+    shot("30_set_up_again")
+    yield from close_popup()
+
     for index in range(3):
         in_view(lambda: bpy.ops.aratasi.guide_do(index=index))
         yield 0.6

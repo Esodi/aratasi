@@ -9,7 +9,7 @@ import os
 import bpy
 from bpy.props import EnumProperty
 
-from . import guide, hardware, hooks, state
+from . import brand, guide, hardware, hooks, state
 
 PROJECT_URL = "https://github.com/Esodi/aratasi"
 LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -100,13 +100,27 @@ def _first_run(self, context, _original):
     old_version = bpy.types.PREFERENCES_OT_copy_prev.previous_version()
     if bpy.types.PREFERENCES_OT_copy_prev.poll(context) and old_version:
         layout.operator(
-            "preferences.copy_prev", text="Bring my settings from aratasi {:d}.{:d}".format(*old_version))
+            "preferences.copy_prev", text="Bring my settings from an earlier version")
         layout.separator(type='LINE')
 
     split = layout.split(factor=0.04)
     split.label()
     col = split.split(factor=0.96).column()
 
+    _choices(col)
+
+    col.separator()
+    row = col.row()
+    row.scale_y = 1.8
+    row.operator("aratasi.first_run_finish", depress=True)
+    sub = row.row()
+    sub.operator_context = 'INVOKE_DEFAULT'
+    sub.operator("wm.open_mainfile", text="Open a file")
+    layout.separator()
+
+
+def _choices(col):
+    """What to make, and the settings worth seeing on the first day."""
     col.label(text="What are you making first?")
     row = col.row(align=True)
     row.scale_y = 2.2
@@ -139,14 +153,26 @@ def _first_run(self, context, _original):
                        "Off. Turn it on for help in your own words.")
     control.operator("aratasi.assistant_toggle", text="On" if on else "Turn on", depress=on)
 
-    col.separator()
-    row = col.row()
-    row.scale_y = 1.8
-    row.operator("aratasi.first_run_finish", depress=True)
-    sub = row.row()
-    sub.operator_context = 'INVOKE_DEFAULT'
-    sub.operator("wm.open_mainfile", text="Open a file")
-    layout.separator()
+
+class ARATASI_OT_setup(bpy.types.Operator):
+    """Change what you chose when you first started"""
+    bl_idname = "aratasi.setup"
+    bl_label = "Set Up aratasi"
+
+    def invoke(self, context, _event):
+        # Each choice applies as it is made, so there is nothing to confirm or cancel.
+        return context.window_manager.invoke_popup(self, width=520)
+
+    def draw(self, _context):
+        layout = self.layout
+        layout.operator_context = 'EXEC_DEFAULT'
+        layout.label(text="Set Up aratasi")
+        layout.separator(type='LINE')
+        _choices(layout.column())
+        layout.separator()
+
+    def execute(self, _context):
+        return {'FINISHED'}
 
 
 def _welcome(self, context, original):
@@ -179,7 +205,9 @@ def _welcome(self, context, original):
     row.operator("wm.open_mainfile", text="Open...", icon='FILE_FOLDER')
     col.operator("wm.recover_last_session", icon='RECOVER_LAST')
     col = split.column()
-    col.operator("wm.call_menu", text="Set Up aratasi", icon='PREFERENCES').name = "WM_MT_splash_quick_setup"
+    sub = col.column()
+    sub.operator_context = 'INVOKE_DEFAULT'  # A dialog: there is nothing to run without showing it.
+    sub.operator("aratasi.setup", icon='PREFERENCES')
     col.operator("wm.splash_about", text="About aratasi", icon='INFO')
     layout.separator()
 
@@ -190,7 +218,8 @@ def _about(self, _context, _original):
     split = layout.split(factor=0.65)
 
     col = split.column(align=True)
-    col.label(text="aratasi {:s}".format(bpy.app.version_string), translate=False)
+    col.label(text="aratasi {:s}".format(brand.VERSION), translate=False)
+    col.label(text="Core {:s}".format(bpy.app.version_string), translate=False)
     col.label(text="Built {:s}, commit {:s}".format(
         bpy.app.build_date.decode("utf-8", "replace"),
         bpy.app.build_hash.decode("ascii", "replace")), translate=False)
@@ -212,6 +241,7 @@ classes = (
     ARATASI_OT_use_gpu,
     ARATASI_OT_keys,
     ARATASI_OT_first_run_finish,
+    ARATASI_OT_setup,
 )
 
 

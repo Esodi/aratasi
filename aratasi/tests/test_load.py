@@ -1,5 +1,6 @@
 """The package loads, replaces the screens it means to and can be removed again."""
 
+import os
 import sys
 import traceback
 
@@ -10,7 +11,18 @@ print("loaded:", package is not None and package.__file__)
 if package is None:
     sys.exit("ui_aratasi was not loaded")
 
-from ui_aratasi import hooks, state
+from ui_aratasi import brand, hooks, state
+
+# One version of aratasi, written in three places.
+root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+for name, line in (
+        ("source/blender/blenkernel/BKE_aratasi_version.h", '#define ARATASI_VERSION_STRING "{:s}"'),
+        ("release/windows/icons/winblender.rc", 'VALUE "ProductVersion", "{:s}"'),
+):
+    with open(os.path.join(root, name), encoding="utf-8") as handle:
+        if line.format(brand.VERSION) not in handle.read():
+            sys.exit("{:s} does not say version {:s}".format(name, brand.VERSION))
+print("version:", brand.VERSION)
 
 print("errors:", hooks.errors)
 for name in ("TOPBAR_HT_upper_bar", "TOPBAR_MT_help", "STATUSBAR_HT_header", "VIEW3D_HT_header",
