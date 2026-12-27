@@ -2537,7 +2537,7 @@ def repository_filter_skip(
         if (version_min is not None) and (filter_blender_version < version_min):
             # Blender is older than the packages minimum supported version.
             if skip_message_fn is not None:
-                skip_message_fn("This Blender version ({:s}) doesn't meet the minimum supported version ({:s})".format(
+                skip_message_fn("This version ({:s}) doesn't meet the minimum supported version ({:s})".format(
                     ".".join(str(x) for x in filter_blender_version),
                     ".".join(str(x) for x in version_min),
                 ))
@@ -2545,7 +2545,7 @@ def repository_filter_skip(
         if (version_max is not None) and (filter_blender_version >= version_max):
             # Blender is newer or equal to the maximum value.
             if skip_message_fn is not None:
-                skip_message_fn("This Blender version ({:s}) must be less than the maximum version ({:s})".format(
+                skip_message_fn("This version ({:s}) must be less than the maximum version ({:s})".format(
                     ".".join(str(x) for x in filter_blender_version),
                     ".".join(str(x) for x in version_max),
                 ))

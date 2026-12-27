@@ -379,7 +379,7 @@ class RemoteAssetListingDownloader:
         except KeyError:
             # Abort, the API version for this Blender is not supported by the library.
             library_versions = ", ".join(metadata.api_versions.keys())
-            msg = "This asset library supports API versions {!s}, but this Blender uses version {!s}".format(
+            msg = "This asset library supports API versions {!s}, but aratasi uses version {!s}".format(
                 library_versions,
                 listing_common.API_VERSION,
             )
