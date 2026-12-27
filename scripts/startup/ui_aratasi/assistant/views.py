@@ -10,13 +10,15 @@ Nothing in the scene or the view is left changed.
 """
 
 import base64
+import contextlib
 import os
 
 import bpy
-from mathutils import Vector
+import numpy as np
+from mathutils import Euler, Vector
 
-from .. import quality, stages
-from .base import ToolError, find, vector
+from .. import copies, lighting, motion, quality, stages
+from .base import ToolError, find, one_line, vector
 
 _DIRECTIONS = {
     "FRONT": (0, -1, 0), "BACK": (0, 1, 0), "LEFT": (-1, 0, 0), "RIGHT": (1, 0, 0), "TOP": (0, 0, 1),
@@ -24,6 +26,7 @@ _DIRECTIONS = {
 }
 VIEWS = ("CAMERA", *_DIRECTIONS, "REFERENCE")
 _WIDTH, _HEIGHT = 960, 720
+_SEEN = {'MESH', 'CURVE', 'CURVES', 'SURFACE', 'FONT', 'META'}
 
 # Chosen by the person with a file browser; the assistant can look but not choose.
 reference = {"path": ""}
@@ -34,17 +37,18 @@ def _encoded(path):
         return base64.b64encode(handle.read()).decode("ascii")
 
 
-def _reference():
-    path = reference["path"]
-    if not path or not os.path.isfile(path):
-        raise ToolError("the person has not added a reference picture")
+def _reference(which=None):
+    from . import attach
+    path = attach.path_of(which, 'PICTURE')
+    if not os.path.isfile(path):
+        raise ToolError("the reference picture is no longer there")
     image = bpy.data.images.load(path, check_existing=False)
     try:
         width, height = image.size
         if not width or not height:
             raise ToolError("the reference picture could not be read")
-        if max(width, height) > 1024:
-            factor = 1024 / max(width, height)
+        if max(width, height) > 1536:
+            factor = 1536 / max(width, height)
             image.scale(max(1, int(width * factor)), max(1, int(height * factor)))
         target = os.path.join(bpy.app.tempdir, "assistant_reference.png")
         image.filepath_raw = target
@@ -52,22 +56,46 @@ def _reference():
         image.save()
     finally:
         bpy.data.images.remove(image)
-    return "the person's reference picture", _encoded(target)
+    return "the person's reference picture {:s}, {:d} by {:d}".format(one_line(os.path.basename(path)), width, height), _encoded(target)
 
 
-def _bounds(focus):
-    """Centre and size of what is to be seen."""
+def _corners(objects=None):
+    """The corners of the boxes around what is to be seen, in the scene."""
     context = bpy.context
     context.view_layer.update()
-    objects = [focus] if focus else [
-        o for o in context.view_layer.objects
-        if o.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} and o.visible_get()]
-    corners = [o.matrix_world @ Vector(c) for o in objects for c in o.bound_box]
+    objects = objects or [o for o in context.view_layer.objects if o.type in _SEEN and o.visible_get()]
+    found = []
+    for obj in objects:
+        if copies.TAG in obj:
+            low, high = motion._bounds(obj)
+            found += [Vector((x, y, z)) for x in (low.x, high.x) for y in (low.y, high.y) for z in (low.z, high.z)]
+        else:
+            found += [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+    return found
+
+
+def _fit(corners, direction, shape):
+    """
+    ``(centre, metres across)`` of a picture from ``direction`` that holds all ``corners`` with a little room around
+    them. ``shape`` is how many times wider than high it is: a tower needs a wider picture than a wall.
+    """
+    if not corners:
+        return Vector(), 2.0
+    turned = direction.to_track_quat('Z', 'Y').to_matrix()
+    flat = np.array([c[:] for c in corners], np.float64) @ np.array(turned, np.float64)
+    low, high = flat.min(axis=0), flat.max(axis=0)
+    wide, tall = (high - low)[:2]
+    return turned @ Vector((low + high) / 2), max(wide, tall * shape, 1e-5) * 1.12
+
+
+def _bounds(objects=None):
+    """Centre and size of what is to be seen."""
+    corners = _corners(objects)
     if not corners:
         return Vector(), 2.0
     low = Vector(min(c[i] for c in corners) for i in range(3))
     high = Vector(max(c[i] for c in corners) for i in range(3))
-    return (low + high) / 2, max((high - low).length, 0.01)
+    return (low + high) / 2, max((high - low).length, 1e-5)
 
 
 def _wireframe(path, direction, centre, size):
@@ -80,26 +108,109 @@ def _wireframe(path, direction, centre, size):
     space = area.spaces.active
     view = space.region_3d
     old_view = (view.view_perspective, view.view_location.copy(), view.view_rotation.copy(), view.view_distance)
-    old_shading = space.shading.type
+    old_shading, old_clip = space.shading.type, (space.clip_start, space.clip_end)
     with bpy.context.temp_override(window=window, area=area, region=region):
         try:
             view.view_perspective = 'ORTHO'
             view.view_rotation = direction.to_track_quat('Z', 'Y')
             view.view_location = centre
             view.view_distance = size * 1.4
+            space.clip_start, space.clip_end = size * 1e-4, size * 100
             space.shading.type = 'WIREFRAME'
             view.update()
             bpy.ops.render.opengl(write_still=True, view_context=True)
         finally:
             space.shading.type = old_shading
+            space.clip_start, space.clip_end = old_clip
             view.view_perspective, view.view_location, view.view_rotation, view.view_distance = old_view
+
+
+@contextlib.contextmanager
+def _kept():
+    """Whatever is changed to take a picture is as it was afterwards. Gives a camera to place."""
+    scene = bpy.context.scene
+    render, output, shading = scene.render, scene.render.image_settings, scene.display.shading
+    kept = [(render, name) for name in (
+        "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent")]
+    kept += [(output, "media_type"), (output, "file_format"), (scene, "camera"), (scene.display, "render_aa")]
+    kept += [(shading, name) for name in ("light", "color_type", "show_cavity", "cavity_type", "show_specular_highlight")]
+    kept = [(owner, name, getattr(owner, name)) for owner, name in kept]
+    data = bpy.data.cameras.new("Assistant view")
+    camera = bpy.data.objects.new("Assistant view", data)
+    scene.collection.objects.link(camera)
+    try:
+        quality.previewing = True
+        # Compositing is off so that a File Output node cannot write anywhere.
+        render.use_compositing = render.use_sequencer = False
+        output.media_type = 'IMAGE'
+        output.file_format = 'PNG'
+        shading.show_specular_highlight = False  # With it, metal is nearly black: there is nothing around it to mirror.
+        data.type = 'ORTHO'
+        yield camera
+    finally:
+        quality.previewing = False
+        bpy.data.objects.remove(camera)
+        bpy.data.cameras.remove(data)
+        for owner, name, value in kept:
+            setattr(owner, name, value)
+
+
+def _aim(camera, direction, centre, span, size):
+    """Look at ``centre`` from ``direction``, ``span`` metres across, from outside everything."""
+    reach = max(_bounds(None)[1], size) * 4
+    camera.data.ortho_scale = span
+    camera.data.clip_start = min(0.1, reach / 1000)
+    camera.data.clip_end = reach * 4 + 100
+    camera.location = centre + direction * reach
+    camera.rotation_euler = direction.to_track_quat('Z', 'Y').to_euler()
+    bpy.context.scene.camera = camera
+
+
+@contextlib.contextmanager
+def _lit(real):
+    """In a scene without any light a picture would be black, and nothing could be judged by it."""
+    scene = bpy.context.scene
+    tree = scene.world.node_tree if scene.world else None
+    sky = max((max(node.inputs["Color"].default_value[:3]) * node.inputs["Strength"].default_value if not node.inputs["Color"].is_linked else 1.0
+               for node in tree.nodes if node.type == 'BACKGROUND'), default=1.0) if tree else 0.0
+    glow = any(node.type == 'EMISSION' or node.type == 'BSDF_PRINCIPLED' and node.inputs["Emission Strength"].default_value > 0
+               for material in bpy.data.materials if material.users and material.node_tree for node in material.node_tree.nodes)
+    if not real or sky > 0.15 or glow or any(obj.type == 'LIGHT' and not obj.hide_render for obj in scene.objects):
+        yield False
+        return
+    data = bpy.data.lights.new("Assistant lamp", 'SUN')
+    data.energy, data.angle, data.specular_factor = 4.5, 0.5, 0.2
+    lamp = bpy.data.objects.new("Assistant lamp", data)
+    scene.collection.objects.link(lamp)
+    # From over the left shoulder of whoever looks.
+    lamp.matrix_world = scene.camera.matrix_world @ Euler((-0.6, -0.5, 0.0)).to_matrix().to_4x4()
+    fill = bpy.data.objects.new("Assistant fill", bpy.data.lights.new("Assistant fill", 'SUN'))
+    fill.data.energy, fill.data.use_shadow, fill.data.specular_factor = 1.2, False, 0.0
+    scene.collection.objects.link(fill)
+    fill.matrix_world = scene.camera.matrix_world @ Euler((0.3, 0.8, 0.0)).to_matrix().to_4x4()
+    try:
+        yield True
+    finally:
+        for obj in (lamp, fill):
+            light = obj.data
+            bpy.data.objects.remove(obj)
+            bpy.data.lights.remove(light)
+
+
+def _taken(path, engine, width, height):
+    render = bpy.context.scene.render
+    render.engine = engine
+    render.resolution_x, render.resolution_y, render.resolution_percentage = width, height, 100
+    render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    return path
 
 
 def look(args):
     """A picture, as ``(words, base64 PNG)``."""
     view = args.get("view", "CAMERA")
     if view == "REFERENCE":
-        return _reference()
+        return _reference(args.get("reference"))
     style = args.get("style") or ("RENDERED" if view == "CAMERA" else "SOLID")
     focus = find(args["focus"]) if args.get("focus") else None
     # A close look: around a point, or so many metres across.
@@ -108,65 +219,203 @@ def look(args):
     if width is not None and width <= 0:
         raise ToolError("width must be more than zero")
     close = around is not None or width is not None
-    context = bpy.context
-    scene = context.scene
-    render = scene.render
-    output = render.image_settings
     path = os.path.join(bpy.app.tempdir, "assistant_look.png")
-
-    saved = {name: getattr(render, name) for name in (
-        "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing",
-        "use_sequencer")}
-    saved_media, saved_format = output.media_type, output.file_format
-    saved_camera = scene.camera
-    temporary = None
-    try:
-        quality.previewing = True
-        # Compositing is off so that a File Output node cannot write anywhere.
-        render.use_compositing = render.use_sequencer = False
-        output.media_type = 'IMAGE'
-        output.file_format = 'PNG'
-        render.filepath = path
-        direction = Vector(_DIRECTIONS.get(view, (0.7, -1, 0.6))).normalized()
-        centre, size = _bounds(focus)
-        span = size * 1.15  # Metres across the picture.
-        if around is not None:
-            centre = around
-        if width is not None:
-            span = width
-        elif around is not None:
-            span = size * 0.25
+    scene = bpy.context.scene
+    direction = Vector(_DIRECTIONS.get(view, (0.7, -1, 0.6))).normalized()
+    seen = [focus] if focus else None
+    size = _bounds(seen)[1]
+    centre, span = _fit(_corners(seen), direction, _WIDTH / _HEIGHT)
+    if around is not None:
+        centre = around
+    if width is not None:
+        span = width
+    elif around is not None:
+        span = size * 0.25
+    with _kept() as camera:
+        wide, high = _WIDTH, _HEIGHT
         if view == "CAMERA" and scene.camera is not None and focus is None and not close:
-            render.resolution_percentage = max(1, min(100, round(100 * _WIDTH / max(render.resolution_x, 1))))
+            factor = min(1.0, _WIDTH / max(scene.render.resolution_x, 1))
+            wide, high = (max(4, round(v * factor)) for v in (scene.render.resolution_x, scene.render.resolution_y))
+            lighting.see_all(scene, bpy.context.view_layer)
         else:
-            reach = max(_bounds(None)[1], size) * 4  # Outside everything, however close the look.
-            render.resolution_x, render.resolution_y, render.resolution_percentage = _WIDTH, _HEIGHT, 100
-            data = bpy.data.cameras.new("Assistant view")
-            temporary = bpy.data.objects.new("Assistant view", data)
-            scene.collection.objects.link(temporary)
-            data.type = 'ORTHO'
-            data.ortho_scale = span
-            data.clip_start = min(0.1, reach / 1000)
-            data.clip_end = reach * 4 + 100
-            temporary.location = centre + direction * reach
-            temporary.rotation_euler = direction.to_track_quat('Z', 'Y').to_euler()
-            scene.camera = temporary
+            _aim(camera, direction, centre, span, size)
         if style == "WIREFRAME":
-            render.resolution_x, render.resolution_y, render.resolution_percentage = _WIDTH, _HEIGHT, 100
+            scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = _WIDTH, _HEIGHT, 100
+            scene.render.filepath = path
             _wireframe(path, direction, centre, span / 1.15)
         else:
-            render.engine = 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH'
-            bpy.ops.render.render(write_still=True)
-    finally:
-        quality.previewing = False
-        scene.camera = saved_camera
-        for name, value in saved.items():
-            setattr(render, name, value)
-        output.media_type = saved_media
-        output.file_format = saved_format
-        if temporary is not None:
-            data = temporary.data
-            bpy.data.objects.remove(temporary)
-            bpy.data.cameras.remove(data)
+            with _lit(style == "RENDERED") as dark:
+                _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide, high)
     words = "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
+    if style != "WIREFRAME" and dark:
+        words += ". Nothing lights the scene yet, so a lamp was held up for this picture only; set_lighting or add_light gives it real light"
     return words + (", as a wireframe" if style == "WIREFRAME" else ""), _encoded(path)
+
+
+# -----------------------------------------------------------------------------
+# Pictures as numbers
+
+def pixels(path, largest=None):
+    """The picture as rows from the top, of red, green, blue and alpha."""
+    image = bpy.data.images.load(path, check_existing=False)
+    try:
+        width, height = image.size
+        if not width or not height:
+            raise ToolError("the picture could not be read")
+        if largest and max(width, height) > largest:
+            factor = largest / max(width, height)
+            image.scale(max(1, round(width * factor)), max(1, round(height * factor)))
+            width, height = image.size
+        flat = np.empty(width * height * image.channels, dtype=np.float32)
+        image.pixels.foreach_get(flat)
+        shaped = flat.reshape(height, width, image.channels)[::-1]
+    finally:
+        bpy.data.images.remove(image)
+    if shaped.shape[2] < 4:
+        full = np.ones((height, width, 4), dtype=np.float32)
+        full[:, :, :3] = shaped[:, :, :3] if shaped.shape[2] >= 3 else shaped[:, :, :1]
+        return full
+    return shaped
+
+
+def encoded(rows, name="assistant_sheet.png"):
+    """Rows from the top as a PNG in base64."""
+    height, width = rows.shape[:2]
+    image = bpy.data.images.new("Assistant sheet", width, height, alpha=True)
+    try:
+        image.pixels.foreach_set(np.ascontiguousarray(rows[::-1], dtype=np.float32).ravel())
+        path = os.path.join(bpy.app.tempdir, name)
+        image.filepath_raw = path
+        image.file_format = 'PNG'
+        image.save()
+    finally:
+        bpy.data.images.remove(image)
+    return _encoded(path)
+
+
+SHEET = ("FRONT", "RIGHT", "TOP", "CORNER")
+
+
+def sheet(names):
+    """
+    What was just made or changed, from four sides in one picture: ``(words, base64 PNG)``, or None if there is
+    nothing to see. Grooves and edges are darkened, so that small forms show.
+    """
+    objects = [bpy.context.scene.objects.get(name) for name in names]
+    objects = [obj for obj in objects if obj is not None and obj.type in _SEEN and obj.visible_get()]
+    if not objects:
+        return None
+    size, corners = _bounds(objects)[1], _corners(objects)
+    wide, high = 512, 384
+    fits = [_fit(corners, Vector(_DIRECTIONS[view]).normalized(), wide / high) for view in SHEET]
+    span = max(across for _centre, across in fits)  # The same for all four, so that they can be compared.
+    whole = np.ones((high * 2 + 4, wide * 2 + 4, 4), dtype=np.float32)
+    with _kept() as camera:
+        shading = bpy.context.scene.display.shading
+        shading.light, shading.color_type, shading.show_cavity, shading.cavity_type = 'STUDIO', 'MATERIAL', True, 'BOTH'
+        for i, view in enumerate(SHEET):
+            _aim(camera, Vector(_DIRECTIONS[view]).normalized(), fits[i][0], span, size)
+            path = _taken(os.path.join(bpy.app.tempdir, "assistant_sheet_{:d}.png".format(i)), 'BLENDER_WORKBENCH', wide, high)
+            top, left = (i // 2) * (high + 4), (i % 2) * (wide + 4)
+            whole[top:top + high, left:left + wide] = pixels(path)
+    whole[:, :, 3] = 1
+    return ("PICTURE of the result, {:.3g} m across each: top left from the FRONT, top right from the RIGHT, bottom left from the TOP, "
+            "bottom right from the CORNER. Look for what the numbers do not say: is it recognisable, does anything look wrong?".format(
+                span)), encoded(whole)
+
+
+def _outline(rows, name):
+    """Which pixels belong to the thing: by transparency, or by what differs from a plain background."""
+    alpha = rows[:, :, 3]
+    if (alpha < 0.5).mean() > 0.02:
+        return alpha > 0.5
+    rim = np.concatenate([rows[0], rows[-1], rows[:, 0], rows[:, -1]])[:, :3]
+    ground = np.median(rim, axis=0)
+    if (np.abs(rim - ground).max(axis=1) > 0.12).mean() > 0.25:
+        raise ToolError("the background of {:s} is not plain, so its outline cannot be measured. Compare by eye: look with view "
+                        "REFERENCE, then the same side of the model".format(name))
+    return np.abs(rows[:, :, :3] - ground).max(axis=2) > 0.1
+
+
+def _cut(mask, name, high=240):
+    """The outline alone, ``high`` pixels high, and its width as a part of its height."""
+    least = max(1, round(mask.shape[1] * 0.004))
+    rows = np.flatnonzero(mask.sum(axis=1) >= least)
+    columns = np.flatnonzero(mask.sum(axis=0) >= max(1, round(mask.shape[0] * 0.004)))
+    if len(rows) < 8 or len(columns) < 2:
+        raise ToolError("nothing stands out in {:s}".format(name))
+    mask = mask[rows[0]:rows[-1] + 1, columns[0]:columns[-1] + 1]
+    wide = max(1, round(high * mask.shape[1] / mask.shape[0]))
+    down = np.minimum((np.arange(high) + 0.5) * mask.shape[0] / high, mask.shape[0] - 1).astype(int)
+    across = np.minimum((np.arange(wide) + 0.5) * mask.shape[1] / wide, mask.shape[1] - 1).astype(int)
+    return mask[down][:, across], mask.shape[1] / mask.shape[0]
+
+
+def compare_picture(args):
+    """
+    Measure the model against a reference picture: both outlines at the same height, and how wide each is at every
+    twentieth of it. Returns words and the two outlines over each other.
+    """
+    from . import attach
+    path = attach.path_of(args.get("reference"), 'PICTURE')
+    title = one_line(os.path.basename(path))
+    view = args.get("view", "FRONT")
+    objects = [find(name) for name in args.get("names") or ()] or [
+        obj for obj in bpy.context.view_layer.objects if obj.type in _SEEN and obj.visible_get()]
+    if not objects:
+        raise ToolError("there is nothing in the scene to compare")
+    wanted, wanted_shape = _cut(_outline(pixels(path, 1024), title), title)
+    centre, size = _bounds(objects)
+    chosen = set(objects) | {child for obj in objects for child in obj.children_recursive}
+    hidden = [obj for obj in bpy.context.scene.objects if obj not in chosen and not obj.hide_render]
+    with _kept() as camera:
+        try:
+            for obj in hidden:
+                obj.hide_render = True
+            bpy.context.scene.render.film_transparent = True
+            _aim(camera, Vector(_DIRECTIONS[view]).normalized(), centre, size * 1.05, size)
+            shot = pixels(_taken(os.path.join(bpy.app.tempdir, "assistant_outline.png"), 'BLENDER_WORKBENCH', 900, 900))
+        finally:
+            for obj in hidden:
+                obj.hide_render = False
+    mask = shot[:, :, 3] > 0.5
+    found, found_shape = _cut(mask, "the model")
+    tall = np.flatnonzero(mask.any(axis=1))
+    metres = (tall[-1] - tall[0] + 1) / mask.shape[0] * size * 1.05  # Height of the model as seen.
+    high, wide = wanted.shape[0], max(wanted.shape[1], found.shape[1])
+    both = []
+    for one in (wanted, found):
+        room = np.zeros((high, wide), dtype=bool)
+        left = (wide - one.shape[1]) // 2
+        room[:, left:left + one.shape[1]] = one
+        both.append(room)
+    wanted, found = both
+    same = (wanted & found).sum() / max((wanted | found).sum(), 1)
+    runs, steps = [], 20  # Neighbouring heights that are wrong by the same are one line.
+    for i in range(steps):
+        row = min(int((i + 0.5) * high / steps), high - 1)
+        spans = []
+        for one in both:
+            at = np.flatnonzero(one[max(0, row - 1):row + 2].any(axis=0))
+            spans.append((at[-1] - at[0] + 1) / high if len(at) else 0.0)
+        if abs(spans[0] - spans[1]) > 0.015:
+            if runs and runs[-1][1] == i - 1 and max(abs(a - b) for a, b in zip(runs[-1][2], spans)) < 0.01:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i, spans])
+    lines = [(abs(spans[0] - spans[1]), "from {:.0f} to {:.0f} % of the height, counted from the bottom: {:.3g} m wide, should be {:.3g} m".format(
+        100 * (1 - (last + 1) / steps), 100 * (1 - first / steps), spans[1] * metres, spans[0] * metres)) for first, last, spans in runs]
+    sketch = np.ones((high, wide * 3 + 40, 4), dtype=np.float32)
+    for i, one in enumerate(both):
+        sketch[:, i * (wide + 20):i * (wide + 20) + wide][one] = (0.25, 0.25, 0.25, 1)
+    over = sketch[:, 2 * (wide + 20):2 * (wide + 20) + wide]
+    over[wanted & found] = (0.75, 0.75, 0.75, 1)
+    over[wanted & ~found] = (0.85, 0.15, 0.1, 1)
+    over[found & ~wanted] = (0.1, 0.3, 0.9, 1)
+    text = "The outline from the {:s} agrees with {:s} by {:.0f} %. Width to height: {:.3f}, in the picture {:.3f}.".format(
+        view, title, same * 100, found_shape, wanted_shape)
+    lines.sort(key=lambda line: -line[0])
+    if lines:
+        text += "\nDEVIATION from the picture, the largest first:\n- " + "\n- ".join(words for _by, words in lines[:8])
+    return text + "\nThe picture shows the reference, the model, and both: red is missing in the model, blue is too much. This compares " \
+        "outlines only, and only if the picture shows the same side without perspective.", encoded(np.repeat(np.repeat(sketch, 2, 0), 2, 1))

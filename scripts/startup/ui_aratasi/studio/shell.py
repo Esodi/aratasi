@@ -393,6 +393,26 @@ def _fill(window, area):
         bpy.ops.screen.screen_full_area(use_hide_panels=True)
 
 
+_reach = {"next": 0.0, "centre": None, "radius": 0.0}
+
+
+def _see_all(context, space):
+    """Let the view show a ring held close as well as a town: it only draws what is between two distances."""
+    from .. import lighting
+    now = time.monotonic()
+    if now >= _reach["next"]:
+        _reach["centre"], _reach["radius"] = lighting.scene_bounds(context.scene, context.view_layer)
+        _reach["next"] = now + max(2.0, (time.monotonic() - now) * 50)
+    region = space.region_3d
+    away = region.view_distance
+    start = min(max(away * 0.002, 1e-5), 100.0)
+    end = max(away * 100, ((region.view_location - _reach["centre"]).length + _reach["radius"] + away) * 4, 1000.0 if away > 0.05 else 50.0)
+    if not 0.6 < space.clip_start / start < 1.6:
+        space.clip_start = start
+    if not 0.7 < space.clip_end / end < 1.5:
+        space.clip_end = end
+
+
 def watch():
     """
     Keep the studio on screen. The corner of a full window, some keys and many commands show the program's own
@@ -424,6 +444,8 @@ def watch():
         space = area.spaces.active
         if where == 'SCENE' and (len(space.region_quadviews) or any(getattr(space, "show_region_" + name) for name in _BARS)):
             _bare(area)
+        if space.type == 'VIEW_3D':
+            _see_all(bpy.context, space)
         return
     if now < _place["again"]:
         return  # It did not work a moment ago: no flicker.

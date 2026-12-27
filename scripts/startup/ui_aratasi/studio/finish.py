@@ -173,6 +173,7 @@ def _prepare(context):
         if backdrop_of(scene) is None and not any(lighting.FLOOR_TAG in o for o in scene.objects):
             add_backdrop(context)
     context.view_layer.update()
+    lighting.see_all(scene, context.view_layer)
     return ""
 
 

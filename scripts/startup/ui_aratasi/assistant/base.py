@@ -5,6 +5,7 @@
 """What the assistant's tools have in common."""
 
 import contextlib
+import re
 
 import bpy
 from mathutils import Vector
@@ -16,13 +17,71 @@ class ToolError(Exception):
     pass
 
 
+def meant(name):
+    """The name of the object that is meant, also with other capitals or spaces, if there is only one like it."""
+    objects = bpy.context.scene.objects
+    if not isinstance(name, str) or name in objects:
+        return name
+    plain = "".join(name.lower().replace("_", " ").split())
+    same = [obj.name for obj in objects if "".join(obj.name.lower().replace("_", " ").split()) == plain] if plain else []
+    return same[0] if len(same) == 1 else name
+
+
+_COPY = re.compile(r"(.+)\.\d{3,}$")
+
+
+def families(names):
+    """``names`` with the copies of one thing, such as Window.001 to Window.199, told as one: hundreds would hide the rest."""
+    found = {}
+    for name in names:
+        match = _COPY.match(name)
+        found.setdefault(match[1] if match else name, []).append(name)
+    told = []
+    for members in found.values():
+        told += members if len(members) < 5 else ["{:s} to {:s} ({:d})".format(members[0], members[-1], len(members))]
+    return told
+
+
+FIRST = "aratasi_first"  # On a collection of copies: the names of what they were copied from.
+
+
+def expand(names, *, copies_only=False):
+    """``names``, with the name of a collection standing for everything in it: hundreds of copies cannot be named one by one."""
+    objects, found = bpy.context.scene.objects, []
+    for name in names:
+        name = meant(name)
+        plain = str(name).strip().lower()
+        folder = None if name in objects else next(
+            (c for c in bpy.context.scene.collection.children_recursive if c.name.lower() == plain and c.all_objects), None)
+        if folder is None:
+            found.append(name)
+            continue
+        first = [name for name in str(folder.get(FIRST, "")).split("\n") if name] if copies_only else ()
+        members = [obj.name for obj in folder.all_objects if obj.name in objects]
+        # Nothing but copies: the first one is not one of them, whatever it is called by now.
+        found += [name for name in members if any(name.startswith(one + ".") and name[len(one) + 1:].isdigit() for one in first)] if first else members
+    return list(dict.fromkeys(found))
+
+
+def set_out(obj):
+    """The collection of copies that ``obj`` was set out in together with others, or None."""
+    return next((folder for folder in obj.users_collection if folder.get(FIRST)), None)
+
+
+def alike(obj, args):
+    """The other copies among which ``obj`` was set out, that show the same shape. What is done to one is done to all."""
+    folder = None if args.get("alone") or obj.data is None else set_out(obj)
+    return [other for other in folder.objects if other != obj and other.data == obj.data] if folder is not None else []
+
+
 def find(name):
-    obj = bpy.context.scene.objects.get(name)
+    obj = bpy.context.scene.objects.get(meant(name))
     if obj is None:
         objects = bpy.context.scene.objects
-        names = ", ".join(o.name for o in objects[:30]) or "nothing"
-        if len(objects) > 30:
-            names += " and {:d} more".format(len(objects) - 30)
+        there = families(o.name for o in objects)
+        names = ", ".join(there[:30]) or "nothing"
+        if len(there) > 30:
+            names += " and {:d} more".format(len(there) - 30)
         raise ToolError("there is no object called {!r}; the scene has: {:s}".format(name, names))
     return obj
 
@@ -40,8 +99,28 @@ def vector(value, path):
     return Vector(value)
 
 
+def tidy(value):
+    """A length without the noise of how numbers are stored: to a hundredth of a millimetre, or four digits of something smaller."""
+    if abs(value) >= 0.01:
+        return round(value, 5)
+    return float("{:.4g}".format(value)) if abs(value) >= 5e-7 else 0.0
+
+
 def rounded(values):
-    return [round(v, 5) for v in values]  # A hundredth of a millimetre.
+    return [tidy(v) for v in values]
+
+
+def figure(value):
+    """A length in words, with the seven digits that are stored."""
+    return "{:.7g}".format(tidy(value))
+
+
+def touch(size, most=0.002):
+    """
+    How far apart things of ``size`` metres may be and still count as touching: two millimetres between furniture, but
+    not between the stones of a ring.
+    """
+    return min(most, size * 0.05)
 
 
 def one_line(value):

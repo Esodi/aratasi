@@ -23,15 +23,20 @@ import re
 import bpy
 import numpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
-from .. import doctor, motion
-from . import feedback, meshes, tools
-from .base import one_line
+from .. import copies, desk, doctor, motion, state
+from . import experts, feedback, meshes, plan, precision, repeating, tools
+from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
 REVIEWS = 2  # Times the model is asked to compare the result with the request.
-_MOST = 600  # Shapes looked at. A scene with more is only checked for what does not compare all with all.
-_BIG_MESH = 60_000  # Points. Larger ones are not searched for faults, which would hold up the window.
+_GROUND = re.compile(r"ground|floor|terrain|grass|lawn|street|plaza|pavement|water|island|plinth|platform|foundation|carpet|"
+                     r"(?<![a-z])(?:sea|lake|land|sand|snow|field|road|square|slab|stage|rug|mat|base)(?![a-z])", re.I)  # What things stand on.
+_OF_ONE = {"air", "under", "sunk", "tips", "hidden", "footing"}  # Faults that are told of one thing.
+_MOST = 150_000_000  # Pairs of a changed shape and another one that are compared. That takes a few seconds.
+_BIG_MESH = 60_000  # Points. Of larger ones only the box around them is compared.
 
 _SMALL = re.compile(r"\b(a (little|bit|touch|tad|hair)|slightly|somewhat)\b", re.I)
 _AIRBORNE = re.compile(
@@ -43,13 +48,16 @@ _TASK = re.compile(
     r"remove|delete|animate|model|sculpt|paint|colou?r|light|give|set|scale|resize|raise|lower|fix|bring|place)\b", re.I)
 
 # Numbers in the request itself, which the result can be held against.
-_AMOUNT = r"(?P<number>\d+(?:[.,]\d+)?)\s*(?P<unit>mm|cm|m|millimet\w+|centimet\w+|met(?:er|re)s?|inch(?:es)?|%|percent)(?!\w)"
-_UNITS = {"mm": 0.001, "mi": 0.001, "cm": 0.01, "ce": 0.01, "m": 1.0, "me": 1.0, "in": 0.0254}
+_AMOUNT = r"(?P<number>\d+(?:[.,]\d+)?)\s*(?P<unit>mm|cm|km|m|millimet\w+|centimet\w+|kilomet\w+|met(?:er|re)s?|inch(?:es)?|feet|foot|ft|yards?|miles?|%|percent)(?!\w)"
+_UNITS = (("mm", 0.001), ("milli", 0.001), ("cm", 0.01), ("centi", 0.01), ("km", 1000.0), ("kilo", 1000.0), ("mile", 1609.344),
+          ("in", 0.0254), ("f", 0.3048), ("yard", 0.9144), ("m", 1.0))  # By how the word begins.
 _MORE = {"taller": 1, "higher": 1, "longer": 1, "wider": 1, "thicker": 1, "deeper": 1, "bigger": 1, "larger": 1,
          "shorter": -1, "lower": -1, "narrower": -1, "thinner": -1, "shallower": -1, "smaller": -1}
 _BY_MORE = (re.compile(_AMOUNT + r"\s+(?P<how>" + "|".join(_MORE) + r")\b", re.I),
             re.compile(r"\b(?P<how>" + "|".join(_MORE) + r")\s+by\s+" + _AMOUNT, re.I))
 _THIS_BIG = re.compile(_AMOUNT + r"\s+(?P<how>thick|tall|high|wide|long|deep|across|in diameter)\b", re.I)
+_THIS_OPEN = (re.compile(_AMOUNT + r"\s+(?:inside|inner|internal|interior)\b", re.I),
+              re.compile(r"\b(?:inside|inner|internal|interior)\s+(?:diameter|width)\s+(?:of\s+|is\s+|=\s*|:\s*)?" + _AMOUNT, re.I))
 _THIS_FAR = re.compile(r"\b(?:move|shift|raise|lift|lower|push|slide)\b[^.,;]{0,60}?\b" + _AMOUNT, re.I)
 _THIS_TURN = re.compile(r"\b(?:turn|rotate|tilt)\b[^.,;]{0,60}?\b(?P<number>\d+(?:[.,]\d+)?)\s*(?:degrees?\b|\u00b0)", re.I)
 
@@ -60,7 +68,7 @@ _HEAD = "(This is aratasi checking the work. The person did not write it and doe
 # What there is
 
 def _length(value):
-    return "{:.3g} m".format(value)
+    return "{:.6g} m".format(value)
 
 
 def _listed(names, most=4):
@@ -77,13 +85,29 @@ def _shows(obj):
 # -----------------------------------------------------------------------------
 # The tests. Each returns sentences a model can act on, with the numbers in them, by what is wrong with which thing.
 
-def _touching(shapes):
-    """Which of ``shapes``, as (low, high) rows, touch or overlap: a square table of yes and no."""
-    low = numpy.array([tuple(s[0]) for s in shapes])
-    high = numpy.array([tuple(s[1]) for s in shapes])
-    slack = 0.001 + 0.005 * (high - low).min(axis=1)
-    gap = numpy.maximum(low[:, None, :] - high[None, :, :], low[None, :, :] - high[:, None, :]).max(axis=2)
-    return gap <= numpy.maximum(slack[:, None], slack[None, :]), gap
+class _Touching:
+    """Which of ``shapes``, as (low, high) rows, touch or overlap. Worked out for one at a time, so that thousands are no trouble."""
+
+    def __init__(self, shapes):
+        self.low = numpy.array([tuple(s[0]) for s in shapes])
+        self.high = numpy.array([tuple(s[1]) for s in shapes])
+        size = self.high - self.low
+        span = (self.high.max(axis=0) - self.low.min(axis=0)).max()
+        # What counts as no distance at all: two millimetres, and less for small things or a small scene.
+        self.fine = numpy.minimum(size.max(axis=1) * 0.05, min(0.002, span * 0.01))
+        self._slack = self.fine / 2 + 0.005 * size.min(axis=1)
+        self._found = {}
+
+    def gaps(self, i):
+        """How far each of the others is from ``i``."""
+        return numpy.maximum(self.low[i] - self.high, self.low - self.high[i]).max(axis=1)
+
+    def __getitem__(self, i):
+        """The numbers of what touches ``i``, itself left out."""
+        if i not in self._found:
+            near = numpy.nonzero(self.gaps(i) <= numpy.maximum(self._slack, self._slack[i]))[0].tolist()
+            self._found[i] = [j for j in near if j != i]
+        return self._found[i]
 
 
 class _Item:
@@ -94,12 +118,13 @@ class _Item:
         self.size = high - low
         self.points = points  # In the world, or None if they were not read.
         self.piece = piece
+        self.fine = 0.002
 
     def flat_top(self, low, high):
         """Whether its top is flat over the ground from ``low`` to ``high``, so that something can stand there."""
         if self.points is None:
             return False
-        top = self.points[self.points[:, 2] > self.high.z - 0.002 - 0.01 * self.size.z]
+        top = self.points[self.points[:, 2] > self.high.z - self.fine - 0.01 * self.size.z]
         near = 0.02 * max(self.size.x, self.size.y)
         return all(top[:, i].min() - near <= low[i] and high[i] <= top[:, i].max() + near for i in (0, 1))
 
@@ -147,7 +172,7 @@ def _items(names, state, changed):
         pieces = _pieces(obj) if name in changed else []
         for i, points in enumerate(pieces):
             low, high = Vector(points.min(axis=0)), Vector(points.max(axis=0))
-            items.append(_Item("piece {:d} of {:s} ({:.3g} by {:.3g} by {:.3g} high)".format(
+            items.append(_Item("piece {:d} of {:s} ({:.6g} by {:.6g} by {:.6g} high)".format(
                 i + 1, one_line(name), *(high - low)), name, low, high, points, piece=True))
         if not pieces:
             items.append(_Item(one_line(name), name, state[name]["low"], state[name]["high"],
@@ -155,87 +180,173 @@ def _items(names, state, changed):
     return items
 
 
+_ADDS_SHAPE = frozenset(('MIRROR', 'ARRAY', 'NODES', 'SCREW', 'SKIN', 'REMESH', 'BUILD', 'CLOTH', 'SOFT_BODY', 'FLUID', 'ARMATURE', 'CURVE'))
+
+
+def _weight(obj):
+    """``(volume, its centre)`` of a mesh in the world. A surface without a volume weighs next to nothing."""
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    corners = numpy.empty(len(mesh.loop_triangles) * 3, dtype=numpy.int32)
+    mesh.loop_triangles.foreach_get("vertices", corners)
+    a, b, c = _points(obj)[corners].reshape(-1, 3, 3).transpose(1, 0, 2).astype(numpy.float64)
+    middle = (a + b + c) / 3
+    volumes = numpy.einsum('ij,ij->i', a, numpy.cross(b, c)) / 6
+    volume = volumes.sum()
+    areas = numpy.linalg.norm(numpy.cross(b - a, c - a), axis=1) / 2
+    if abs(volume) < areas.sum() * 1e-4:
+        return areas.sum() * 1e-4 + 1e-12, (middle * areas[:, None]).sum(axis=0) / max(areas.sum(), 1e-12)
+    return abs(volume), (middle * 0.75 * volumes[:, None]).sum(axis=0) / volume
+
+
+def _falling_over(items, objects, touching, changed):
+    """What stands on the floor with its weight beside its feet, such as a stool on three legs in one line."""
+    near, front = set(), [i for i, item in enumerate(items) if item.owner in changed]
+    near.update(front)
+    while front:  # Only what hangs together with something that was changed.
+        for j in touching[front.pop()]:
+            if j not in near:
+                near.add(j)
+                front.append(j)
+    near = {items[i].owner for i in near}
+    found, seen = {}, set()
+    for start, item in enumerate(items):
+        if start in seen or item.owner not in near or item.low.z > item.fine + 0.01 * item.size.z:
+            continue
+        group, front = {start}, [start]
+        while front:
+            for j in touching[front.pop()]:
+                if j not in group:
+                    group.add(j)
+                    front.append(j)
+        seen |= group
+        owners = {items[i].owner for i in group}
+        if not owners & changed or any(items[i].points is None for i in group) or \
+                any(objects[name].get("aratasi_landmarks") or feedback.goes_along(objects[name]) or
+                    any(m.type in _ADDS_SHAPE for m in objects[name].modifiers) for name in owners):
+            continue
+        weights = [_weight(objects[name]) for name in owners]
+        centre = sum(volume * middle for volume, middle in weights)[:2] / sum(volume for volume, _middle in weights)
+        points = numpy.concatenate([items[i].points for i in group])
+        feet = points[points[:, 2] < points[:, 2].min() + item.fine * 1.5][:, :2]
+        around = numpy.linspace(0, math.tau, 72, endpoint=False)
+        ways = numpy.stack([numpy.cos(around), numpy.sin(around)])
+        beside = ((centre @ ways) - (feet @ ways).max(axis=0)).max()
+        height = points[:, 2].max() - points[:, 2].min()
+        if beside > max(item.fine, 0.01 * height):
+            names = [items[i].label for i in sorted(group)]
+            found["tips", names[0]] = (
+                "{:s} would fall over: the weight is above x {:.6g}, y {:.6g}, but what touches the floor reaches only from x {:.6g} to {:.6g} and "
+                "from y {:.6g} to {:.6g}, {:.6g} m short of it. Put the feet around the weight, unless something else holds it.".format(
+                    _listed(names), *centre, feet[:, 0].min(), feet[:, 0].max(), feet[:, 1].min(), feet[:, 1].max(), beside))
+    return found
+
+
 def _standing(names, state, changed):
     """Things that hang in the air, reach under the floor, sink into what is below, or stand where they should be carried."""
     objects = bpy.context.scene.objects
     items = _items(names, state, changed)
-    if not items or len(items) > _MOST:
+    ours = [i for i, item in enumerate(items) if item.owner in changed]
+    if not ours or len(ours) * len(items) > _MOST:
         return {}
     found = {}
-    touching, gap = _touching([(item.low, item.high) for item in items])
-    numbers = range(len(items))
+    touching = _Touching([(item.low, item.high) for item in items])
+    for item, fine in zip(items, touching.fine.tolist()):
+        item.fine = fine
     how = " To move a piece, choose its points with select_mesh and use move_vertices." if any(i.piece for i in items) else ""
 
     # A flat thing at the bottom of three or more taller ones is a seat or a top left lying on the floor.
     lying = set()
-    for i in numbers:
+    for i in sorted({i for one in ours for i in (one, *touching[one])}):
         flat = items[i]
-        near = 0.002 + 0.02 * flat.size.z
-        legs = [j for j in numbers if j != i and touching[i, j] and abs(items[j].low.z - flat.low.z) < near
+        near = flat.fine + 0.02 * flat.size.z
+        legs = [j for j in touching[i] if abs(items[j].low.z - flat.low.z) < near
                 and items[j].size.z > flat.size.z * 2 and items[j].size.x < flat.size.x * 0.4 and items[j].size.y < flat.size.y * 0.4]
+        # Legs are of one height and stand towards the corners. Houses and trees on their ground are neither under it nor a table.
+        tops = sorted(items[j].high.z for j in legs)
+        legs = [j for j in legs if items[j].high.z - tops[len(tops) // 2] < 0.03 * items[j].size.z + flat.fine > tops[len(tops) // 2] - items[j].high.z]
+        if _GROUND.search(flat.owner) or not flat.size.z > 0 or not legs or any(
+                max(items[j].high[k] for j in legs) - min(items[j].low[k] for j in legs) < 0.5 * flat.size[k] for k in (0, 1)):
+            continue
         if len(legs) >= 3 and any(items[n].owner in changed for n in (i, *legs)):
             top = min(items[j].high.z for j in legs)
             lying.update([i, *legs])
             found["lies", flat.label] = (
-                "{:s} lies at the feet of {:s}, with its bottom at z {:.3g}. If they carry it, as legs carry a seat or a table top, "
-                "its bottom belongs at z {:.3g}: move it up by {:.3g}, and with it whatever stands on it.{:s}".format(
+                "{:s} lies at the feet of {:s}, with its bottom at z {:.6g}. If they carry it, as legs carry a seat or a table top, "
+                "its bottom belongs at z {:.6g}: move it up by {:.6g}, and with it whatever stands on it.{:s}".format(
                     flat.label, _listed([items[j].label for j in legs]), flat.low.z, top, top - flat.low.z, how))
 
-    for i in numbers:
+    for i in ours:
         item = items[i]
-        if item.owner not in changed or i in lying or feedback.goes_along(objects[item.owner]):
+        if i in lying or feedback.goes_along(objects[item.owner]):
             continue
-        if item.low.z < -max(0.002, 0.02 * item.size.z) and item.size.z > 1e-4:
-            found["under", item.label] = "{:s} reaches {:s} under the floor (z 0). Move it up by {:.3g}, unless that is wanted.{:s}".format(
+        if item.low.z < -max(item.fine, 0.02 * item.size.z) and item.size.z > 1e-4 * max(item.size):
+            found["under", item.label] = "{:s} reaches {:s} under the floor (z 0). Move it up by {:.6g}, unless that is wanted.{:s}".format(
                 item.label, _length(-item.low.z), -item.low.z, how)
             continue
-        for j in numbers:
+        for j in touching[i]:
             other = items[j]
             # Pieces of one shape may run into each other: that is how they are held together.
-            if i == j or j in lying or not touching[i, j] or other.owner == item.owner:
+            if j in lying or other.owner == item.owner:
                 continue
             depth = other.high.z - item.low.z
-            within = all(other.low[k] <= item.low[k] + 1e-4 and item.high[k] <= other.high[k] + 1e-4 for k in (0, 1))
+            edge = item.fine * 0.05
+            within = all(other.low[k] <= item.low[k] + edge and item.high[k] <= other.high[k] + edge for k in (0, 1))
             # Its bottom in the upper part of something: not a stick pushed deep into it, which may be meant. And only
             # where the top is flat: a head has to sink into its body a little.
-            if within and other.low.z + 1e-3 < item.low.z and max(0.003, 0.03 * item.size.z) < depth < item.size.z * 0.5 \
+            if within and other.low.z + item.fine / 2 < item.low.z and max(item.fine * 1.5, 0.03 * item.size.z) < depth < item.size.z * 0.5 \
                     and other.flat_top(item.low, item.high):
                 found["sunk", item.label] = (
-                    "{:s} is sunk {:s} into {:s}, whose top is z {:.4g}. If it stands on it, move it up by {:.3g}.{:s}".format(
+                    "{:s} is sunk {:s} into {:s}, whose top is z {:.6g}. If it stands on it, move it up by {:.6g}.{:s}".format(
                         item.label, _length(depth), other.label, other.high.z, depth, how if item.piece else ""))
                 break
 
-    # Whatever hangs together with the floor, or with something that was there before, is held.
-    held = {i for i in numbers if items[i].low.z <= 0.002 + 0.01 * items[i].size.z or
-            items[i].owner not in changed or feedback.carried(objects[items[i].owner])}
+    found.update(_falling_over(items, objects, touching, changed))
 
-    def spread(group, allowed):
-        front = list(group)
+    def held(i):
+        """Whatever hangs together with the floor, or with something that was there before, is held."""
+        item = items[i]
+        return item.low.z <= item.fine + 0.01 * item.size.z or item.owner not in changed or feedback.carried(objects[item.owner])
+
+    seen = set()
+    for start in ours:
+        if start in seen or held(start):
+            continue
+        group, front, hangs = {start}, [start], True
         while front:
-            for j in numpy.nonzero(touching[front.pop()])[0].tolist():
-                if j not in group and j in allowed:
+            for j in touching[front.pop()]:
+                if held(j):
+                    hangs = False
+                elif j not in group:
                     group.add(j)
                     front.append(j)
-        return group
-
-    loose = set(numbers) - spread(held, set(numbers))
-    while loose:
-        group = spread({min(loose)}, loose)
-        loose -= group
+        seen |= group
+        if not hangs:
+            continue
         own_names = [items[i].label for i in sorted(group)]
-        text = "{:s} {:s} in the air, touching nothing: the lowest point is z {:.3g}".format(
+        folder = repeating.set_out(objects[items[start].owner])
+        text = "{:s} {:s} in the air, touching nothing: the lowest point is z {:.6g}".format(
             _listed(own_names), "hangs" if len(group) == 1 else "hang", min(items[i].low.z for i in group))
-        others = [i for i in numbers if i not in group]
-        if others:
-            own, nearest = min(((i, j) for i in group for j in others), key=lambda pair: gap[pair])
+        if len(group) < len(items):
+            nearest, own, away = 0, start, math.inf
+            for i in sorted(group)[:200]:
+                gaps = touching.gaps(i)
+                gaps[list(group)] = math.inf
+                if folder is not None:  # The next one of its kind does not hold it either.
+                    gaps[[j for j, one in enumerate(items) if one.owner in folder.objects]] = math.inf
+                if gaps.min() < away:
+                    nearest, own, away = int(gaps.argmin()), i, gaps.min()
             a, b = items[own], items[nearest]
             steps = []
             for k, axis in enumerate("xyz"):
                 if b.low[k] > a.high[k]:
-                    steps.append("{:+.3g} in {:s}".format(b.low[k] - a.high[k], axis))
+                    steps.append("{:+.6g} in {:s}".format(b.low[k] - a.high[k], axis))
                 elif a.low[k] > b.high[k]:
-                    steps.append("{:+.3g} in {:s}".format(b.high[k] - a.low[k], axis))
-            text += ". The nearest thing is {:s}; moving by {:s} would make them touch".format(b.label, " and ".join(steps))
+                    steps.append("{:+.6g} in {:s}".format(b.high[k] - a.low[k], axis))
+            if folder is not None and len(folder.objects) > 1:
+                text += ". The nearest thing is {:s}, {:.6g} m away".format(b.label, away) if away < math.inf else ""
+            elif away < math.inf:
+                text += ". The nearest thing is {:s}; moving by {:s} would make them touch".format(b.label, " and ".join(steps))
         found["air", own_names[0]] = text + ". Put right what should be held up, unless it is meant to float.{:s}".format(
             how if any(items[i].piece for i in group) else "")
     return found
@@ -246,7 +357,7 @@ def _amount(match):
     number, unit = float(match["number"].replace(",", ".")), match["unit"].lower()
     if unit in {"%", "percent"}:
         return None, number / 100
-    return number * _UNITS[unit[:2] if unit != "m" else "m"], None
+    return number * next(metres for begins, metres in _UNITS if unit.startswith(begins)), None
 
 
 def _sides(how, item):
@@ -254,7 +365,7 @@ def _sides(how, item):
     own = [("width", lambda s: s["own"][0]), ("depth", lambda s: s["own"][1]), ("height", lambda s: s["own"][2])]
     order = sorted(range(3), key=lambda i: item["own"][i])
     if how.startswith(("thick", "thin")):  # A rod has two thin sides.
-        return [own[i] for i in order[:2] if item["own"][i] <= item["own"][order[0]] * 1.5 + 1e-6]
+        return [own[i] for i in order[:2] if item["own"][i] <= item["own"][order[0]] * 1.5]
     if how.startswith(("wide", "narrow", "across", "in diameter")):
         return own[:2] + [("width in x", lambda s: s["size"][0]), ("width in y", lambda s: s["size"][1])]
     if how.startswith(("tall", "high", "low")):
@@ -264,7 +375,10 @@ def _sides(how, item):
     return own
 
 
-def _said_and_measured(request, before, now, new, altered):
+_WIDE = re.compile(r"(\d+(?:\.\d+)?(?:e-?\d+)?) m (?:wide|high|long)\b")
+
+
+def _said_and_measured(request, before, now, new, altered, made_wide=()):
     """The numbers of the request beside what was measured. Only what can be told from whole things."""
     found = {}
     whole = [n for n in altered if before[n]["mark"] == now[n]["mark"] and not (before[n]["led"] and now[n]["led"])]
@@ -276,12 +390,12 @@ def _said_and_measured(request, before, now, new, altered):
             def fits(name, read):
                 old, new_value = read(before[name]), read(now[name])
                 goal = sign * (metres if metres is not None else factor * old)
-                return abs(new_value - old - goal) <= abs(goal) * 0.03 + 1e-4
+                return abs(new_value - old - goal) <= abs(goal) * 0.03 + touch(abs(goal), 1e-4)
             if not any(fits(n, read) for n in whole for _side, read in _sides(how, before[n])):
                 found["said", match[0].lower()] = "The request says \"{:s}\", but nothing changed like that. Measured: {:s}. Which side is " \
                     "meant by \"{:s}\"? {:s}. Undo the wrong change.".format(
                         one_line(match[0]), "; ".join("{:s} size {!s} -> {!s}".format(
-                            one_line(n), [round(v, 4) for v in before[n]["own"]], [round(v, 4) for v in now[n]["own"]]) for n in whole[:4]), how,
+                            one_line(n), rounded(before[n]["own"]), rounded(now[n]["own"])) for n in whole[:4]), how,
                         "; ".join("of {:s} its {:s}".format(one_line(n), " or ".join(dict.fromkeys(
                             side for side, _read in _sides(how, before[n])))) for n in whole[:4]))
         for match in _THIS_FAR.finditer(request):
@@ -289,10 +403,10 @@ def _said_and_measured(request, before, now, new, altered):
             if metres is None or match["number"] in "".join(m[0] for p in _BY_MORE for m in p.finditer(request)):
                 continue
             steps = {n: (now[n]["low"] + now[n]["high"] - before[n]["low"] - before[n]["high"]) / 2 for n in whole}
-            near = metres * 0.03 + 1e-4
+            near = metres * 0.03 + touch(metres, 1e-4)
             if not any(abs(v - metres) <= near for step in steps.values() for v in (step.length, *map(abs, step))):
                 found["said", match[0].lower()] = "The request says \"{:s}\". Measured: {:s}.".format(one_line(match[0]), "; ".join(
-                    "{:s} moved by {!s}".format(one_line(n), [round(v, 4) for v in step]) for n, step in list(steps.items())[:4]))
+                    "{:s} moved by {!s}".format(one_line(n), rounded(step)) for n, step in list(steps.items())[:4]))
         for match in _THIS_TURN.finditer(request):
             goal = math.radians(float(match["number"].replace(",", ".")) % 360)
             goal = min(goal, math.tau - goal)
@@ -302,7 +416,7 @@ def _said_and_measured(request, before, now, new, altered):
                 turns[n] = min(angle, math.tau - angle)
             if not any(abs(angle - goal) < 0.01 for angle in turns.values()):
                 found["said", match[0].lower()] = "The request says \"{:s}\". Measured: {:s}.".format(one_line(match[0]), "; ".join(
-                    "{:s} turned by {:.4g} degrees".format(one_line(n), math.degrees(angle)) for n, angle in list(turns.items())[:4]))
+                    "{:s} turned by {:.6g} degrees".format(one_line(n), math.degrees(angle)) for n, angle in list(turns.items())[:4]))
     made = [n for n in new + altered if now[n]["type"] in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}]
     if made:
         low = Vector([min(now[n]["low"][i] for n in made) for i in range(3)])
@@ -311,13 +425,55 @@ def _said_and_measured(request, before, now, new, altered):
         for match in _THIS_BIG.finditer(request):
             metres, _factor = _amount(match)
             how = match["how"].lower()
-            if metres is None or any(
-                    abs(read(item) - metres) <= metres * 0.03 + 1e-4 for item in (together, *(now[n] for n in made))
+            near = (metres or 0) * 0.03 + touch(metres or 0, 1e-4)
+            if metres is None or any(abs(wide - metres) <= near for wide in made_wide) or any(
+                    abs(read(item) - metres) <= near for item in (together, *(now[n] for n in made))
                     for _side, read in _sides(how, item)):
                 continue
-            found["said", match[0].lower()] = "The request says \"{:s}\", but nothing measures that. Measured: all together {!s}; {:s}.".format(
-                one_line(match[0]), [round(v, 4) for v in together["size"]], "; ".join(
-                    "{:s} {!s}".format(one_line(n), [round(v, 4) for v in now[n]["own"]]) for n in made[:8]))
+            found["said", match[0].lower()] = "The request says \"{:s}\", but nothing measures that. Measured: all together {!s}; {:s}{:s}.".format(
+                one_line(match[0]), rounded(together["size"]), "; ".join(
+                    "{:s} {!s}".format(one_line(n), rounded(now[n]["own"])) for n in made[:8]),
+                "; strokes and holes were " + ", ".join("{:.6g}".format(wide) for wide in sorted(made_wide)[:8]) + " wide" if made_wide else "")
+        found.update(_said_open(request, now, made, made_wide))
+    return found
+
+
+def _said_open(request, now, made, made_wide):
+    """An inside diameter in the request, beside the holes of what was made."""
+    found = {}
+    for match in (m for pattern in _THIS_OPEN for m in pattern.finditer(request)):
+        metres, _factor = _amount(match)
+        if not metres or any(abs(wide - metres) <= metres * 0.03 for wide in made_wide):
+            continue
+        different = {bpy.context.scene.objects[n].data: n for n in reversed(made)}  # Of many copies one is enough.
+        holes = {n: precision.hole(bpy.context.scene.objects[n]) for n in reversed(different.values())}
+        holes = {n: wide for n, wide in holes.items() if wide}
+        if not any(abs(wide - metres) <= metres * 0.015 for wide in holes.values()):
+            found["said", match[0].lower()] = (
+                "The request says \"{:s}\", but no hole measures that. Measured: {:s}. Make the ring or tube again with add_object and hole {:.6g}, "
+                "and with a size that is wider than that; then set what belongs on it to its new size.".format(
+                    one_line(match[0]), "; ".join("the hole in {:s} is {:.6g} m wide".format(one_line(n), wide) for n, wide in list(holes.items())[:6])
+                    or "nothing has a hole through its middle", metres))
+    return found
+
+
+def _together(found):
+    """What is wrong with many copies in the same way is one thing to put right, and never one copy at a time."""
+    sets = {}
+    for key in found:
+        obj = bpy.context.scene.objects.get(key[1]) if len(key) == 2 and key[0] in _OF_ONE else None
+        folder = repeating.set_out(obj) if obj is not None else None
+        if folder is not None:
+            sets.setdefault((key[0], folder.name), []).append(key)
+    for (_kind, name), keys in sets.items():
+        if len(keys) < 2:
+            continue
+        # How far to move the one is no help: all of them belong somewhere else.
+        said = re.sub(r" (?:If it stands on it, m|M)ove it .*?\.(?= |$)", "", found[keys[0]])
+        text = "{:s} The same is true of {:d} more of the {:d} in {:s}. They were set out together, so do not move them one by one: {:s}. Or correct " \
+            "what they belong to, if that is what is wrong.".format(
+                said, len(keys) - 1, len(bpy.data.collections[name].objects), one_line(name), repeating.again(bpy.data.collections[name]))
+        found = {key: text if key == keys[0] else kept for key, kept in found.items() if key == keys[0] or key not in keys}
     return found
 
 
@@ -326,11 +482,25 @@ def _lost_footing(before, now, altered, request):
     found = {}
     moving = re.search(r"\b(move|lift|raise|up|higher|lower|away|put|place|on|off)\b", request, re.I)
     for name, other, gap in feedback.lost_footing(before, now, altered):
-        if moving and name in altered and (before[name]["own"] - now[name]["own"]).length < 1e-4 and other not in altered:
+        if moving and name in altered and (before[name]["own"] - now[name]["own"]).length < touch(max(before[name]["size"]), 1e-4) and other not in altered:
             continue  # It was only moved, which is what was asked for.
-        found["footing", name] = "{:s} stood on {:s}. Now its bottom is {:.3g} m {:s} it. Move it by {:+.3g} in z, unless it is meant to be " \
+        found["footing", name] = "{:s} stood on {:s}. Now its bottom is {:.6g} m {:s} it. Move it by {:+.6g} in z, unless it is meant to be " \
             "so.".format(one_line(name), one_line(other), abs(gap), "above" if gap > 0 else "below the top of", -gap)
     return found
+
+
+def _too_far(state, changed):
+    """Small things so far out that their numbers are too coarse for them: they shake and lose their form."""
+    found = {}
+    for name in changed:
+        item = state[name]
+        size, away = max(item["own"]), max(map(abs, (*item["low"], *item["high"])))
+        exact = away * 1.2e-7
+        if size > 0 and exact > size * 0.005:
+            found["far", name] = (
+                "{:s} is {:.6g} m away from the middle of the scene. Numbers that large are only exact to {:.2g} m, which is too coarse for "
+                "something {:.6g} m big. Put fine work near the middle.".format(one_line(name), away, exact, size))
+    return dict(list(found.items())[:4])
 
 
 def _doubled(state, changed):
@@ -338,14 +508,182 @@ def _doubled(state, changed):
     seen, found = {}, {}
     objects = bpy.context.scene.objects
     for name in state:
-        if objects[name].type != 'MESH' or state[name]["size"].length < 1e-6:
+        if objects[name].type != 'MESH' or state[name]["size"].length < 1e-9:
             continue
-        key = tuple(round(v, 4) for v in (*state[name]["low"], *state[name]["high"])) + (len(objects[name].data.vertices),)
+        step = 10.0 ** math.floor(math.log10(touch(max(state[name]["size"]), 1e-4)))
+        key = tuple(round(v / step) for v in (*state[name]["low"], *state[name]["high"])) + (len(objects[name].data.vertices),)
         if key in seen and (name in changed or seen[key] in changed):
             found["twice", name] = ("{:s} and {:s} are in the same place and have the same size. Remove one if it was made twice.".format(
                 one_line(seen[key]), one_line(name)))
         seen.setdefault(key, name)
+    found.update(_made_again(state, changed, found))
     return found
+
+
+def _made_again(state, changed, known):
+    """Things of the same size that lie in each other: a second attempt whose first one was left behind."""
+    objects = bpy.context.scene.objects
+    names = [n for n in state if objects[n].type == 'MESH' and copies.TAG not in objects[n] and min(state[n]["own"]) > 0]
+    tree = KDTree(len(names))
+    middles = [(state[n]["low"] + state[n]["high"]) / 2 for n in names]
+    for i, middle in enumerate(middles):
+        tree.insert(middle, i)
+    tree.balance()
+    pairs, done = {}, {name for key in known for name in key[1:]}
+    for i, name in enumerate(names):
+        if name not in changed or name in done:
+            continue
+        own, folder = state[name]["own"], repeating.set_out(objects[name])
+        for middle, j, away in tree.find_n(middles[i], 6):
+            other = names[j]
+            if j == i or away > min(own) * 0.5 or (state[other]["own"] - own).length > max(own) * 0.01 or {name, other} & done:
+                continue
+            if folder is not None and folder == repeating.set_out(objects[other]):
+                continue  # Set out closely on purpose, such as blades of grass.
+            turn = objects[name].matrix_world.to_quaternion().rotation_difference(objects[other].matrix_world.to_quaternion())
+            if min(turn.angle, 2 * math.pi - turn.angle) > 0.05 and max(own) > min(own) * 1.02:
+                continue  # Two bars that cross.
+            done |= {name, other}
+            pairs.setdefault(tuple(sorted((_sort_of(name), _sort_of(other)))), []).append((name, other))
+            break
+    found = {}
+    for (one, two), both in pairs.items():
+        groups = {}
+        for name in (n for pair in both for n in pair):
+            groups.setdefault(_sort_of(name), []).append(name)
+        parts = desk.now().plan.parts if desk.now().plan is not None else {}
+        # Of two attempts the planned one stays, or else the one that has its material, or the first.
+        order = sorted(groups, key=lambda k: (not any(n in parts for n in groups[k]), not any(objects[n].material_slots for n in groups[k]), names.index(groups[k][0])))
+        spare = groups[order[-1]] if len(order) > 1 else [pair[1] for pair in both]
+        folder = repeating.set_out(objects[spare[0]])
+        if folder is not None and len(spare) >= len(folder.objects):
+            first = str(folder[FIRST]).split("\n")  # The name of the collection stands for the copies, not for these.
+            spare = [n for n in spare if n in first or repeating.set_out(objects[n]) != folder] + [folder.name]
+        a, b = both[0]
+        found["again", a] = "{:s} and {:s} have the same size and lie in each other{:s}. If they were made twice, remove one of each: delete_objects with " \
+            "names {:s}.".format(one_line(a), one_line(b), "" if len(both) == 1 else ", and so do {:d} more pairs like them".format(len(both) - 1),
+                                 json.dumps([one_line(n) for n in spare[:200]], ensure_ascii=False))
+    return found
+
+
+def _sort_of(name):
+    """What ``name`` is one of: "Stone.004" and "Stone_12" are stones."""
+    return re.sub(r"[ ._-]*\d+$", "", name) or name
+
+
+def _clear(obj):
+    """Whether one can look into it, as with glass."""
+    for slot in obj.material_slots:
+        for node in slot.material.node_tree.nodes if slot.material is not None and slot.material.node_tree else ():
+            if node.type in {'BSDF_GLASS', 'BSDF_TRANSPARENT', 'BSDF_REFRACTION', 'BSDF_TRANSLUCENT'}:
+                return True
+            if node.type == 'BSDF_PRINCIPLED':
+                through, solid = node.inputs["Transmission Weight"], node.inputs["Alpha"]
+                if through.is_linked or solid.is_linked or through.default_value > 0.01 or solid.default_value < 0.99:
+                    return True
+    return False
+
+
+def _is_inside(tree, points, size):
+    """Whether all ``points`` are in the solid part of a closed surface: a ray from there comes out an odd number of times."""
+    for way in (Vector((0.0123, 0.0317, 1.0)).normalized(), Vector((1.0, 0.0271, 0.0149)).normalized()):
+        for point in points:
+            at, times = Vector(point), 0
+            while times < 64:
+                hit = tree.ray_cast(at, way)[0]
+                if hit is None:
+                    break
+                at, times = hit + way * size * 1e-5, times + 1
+            if times % 2 == 0:
+                return False
+    return True
+
+
+def _closed_in(tree, middle, reach):
+    """Whether nothing can be seen from outside of what is at ``middle``: whichever way one looks from there, there is a wall."""
+    for i in range(60):  # Evenly in all directions.
+        z = 1 - (2 * i + 1) / 60
+        flat, turn = math.sqrt(1 - z * z), i * 2.399963
+        if tree.ray_cast(middle, Vector((flat * math.cos(turn), flat * math.sin(turn), z)), reach)[0] is None:
+            return False
+    return True
+
+
+def _hidden(names, state, changed):
+    """Things that are wholly inside another closed one, where nobody will ever see them, such as glass in a solid frame."""
+    objects, camera = bpy.context.scene.objects, bpy.context.scene.camera
+    things = [n for n in names if objects[n].type == 'MESH' and copies.TAG not in objects[n] and objects[n].data.polygons]
+    if len(things) < 2:
+        return {}
+    low, high = (numpy.array([tuple(state[n][side]) for n in things]) for side in ("low", "high"))
+    trees, within = {}, {}
+    graph = bpy.context.evaluated_depsgraph_get()
+    for i, name in enumerate(things):
+        around = ((low <= low[i]) & (high >= high[i])).all(axis=1) & ((high - low).sum(axis=1) > (high[i] - low[i]).sum())
+        for j in numpy.nonzero(around)[0][:20].tolist():
+            outer = objects[things[j]]
+            folder = repeating.set_out(outer)
+            if folder is not None and any(first != outer.name and first in objects and objects[first].data == outer.data
+                                          for first in str(folder[FIRST]).split("\n")):
+                continue  # The first one of its copies stands for all of them.
+            if not (name in changed or outer.name in changed) or len(outer.data.polygons) > _BIG_MESH * 4:
+                continue
+            if outer.name not in trees:
+                eye = camera.matrix_world.translation if camera is not None else None
+                seen_from_within = eye is not None and all(low[j][k] < eye[k] < high[j][k] for k in range(3))
+                trees[outer.name] = None if _clear(outer) or seen_from_within else BVHTree.FromObject(outer, graph)
+            tree = trees[outer.name]
+            if tree is None or abs(outer.matrix_world.determinant()) < 1e-30:
+                continue
+            points = _points(objects[name])
+            points = points[::max(len(points) // 40, 1)]
+            faces = objects[name].data.polygons
+            if len(faces) <= 2000:  # The corners of a pane may be let into its frame. What is seen is the middle of it.
+                centres = numpy.empty(len(faces) * 3, numpy.float32)
+                faces.foreach_get("center", centres)
+                own = numpy.array(objects[name].matrix_world, numpy.float64)
+                points = numpy.concatenate([points, (centres.reshape(-1, 3) @ own[:3, :3].T + own[:3, 3])[::max(len(faces) // 40, 1)]])
+            middle = (points.min(axis=0) + points.max(axis=0)) / 2
+            points = middle + (points - middle) * 0.97  # What only touches the walls of an opening is in the opening.
+            back = numpy.array(outer.matrix_world.inverted(), numpy.float64)
+            points = points @ back[:3, :3].T + back[:3, 3]
+            reach = max(outer.dimensions) / max(max(map(abs, outer.matrix_world.to_scale())), 1e-12)
+            # In a hollow that it nearly fills, such as a pane in a box, and not a table in a room.
+            fills = sorted((high[i] - low[i]) / numpy.maximum(high[j] - low[j], 1e-12))[1] > 0.6
+            if _is_inside(tree, points, reach) or fills and _closed_in(tree, Vector(points.mean(axis=0)), reach * 4):
+                within.setdefault(outer.name, []).append(name)
+                break
+    found = {}
+    for outer, inner in list(within.items())[:6]:
+        it = "it" if len(inner) == 1 else "them"
+        # The way through is where the thing inside is thinnest, and a frame is left around it.
+        size, room = state[inner[0]]["high"] - state[inner[0]]["low"], state[outer]["high"] - state[outer]["low"]
+        through = min(range(3), key=lambda k: size[k])
+        opening = [room[k] * 3 if k == through else min(size[k], room[k] * 0.88) for k in range(3)]
+        number = len(alike(objects[outer], {}))
+        found["hidden", outer] = (
+            "{:s} {:s} wholly inside {:s}, which is closed all round, so nobody can see {:s}. If {:s} belongs in an opening, make that first: add_object CUBE, "
+            "name Opening, size {!s}, location {!s}; then combine with name {:s}, other Opening and how CUT{:s}. Otherwise move {:s} out, or say that {:s} meant "
+            "to be hidden.".format(
+                _listed(inner), "is" if len(inner) == 1 else "are", one_line(outer), it, it, rounded(opening),
+                rounded((state[inner[0]]["high"] + state[inner[0]]["low"]) / 2), one_line(outer),
+                ", which opens its {:d} copies too".format(number) if number else "", it, "it is" if len(inner) == 1 else "they are"))
+    return found
+
+
+def _lying(names, state):
+    """Windows and doors that lie flat, because their height was given as their depth."""
+    found = {}
+    for name in names:
+        obj = bpy.context.scene.objects[name]
+        upright = plan.lying(name, state[name]["size"]) if obj.type == 'MESH' and copies.TAG not in obj else None
+        folder = repeating.set_out(obj) if upright else None
+        if not upright or folder is not None and name not in str(folder[FIRST]).split("\n"):
+            continue
+        found["flat", name] = "{:s} lies flat: it is {:.6g} m deep and only {:.6g} m high. If it belongs in a wall, set its size to {!s} with " \
+            "update_object{:s}.".format(one_line(name), state[name]["size"][1], state[name]["size"][2], rounded(upright),
+                                        ", and then " + repeating.again(folder) if folder is not None else "")
+    return dict(list(found.items())[:4])
 
 
 def _broken(names):
@@ -353,13 +691,10 @@ def _broken(names):
     found = {}
     for name in names:
         obj = bpy.context.scene.objects[name]
-        if obj.type != 'MESH' or not 0 < len(obj.data.vertices) <= _BIG_MESH:
+        if obj.type != 'MESH' or not len(obj.data.vertices):
             continue
-        with meshes._open(obj) as mesh:
-            loose = sum(not v.link_edges for v in mesh.verts) if mesh.faces else 0
-            flat = sum(f.calc_area() < 1e-12 for f in mesh.faces)
-            closed = bool(mesh.faces) and all(e.is_manifold for e in mesh.edges)
-            inward = closed and mesh.calc_volume(signed=True) < 0
+        state = meshes.counted(obj)
+        loose, flat, inward = state["loose"] if state["faces"] else 0, state["flat"], state["inward"]
         if inward:
             found["inward", name] = ("{:s} is inside out: its faces point inwards. mesh.normals_make_consistent in EDIT mode, with everything "
                          "selected, puts that right.".format(one_line(name)))
@@ -411,8 +746,8 @@ class Check:
 
     def __init__(self, request):
         self.request = request
-        motion.strays.clear()
-        feedback.open_deviations.clear()
+        if not desk.now().busy:
+            desk.now().clear()
         self.before = None  # The scene as the request found it, once something is about to change.
         self.calls = ""  # Everything that was asked of the tools, to see which things were meant.
         self.failed = {}  # (tool, thing) -> what went wrong and was not done since.
@@ -424,6 +759,9 @@ class Check:
         self._ever = set()
         self._pushed = False
         self._script = False
+        self.cutters = set()  # What was kept after it had cut a shape out of another.
+        self.wide = set()  # Widths of what is no object: strokes of paint, lines, holes.
+        self.trades = None  # The specialists who have not looked at it yet, once it is their turn.
         self.refused = False  # The person said no to a step, so nothing is asked for again.
 
     def starts(self):
@@ -444,6 +782,10 @@ class Check:
             return
         self.changes += 1
         self._script = self._script or name == "run_python"
+        if name == "combine" and arguments.get("keep"):
+            self.cutters.add(str(arguments.get("other")))
+        if name in {"paint", "draw", "combine"}:
+            self.wide.update(float(number) for number in _WIDE.findall(text))
         self.calls += json.dumps(arguments, ensure_ascii=False, default=str) + "\n"
         for key in [key for key in self.failed if key[0] == name or (about and key[1] == about)]:
             del self.failed[key]
@@ -453,15 +795,19 @@ class Check:
     def _compare(self):
         now = feedback.snapshot()
         before = self.before or {}
-        new = [n for n in now if n not in before]
-        altered = [n for n in now if n in before and (
+        others = desk.now().others
+        new = [n for n in now if n not in before and n not in others]
+        altered = [n for n in now if n in before and n not in others and (
             feedback.moved(before[n], now[n]) or any(before[n][k] != now[n][k] for k in ("mark", "poses", "materials", "modifiers")))]
-        gone = [n for n in before if n not in now]
+        gone = [n for n in before if n not in now and n not in others]
         return now, new, altered, gone
 
     def _meant(self, name):
         """Whether a step or the request named ``name``, or something it belongs to."""
         obj = bpy.context.scene.objects.get(name)
+        if obj is not None and (repeating.set_out(obj) is not None and re.sub(r"\.\d{3,}$", "", name) in self.calls or
+                                any(shown[0].name in self.calls for shown in copies.sources(obj))):
+            return True  # Copies go along with the first of them.
         while obj is not None:
             if obj.name in self.calls or obj.name.lower() in self.request.lower():
                 return True
@@ -479,7 +825,7 @@ class Check:
             if feedback.moved(old, new):
                 found["unasked", name] = ("{:s} was moved or resized although no step named it: its centre was {!s} and is {!s}, its size was {!s} "
                              "and is {!s}. Put it back unless that was asked for.".format(
-                                 one_line(name), *([round(v, 4) for v in one] for one in (
+                                 one_line(name), *(rounded(one) for one in (
                                      (old["low"] + old["high"]) / 2, (new["low"] + new["high"]) / 2, old["size"], new["size"]))))
             elif old["mark"] != new["mark"]:
                 found["unasked", name] = ("The shape of {:s} changed although no step named it. Undo that unless it was asked for.".format(
@@ -493,8 +839,8 @@ class Check:
         for name in altered:
             old, new = self.before[name], now[name]
             for i, axis in enumerate("xyz"):
-                if old["size"][i] > 1e-4 and not 0.65 < new["size"][i] / old["size"][i] < 1.5:
-                    found["much", name] = ("The request asks for a small change, but the {:s} size of {:s} went from {:.4g} to {:.4g}. "
+                if old["size"][i] > 1e-7 and not 0.65 < new["size"][i] / old["size"][i] < 1.5:
+                    found["much", name] = ("The request asks for a small change, but the {:s} size of {:s} went from {:.6g} to {:.6g}. "
                                  "About 5 to 10 percent is a small change.".format(
                                      axis, one_line(name), old["size"][i], new["size"][i]))
         return found
@@ -521,67 +867,92 @@ class Check:
         changed = set(new) | {n for n in altered if feedback.moved(self.before[n], now[n])}
         found = {**self._unasked(now, altered), **self._too_much(now, altered)}
         found.update(feedback.left_open())
-        found.update(_said_and_measured(self.request, self.before, now, new, altered))
+        joined = [(points.max(axis=0) - points.min(axis=0), points[:, 2].min()) for n in new + altered
+                  if now[n]["type"] == 'MESH' for points in _pieces(bpy.context.scene.objects[n])]
+        found.update(plan.faults(now, [([float(v) for v in size], float(bottom)) for size, bottom in joined]))
+        found.update(_said_and_measured(self.request, self.before, now, new, altered, self.wide))
         footing = _lost_footing(self.before, now, altered, self.request)
-        astray = [name for name in motion.strays if motion.is_astray(name)]
+        astray = [name for name in desk.now().strays if motion.is_astray(name)]
         if astray:
             text = tools.astray_text(astray)
-            found["astray", motion.strays[astray[0]][0]] = text[0].upper() + text[1:]
+            found["astray", desk.now().strays[astray[0]][0]] = text[0].upper() + text[1:]
         names = [n for n in now if _shows(bpy.context.scene.objects[n])]
         standing = _standing(names, now, changed)
         if _AIRBORNE.search(self.request):
-            standing = {key: text for key, text in standing.items() if key[0] != "air"}
+            standing = {key: text for key, text in standing.items() if key[0] not in {"air", "tips"}}
         found.update({key: text for key, text in standing.items() if ("footing", key[1]) not in footing})
         found.update(footing)
+        found.update(_too_far(now, changed))
         found.update(_doubled({n: now[n] for n in names}, changed))
+        found.update(_hidden(names, now, changed))
+        found.update(_lying(new, now))
+        for name in sorted(self.cutters & set(names)):
+            planned = desk.now().plan is not None and name in desk.now().plan.parts and not re.search(r"cut|hole|tool|bool", name, re.I)
+            if name in new and name.lower() not in self.request.lower() and not planned:
+                found["tool", name] = ("{:s} was only there to cut a shape out of another one, and is still seen in the scene. Delete it if it is not "
+                                       "needed any more, or say what it is for.".format(one_line(name)))
         found.update(_broken([n for n in new + altered if n not in self.before or self.before[n]["mark"] != now[n]["mark"]][:60]))
         found.update(self._still(now, new, altered))
         doctor.scan(bpy.context)
         found.update({("scene", issue.key): issue.text for issue in doctor.issues
                       if issue.key.startswith(("inside:", "images")) and issue.key not in self._issues})
-        return found
+        return _together(found)
 
     def facts(self):
         """What the request really did, in plain measured lines."""
         now, new, altered, gone = self._compare()
         objects = bpy.context.scene.objects
         lines = []
-        shapes = [n for n in now if objects[n].type == 'MESH' and len(objects[n].data.polygons)][:_MOST]
+        shapes = [n for n in now if objects[n].type == 'MESH' and len(objects[n].data.polygons)]
         number = {name: i for i, name in enumerate(shapes)}
-        touching = _touching([(now[n]["low"], now[n]["high"]) for n in shapes])[0] if shapes else None
-        for name in (new + altered)[:40]:
+        touching = _Touching([(now[n]["low"], now[n]["high"]) for n in shapes]) if shapes else None
+        told, more = [], {}
+        for name in new + altered:
+            folder = repeating.set_out(objects[name])
+            first = re.sub(r"\.\d{3,}$", "", name)
+            if folder is not None and first != name and first in now and objects[first].data == objects[name].data and feedback.agree(
+                    list(now[first]["own"]), list(now[name]["own"]), 0.01 * max(now[first]["own"])):
+                more[first] = more.get(first, 0) + 1  # Said once, with the first of them.
+            else:
+                told.append(name)
+        for name in told[:40]:
             item, obj = now[name], objects[name]
             line = "- {:s}{:s}: ".format(one_line(name), " (new)" if name in new else "")
             pieces = _pieces(obj) if name in number else []
             if name in number:
-                x, y, z = item["size"]
-                line += "{:.3g} wide in x, {:.3g} deep in y, {:.3g} high; ".format(x, y, z)
+                x, y, z = item["own"] if feedback.turned(item) else item["size"]
+                line += "{:.6g} wide in x, {:.6g} deep in y, {:.6g} high{:s}; ".format(
+                    x, y, z, " itself, and turned, so it takes up {!s}".format(rounded(item["size"])) if feedback.turned(item) else "")
+                z = item["size"].z
                 posture = _posture(item["size"])
                 line += posture + "; " if posture else ""
-                line += "from z {:.3g} up to z {:.3g}".format(item["low"].z, item["high"].z)
-                beside = [n for n in shapes if n != name and touching[number[name], number[n]]]
-                below = [n for n in beside if abs(now[n]["high"].z - item["low"].z) <= 0.002 + 0.02 * z]
-                line += "; stands on " + (_listed(below) if below else "the floor") if below or abs(item["low"].z) < 0.003 else ""
+                line += "from z {:.6g} up to z {:.6g}".format(item["low"].z, item["high"].z)
+                fine = float(touching.fine[number[name]])
+                beside = [shapes[i] for i in touching[number[name]]]
+                below = [n for n in beside if abs(now[n]["high"].z - item["low"].z) <= fine + 0.02 * z]
+                line += "; stands on " + (_listed(below) if below else "the floor") if below or abs(item["low"].z) < fine * 1.5 else ""
                 rest = [n for n in beside if n not in below]
                 line += "; touches " + _listed(rest) if rest else ""
             else:
-                line += "{:s} at {!s}".format(obj.type.lower(), [round(v, 3) for v in item["at"]])
+                line += "{:s} at {!s}".format(obj.type.lower(), rounded(item["at"]))
             line += "; material " + _listed(item["materials"], 2) if item["materials"] else ""
             line += "; moves from frame {:d} to {:d}".format(item["poses"][0], item["poses"][-1]) if len(item["poses"]) > 1 else ""
             old = self.before.get(name) if self.before else None
             if old and feedback.moved(old, now[name]):
                 line += "; before, its size was {!s} and its centre {!s}, now {!s} and {!s}".format(*(
-                    [round(v, 4) for v in one] for one in (
+                    rounded(one) for one in (
                         old["size"], (old["low"] + old["high"]) / 2, item["size"], (item["low"] + item["high"]) / 2)))
+            if name in more:
+                line += "; with {:d} copies of the same shape and size".format(more[name])
             lines.append(line)
             for i, points in enumerate(pieces[:20]):
                 low, high = points.min(axis=0), points.max(axis=0)
                 size = Vector(high - low)
                 posture = _posture(size)
-                lines.append("  - piece {:d}: {:.3g} by {:.3g} by {:.3g} high; {:s}from z {:.3g} up to z {:.3g}, centre at x {:.3g}, y {:.3g}".format(
+                lines.append("  - piece {:d}: {:.6g} by {:.6g} by {:.6g} high; {:s}from z {:.6g} up to z {:.6g}, centre at x {:.6g}, y {:.6g}".format(
                     i + 1, *size, posture + "; " if posture else "", low[2], high[2], *((low + high) / 2)[:2]))
-        if len(new) + len(altered) > 40:
-            lines.append("- and {:d} more".format(len(new) + len(altered) - 40))
+        if len(told) > 40:
+            lines.append("- and {:d} more".format(len(told) - 40))
         if gone:
             lines.append("- removed: " + _listed(gone, 12))
         return "\n".join(lines)
@@ -628,6 +999,18 @@ class Check:
             self.reviews += 1
             self._reviewed_at = self.changes
             return self._review(sees), "Checking the work against what you asked for"
+        if self.trades is None:
+            _now, new, _altered, _gone = self._compare()
+            planned = desk.now().plan is not None and any(part.details for part in desk.now().plan.parts.values())
+            self.trades = experts.for_request(self.request, made=bool(new), sees=sees, planned=planned) \
+                if state.data.get("assistant_experts", True) else []
+        if self.trades and not self.refused:
+            _key, name, task = self.trades.pop(0)
+            self.rounds = min(self.rounds, ROUNDS - 1)  # What a trade changes is measured again.
+            self._reviewed_at = self.changes
+            details = [one_line("{:s}: {:s}".format(part.name, detail)) for part in (desk.now().plan.parts.values() if desk.now().plan else ())
+                       for detail in part.details]
+            return _HEAD + experts.message(name, task, details[:24], sees=sees), "Looking at it again as {:s}".format(name)
         return "", self._verdict(faults)
 
     def _failures(self):

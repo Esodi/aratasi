@@ -10,12 +10,15 @@ and the brush travels across the screen. Each stroke is run by the program's own
 sculpting command, so every brush behaves exactly as it does by hand.
 """
 
+import math
+
 import bpy
+import numpy
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 
 from .. import stages
-from .base import ToolError, find_mesh, vector
+from .base import ToolError, figure, find_mesh, rounded, vector
 
 _LIBRARY = "brushes/essentials_brushes-mesh_sculpt.blend/Brush/"
 # Those that a list of points can drive: a twist needs a circling hand, and is left to transform.rotate.
@@ -29,13 +32,56 @@ BRUSHES = (
 _DRAGS = frozenset(("Grab", "Snake Hook", "Elastic Grab", "Pull", "Thumb", "Nudge"))
 # Of those, these carry on where the drag leaves the surface; the rest are placed on what is under them.
 _LEAVES_SURFACE = _DRAGS - {"Nudge"}
-_MAX_DABS = 600
+_MAX_DABS = 2000
+_MOST_POINTS = 4_000_000  # What a mesh may be rebuilt to.
 
 
 def _positions(mesh):
-    values = [0.0] * (len(mesh.vertices) * 3)
+    values = numpy.empty(len(mesh.vertices) * 3, numpy.float32)
     mesh.vertices.foreach_get("co", values)
-    return values
+    return values.reshape(-1, 3)
+
+
+def rebuilt(obj, apart):
+    """Give ``obj`` one even skin whose points are ``apart`` metres from each other. Returns how many it has."""
+    scale = obj.matrix_world.to_scale()
+    if not min(map(abs, scale)) > 0:
+        raise ToolError("{:s} has no size".format(obj.name))
+    corners = numpy.array([obj.matrix_world @ Vector(c) for c in obj.bound_box])
+    extent = float((corners.max(axis=0) - corners.min(axis=0)).max())
+    if not apart > 0 or apart > extent / 8:
+        raise ToolError("detail {:s} m is too coarse for {:s}, which is {:s} m big: its form would be lost. About {:s} is good for the whole "
+                        "form, {:s} for fine work".format(figure(apart), obj.name, figure(extent), figure(extent / 60), figure(extent / 200)))
+    if max(map(abs, scale)) > min(map(abs, scale)) * 1.001:  # Its cells have to be even in the scene.
+        with bpy.context.temp_override(object=obj, active_object=obj, selected_objects=[obj], selected_editable_objects=[obj]):
+            if obj.data.users > 1:
+                obj.data = obj.data.copy()
+            bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        bpy.context.view_layer.update()
+        scale = obj.matrix_world.to_scale()
+    factor = sum(map(abs, scale)) / 3
+    area = sum(p.area for p in obj.data.polygons) if len(obj.data.polygons) < 100_000 else _area(obj.data)
+    wanted = area * factor * factor / (apart * apart)
+    if wanted > _MOST_POINTS:
+        raise ToolError("detail {:s} m would make about {:d} million points of {:s}, more than this can work with. The finest here is {:s} m. For "
+                        "finer work in one place, make that place an object of its own".format(
+                            figure(apart), round(wanted / 1e6), obj.name, figure(math.sqrt(area / _MOST_POINTS) * factor * 1.02)))
+    if any(m.type == 'MULTIRES' for m in obj.modifiers):
+        raise ToolError("{:s} has a multiresolution modifier, which holds its details; leave out detail".format(obj.name))
+    stages.set_mode('OBJECT')
+    obj.data.remesh_voxel_size = apart / factor
+    before = len(obj.data.vertices)
+    with bpy.context.temp_override(object=obj, active_object=obj):
+        bpy.ops.object.voxel_remesh()
+    if not len(obj.data.vertices):
+        raise ToolError("{:s} could not be rebuilt: it has to be a solid, closed shape; undo this step".format(obj.name))
+    return before, len(obj.data.vertices)
+
+
+def _area(mesh):
+    areas = numpy.empty(len(mesh.polygons), numpy.float32)
+    mesh.polygons.foreach_get("area", areas)
+    return float(areas.sum())
 
 
 def _surface(obj, point):
@@ -51,7 +97,7 @@ def _facing(obj, brush, points, radius):
     """The direction to look from, and the points the stroke really goes through."""
     start, normal = _surface(obj, points[0])
     if brush in _DRAGS:
-        if len(points) < 2 or (points[-1] - points[0]).length < 1e-6:
+        if len(points) < 2 or (points[-1] - points[0]).length < radius * 1e-3:
             raise ToolError("{:s} needs where to take hold and where to drag to".format(brush))
         drag = (points[-1] - points[0]).normalized()
         side = normal - drag * normal.dot(drag)
@@ -64,8 +110,8 @@ def _facing(obj, brush, points, radius):
     for point in points:
         on_surface, normal = _surface(obj, point)
         if (on_surface - point).length > radius * 2:
-            raise ToolError("{!s} is {:.3f} m from the surface; take points from read_mesh with points".format(
-                [round(v, 5) for v in point], (on_surface - point).length))
+            raise ToolError("{!s} is {:s} m from the surface; take points from read_mesh with points".format(
+                rounded(point), figure((on_surface - point).length)))
         snapped.append(on_surface)
         total += normal
     if total.length < 0.3 * len(points):
@@ -73,21 +119,24 @@ def _facing(obj, brush, points, radius):
     return total.normalized(), snapped
 
 
-def _stroke(area, region, brush, direction, points, radius, pressure):
+def _stroke(obj, area, region, brush, direction, points, radius, pressure):
     view = area.spaces.active.region_3d
     centre = sum(points, Vector()) / len(points)
     reach = max((p - centre).length for p in points)
     view.view_perspective = 'ORTHO'
     view.view_rotation = direction.to_track_quat('Z', 'Y')
     view.view_location = centre
-    view.view_distance = max((reach + radius * 2) * 3, 0.05)
+    view.view_distance = (reach + radius * 2) * 3
+    # In a view without perspective this counts to both sides of what is looked at.
+    area.spaces.active.clip_start, area.spaces.active.clip_end = view.view_distance * 1e-3, max(view.view_distance, max(obj.dimensions)) * 20
 
     dabs = [points[0]]
     for a, b in zip(points, points[1:]):
         steps = max(1, int((b - a).length / (radius * 0.2)))
         dabs += [a.lerp(b, i / steps) for i in range(1, steps + 1)]
     if len(dabs) > _MAX_DABS:
-        raise ToolError("that stroke is very long for so small a brush; split it or use a larger radius")
+        raise ToolError("that stroke is {:.0f} times as long as the brush is wide, and at most {:.0f} is possible; split it or use a larger "
+                        "radius".format(len(dabs) * 0.1, _MAX_DABS * 0.1))
 
     for _attempt in range(8):
         view.update()
@@ -133,6 +182,7 @@ def sculpt(args):
 
     with bpy.context.temp_override(window=window, area=area, region=region):
         stages.make_active(bpy.context, obj)
+        new = rebuilt(obj, args["detail"]) if "detail" in args else None
         stages.set_mode('SCULPT')
         if obj.mode != 'SCULPT':
             raise ToolError("{:s} cannot be sculpted".format(obj.name))
@@ -145,6 +195,8 @@ def sculpt(args):
 
         view = area.spaces.active.region_3d
         old_view = (view.view_perspective, view.view_location.copy(), view.view_rotation.copy(), view.view_distance)
+        space = area.spaces.active
+        old_clip = space.clip_start, space.clip_end
         kept = [(owner, name, getattr(owner, name)) for owner in (brush, shared)
                 for name in ("use_locked_size", "unprojected_size", "strength")]
         kept.append((brush, "direction", brush.direction))
@@ -167,7 +219,7 @@ def sculpt(args):
             for points in strokes:
                 bpy.context.view_layer.update()
                 direction, points = _facing(obj, brush_name, points, radius)
-                if _stroke(area, region, brush_name, direction, points, radius, pressure) == {'FINISHED'}:
+                if _stroke(obj, area, region, brush_name, direction, points, radius, pressure) == {'FINISHED'}:
                     done += 1
         finally:
             for owner, name, value in kept:
@@ -178,23 +230,26 @@ def sculpt(args):
             for name, value in mirrors:
                 setattr(obj.data, name, value)
             view.view_perspective, view.view_location, view.view_rotation, view.view_distance = old_view
+            space.clip_start, space.clip_end = old_clip
 
     after = _positions(obj.data)
     moved, furthest = 0, 0.0
-    scale = obj.matrix_world.to_3x3()
     if len(after) == len(before):
-        for i in range(0, len(after), 3):
-            step = (scale @ Vector((after[i] - before[i], after[i + 1] - before[i + 1], after[i + 2] - before[i + 2])))
-            if step.length > 1e-6:
-                moved += 1
-                furthest = max(furthest, step.length)
+        steps = numpy.linalg.norm((after - before) @ numpy.array(obj.matrix_world.to_3x3(), numpy.float32).T, axis=1)
+        moved, furthest = int((steps > min(1e-6, radius * 1e-4)).sum()), float(steps.max(initial=0.0))
     result = "{:d} of {:d} strokes made with {:s}".format(done, len(strokes), brush_name)
+    if new:
+        result = "rebuilt {:s} evenly, {:d} -> {:d} points, {:s} m apart; ".format(obj.name, *new, figure(args["detail"])) + result
     if brush_name == "Mask":
         return result
     if any(m.type == 'MULTIRES' for m in obj.modifiers) or bpy.context.sculpt_object and \
             bpy.context.sculpt_object.use_dynamic_topology_sculpting:
         return result + ". Look to check it: changes at this level cannot be measured"
     if not moved:
-        return result + (". Nothing moved: either the mesh is too coarse for this radius (add points with "
-                         "object.voxel_remesh or a subdivision) or this brush has nothing to do on such a surface")
-    return result + ". {:d} of {:d} points moved, the furthest by {:.4f} m".format(moved, len(after) // 3, furthest)
+        return result + (". Nothing moved: either the mesh is too coarse for this radius (give detail {:s}, which rebuilds it with points that "
+                         "far apart) or this brush has nothing to do on such a surface".format(figure(radius / 8)))
+    result += ". {:d} of {:d} points moved, the furthest by {:s} m".format(moved, len(after), figure(furthest))
+    if moved < 40 * len(strokes):
+        result += ". WARNING: that is too few points for a clean form. detail {:s} rebuilds the mesh with points that far apart".format(
+            figure(radius / 8))
+    return result

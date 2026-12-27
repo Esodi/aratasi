@@ -18,24 +18,22 @@ Nothing here asks the model anything or trusts what it says about its own work.
 
 import hashlib
 import math
+import re
 
 import bpy
 import numpy
 from mathutils import Euler, Vector
 
-from .. import lighting, materials, motion
+from .. import copies, desk, lighting, materials, motion
 from . import commands, precision
-from .base import ToolError, find, one_line
+from .base import ToolError, figure, find, one_line, touch
 
 _LINES = 10  # Changed things told one by one.
 _MANY_POINTS = 2_000_000  # In the whole scene. Above this, shapes are compared by their number of points.
 
 # What can be compared, for expectations a model writes itself. All in metres and scene directions unless it says otherwise.
 QUANTITIES = (
-    'x', 'y', 'z', 'width', 'depth', 'height', 'bottom', 'top', 'left', 'right', 'front', 'back', 'points', 'faces', 'gap')
-
-last = []  # What deviated in the step that ran last, one short sentence each, for the person.
-open_deviations = {}  # (thing, quantity) -> (expected, measured, tolerance): not put right so far.
+    'x', 'y', 'z', 'width', 'depth', 'height', 'bottom', 'top', 'left', 'right', 'front', 'back', 'points', 'faces', 'hole', 'gap')
 
 
 # -----------------------------------------------------------------------------
@@ -82,7 +80,7 @@ def snapshot():
         light = obj.data if obj.type == 'LIGHT' else None
         found[obj.name] = {
             "type": obj.type, "low": low, "high": high, "at": obj.matrix_world.translation.copy(), "size": high - low,
-            "own": obj.dimensions.copy(), "turn": obj.matrix_world.to_quaternion(), "angles": obj.rotation_euler.copy(),
+            "own": high - low if copies.TAG in obj else obj.dimensions.copy(), "turn": obj.matrix_world.to_quaternion(), "angles": obj.rotation_euler.copy(),
             "mark": _shape_mark(obj, exact), "poses": motion.pose_frames(obj), "led": goes_along(obj),
             "materials": [slot.material.name for slot in obj.material_slots if slot.material],
             "looks": [_look(slot.material) for slot in obj.material_slots if slot.material],
@@ -116,7 +114,8 @@ def goes_along(obj):
 
 
 def _near(one, other, size):
-    return (one - other).length <= size * 1e-3 + 1e-5
+    # Only what comes from how numbers are stored is let through: about seven digits, counted from the middle of the scene.
+    return (one - other).length <= max(size, one.length, other.length) * 4e-6 + (min(1e-5, size * 1e-4) if size else 1e-5)
 
 
 def moved(old, new):
@@ -134,23 +133,28 @@ def lost_footing(before, now, changed):
     changed = set(changed)
 
     def over(a, b):
-        return all(a["low"][i] < b["high"][i] - 1e-4 and b["low"][i] < a["high"][i] - 1e-4 for i in (0, 1))
+        edge = touch(min(max(a["size"]), max(b["size"])), 1e-4)
+        return all(a["low"][i] < b["high"][i] - edge and b["low"][i] < a["high"][i] - edge for i in (0, 1))
 
     solid = [n for n in now if n in before and now[n]["type"] == 'MESH' and not before[n]["led"] and not now[n]["led"]]
     found = []
-    for name in solid if len(solid) <= 600 else [n for n in solid if n in changed]:
+    if not changed.intersection(solid):
+        return []
+    tops = numpy.array([before[n]["high"].z for n in solid])
+    for name in solid:
         old, new = before[name], now[name]
-        for other in solid:
-            if other == name or not {name, other} & changed or abs(old["low"].z - before[other]["high"].z) > 2e-3:
+        near = touch(max(old["size"]))
+        for other in (solid[i] for i in numpy.nonzero(numpy.abs(tops - old["low"].z) <= near)[0]):
+            if other == name or not {name, other} & changed:
                 continue
             if over(old, before[other]) and over(new, now[other]):
                 gap = new["low"].z - now[other]["high"].z
-                if abs(gap) > 2e-3:
+                if abs(gap) > near:
                     found.append((name, other, gap))
                 break
         else:
-            resized = (old["own"] - new["own"]).length > 1e-4
-            if name in changed and resized and abs(old["low"].z) < 2e-3 < abs(new["low"].z):
+            resized = (old["own"] - new["own"]).length > touch(max(old["size"]), 1e-4)
+            if name in changed and resized and abs(old["low"].z) < near < abs(new["low"].z):
                 found.append((name, "the floor", new["low"].z))
     return found
 
@@ -159,7 +163,7 @@ def lost_footing(before, now, changed):
 # What changed, in words
 
 def _number(value):
-    return "{:g}".format(round(value, 5) + 0.0)
+    return figure(value)
 
 
 def _numbers(values):
@@ -176,13 +180,22 @@ def _show(value):
     return one_line(value)
 
 
+def turned(item):
+    """Whether something is turned so that it takes up other measures in the scene than it has itself."""
+    return item["type"] in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} and max(item["own"]) > 0 and (item["own"] - item["size"]).length > 0.01 * max(item["own"])
+
+
 def _altered(old, new, same_time):
     """How one thing differs, as a list of words."""
     parts = []
     if same_time or not (old["led"] or new["led"]):
         size = max(old["size"].length, new["size"].length)
-        if not _near(old["size"], new["size"], size):
+        if not _near(old["own"], new["own"], size):  # Its own measures, which the tools take too, and not those of the box around it.
+            parts.append("size {:s} -> {:s}".format(_numbers(old["own"]), _numbers(new["own"])))
+        elif not _near(old["size"], new["size"], size) and not (turned(old) or turned(new)):
             parts.append("size {:s} -> {:s}".format(_numbers(old["size"]), _numbers(new["size"])))
+        if turned(new) and not _near(old["size"], new["size"], size):
+            parts.append("as it is turned, it takes up {:s}".format(_numbers(new["size"])))
         if moved(old, new):
             parts.append("now from z {:s} to z {:s}, middle {:s} -> {:s}".format(
                 _number(new["low"].z), _number(new["high"].z),
@@ -216,8 +229,9 @@ def _altered(old, new, same_time):
 def _new(item):
     text = "new, "
     if item["type"] in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}:
-        text += "size {:s}, from z {:s} to z {:s}, middle {:s}".format(
-            _numbers(item["size"]), _number(item["low"].z), _number(item["high"].z), _numbers((item["low"] + item["high"]) / 2))
+        text += "size {:s}, {:s}from z {:s} to z {:s}, middle {:s}".format(
+            _numbers(item["own"] if turned(item) else item["size"]), "turned, so it takes up {:s}, ".format(_numbers(item["size"])) if turned(item) else "",
+            _number(item["low"].z), _number(item["high"].z), _numbers((item["low"] + item["high"]) / 2))
     else:
         text += "{:s} at {:s}".format(item["type"].lower(), _numbers(item["at"]))
     return text
@@ -233,31 +247,42 @@ class Expected:
         self.thing, self.quantity, self.value, self.read = thing, quantity, value, read
         self.near = near
 
+    def size(self):
+        """How big the thing is that this is about: what is exact enough for a house is not for a ring."""
+        obj = bpy.context.scene.objects.get(self.thing) if isinstance(self.thing, str) else None
+        return max(obj.dimensions) if obj is not None and obj.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} else 0.0
+
     def measured(self):
         """``(value, whether it is as expected)``."""
         try:
             found = self.read()
         except (KeyError, IndexError, AttributeError, ReferenceError, TypeError, ValueError, ToolError):
             return "missing", False
-        return found, agree(self.value, found, self.near)
+        return found, agree(self.value, found, self.near, self.size())
 
 
-def agree(expected, found, near=None):
+def agree(expected, found, near=None, size=0.0):
     if isinstance(expected, (tuple, list, Vector)):
         return isinstance(found, (tuple, list, Vector)) and len(expected) == len(found) and all(
-            agree(a, b, near) for a, b in zip(expected, found))
+            agree(a, b, near, size) for a, b in zip(expected, found))
     if isinstance(expected, bool) or isinstance(found, bool) or not isinstance(expected, (int, float)):
         return expected == found
     if not isinstance(found, (int, float)):
         return False
-    return abs(expected - found) <= (near if near is not None else max(2e-4, abs(expected) * 2e-3))
+    # However exact somebody wants it: coordinates are stored with about seven digits, and nobody sees a hundredth of a millimetre.
+    finest = max(min(1e-5, size * 1e-4) if size else 1e-5, abs(expected) * 2e-6)
+    return abs(expected - found) <= max(
+        near if near is not None else max(min(2e-4, size * 2e-3) if size else 2e-4, abs(expected) * 2e-3), finest)
 
 
-def _sentence(expected, found):
+def sentence(expected, found):
     text = "{:s}: expected {:s}, measured {:s}".format(
         " ".join(one_line(part) for part in (expected.thing, expected.quantity) if part), _show(expected.value), _show(found))
     if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (expected.value, found)):
-        text += " ({:s} too {:s})".format(_number(abs(found - expected.value)), "much" if found > expected.value else "little")
+        away = abs(found - expected.value)
+        # The difference of two numbers is no more exact than they are.
+        text += " ({:s} too {:s})".format(_number(round(away, 5) or away if max(abs(found), abs(expected.value)) >= 0.01 else away),
+                                          "much" if found > expected.value else "little")
     return text
 
 
@@ -276,6 +301,8 @@ def quantity(name, what, other=""):
         if obj.mode == 'EDIT':
             obj.update_from_editmode()
         return len(obj.data.vertices if what == 'points' else obj.data.polygons)
+    if what == 'hole':
+        return precision.hole(obj) or 0.0
     low, high = precision.bounds(obj)
     if what == 'gap':
         a, b = precision.bounds(find(other))
@@ -300,7 +327,7 @@ def _degrees_off(turn, name):
     return min(angle, 360 - angle)
 
 
-def _written(expect):
+def written(expect):
     """Expectations a model wrote itself."""
     found = []
     for item in expect or ():
@@ -308,6 +335,14 @@ def _written(expect):
         found.append(Expected(name, what + (" to " + other if what == 'gap' else ""), float(item["value"]),
                               lambda name=name, what=what, other=other: quantity(name, what, other), near=item.get("tolerance")))
     return found
+
+
+def _longest(hair):
+    data = hair.data
+    flat = numpy.empty(len(data.points) * 3, dtype=numpy.float32)
+    data.points.foreach_get("position", flat)
+    strands = flat.reshape(len(data.curves), -1, 3)
+    return float(numpy.linalg.norm(numpy.diff(strands, axis=1), axis=2).sum(axis=1).max()) * hair.matrix_world.median_scale
 
 
 def _wanted(name, args, before, new):
@@ -335,9 +370,21 @@ def _wanted(name, args, before, new):
             want(args.get("name", "the new thing"), "was made", True, lambda: False)
             return found
         place(new, args.get("location", (0, 0, 0)))
-    if name == "add_object":
+    if name == "add_person":
+        thing = args.get("name") or "Person"
+        want(thing, "height", float(args.get("height", 1.75 if args["kind"] == 'MAN' else 1.63)), lambda: _obj(thing).dimensions.z)
+        place(thing, args.get("location", (0, 0, 0)))
+    elif name == "add_hair":
+        thing = "{:s} {:s}".format(args["name"], args["kind"].lower())
+        if "count" in args:
+            want(thing, "strands", int(args["count"]), lambda: len(_obj(thing).data.curves))
+        if "length" in args:
+            want(thing, "length of the longest strand", float(args["length"]), lambda: _longest(_obj(thing)), near=float(args["length"]) * 0.05)
+    elif name == "add_object":
         if "size" in args and args["shape"] != 'EMPTY':
             size(new, args["size"])
+        if args.get("hole") and args["shape"] in {'TORUS', 'CYLINDER'}:
+            want(new, "hole", float(args["hole"]), lambda: precision.hole(_obj(new)) or 0.0, near=float(args["hole"]) * 5e-3)
         if "rotation" in args:
             turned_to(new, Euler([math.radians(a) for a in args["rotation"]]))
     elif name == "create_mesh":
@@ -472,8 +519,9 @@ def _wanted_movement(args, before):
 
 
 # Steps that are about the things they name and no others. The rest may rightly change whatever they like.
-_ABOUT_ONE = {"add_object", "create_mesh", "create_surface", "update_object", "place", "add_modifier", "delete_objects", "set_material",
+_ABOUT_ONE = {"repeat", "add_object", "create_mesh", "create_surface", "update_object", "place", "add_modifier", "delete_objects", "set_material",
               "add_light", "animate", "move_vertices", "sculpt", "name_part", "set_render"}
+MAKES = {"add_object", "create_mesh", "create_surface"}
 # Steps whose whole point is a change that can be measured.
 _MUST_CHANGE = {"move_vertices"}
 
@@ -483,6 +531,8 @@ class Watch:
 
     def __init__(self, name, args):
         self.name, self.args = name, args
+        desk.now().along.clear()
+        self.instead = ""  # The name of a thing that took the place of an earlier one.
         self.before, self.setting = snapshot(), _setting()
         self.frame = bpy.context.scene.frame_current
 
@@ -496,9 +546,12 @@ class Watch:
     def _changes(self, after):
         same_time = bpy.context.scene.frame_current == self.frame
         renamed = {self.args.get("new_name"): self.args.get("name")} if self.args.get("new_name") else {}
-        lines, strays = [], []
+        lines, strays, alike = [], [], []
         named = {str(n) for key in ("name", "new_name", "object") for n in [self.args.get(key)] if n}
         named.update(str(n) for key in ("names", "together") for n in self.args.get(key) or ())
+        # Copies share their shape and material: what is done to one is done to all of them.
+        objects = bpy.context.scene.objects
+        shared = {objects[n].data for n in named if n in objects and objects[n].data is not None}
         for name, item in after.items():
             old = self.before.get(renamed.get(name, name))
             if old is None:
@@ -509,10 +562,21 @@ class Watch:
                 continue
             line = "{:s}: {:s}".format(one_line(name), "; ".join(parts))
             led = name in named or item["tied"] in named or bool({p for p in _parents(name)} & named)
+            if not led and (old["mark"] != item["mark"] or not moved(old, item)) and name in objects and objects[name].data in shared:
+                alike.append(name)
+                continue
+            if name in desk.now().along:
+                led = True
+            if self.name == "repeat":  # New copies get the names of those they take the place of.
+                led = led or re.sub(r"\.\d{3,}$", "", name) in named | desk.now().along
             if not led and self.name in _ABOUT_ONE:
                 strays.append(line)
             else:
                 lines.append(line + ("" if led or not named else " (this step did not name it)"))
+        if alike:
+            lines.append("the same for {:s}, which {:s} the shape or material".format(
+                one_line(alike[0]) if len(alike) == 1 else "{:d} copies, {:s} to {:s}".format(len(alike), one_line(alike[0]), one_line(alike[-1])),
+                "shares" if len(alike) == 1 else "share"))
         lines += ["{:s}: gone".format(one_line(name)) for name in self.before
                   if name not in after and name not in renamed.values()]
         now = _setting()
@@ -521,21 +585,31 @@ class Watch:
 
     def report(self, *, failed=False):
         """What to add to the result of the step."""
-        last.clear()
+        desk.now().last.clear()
         after = self._after()
         lines, strays = self._changes(after)
+        lines = _condensed(lines)
         told = lines[:_LINES] + (["and {:d} more".format(len(lines) - _LINES)] if len(lines) > _LINES else [])
         if failed:
             for line in strays:
                 told.append(line)
             return "MEASURED: " + ("before it failed, this had changed already:\n- " + "\n- ".join(told) if told else "nothing was changed.")
-        new = next((n for n in after if n not in self.before and n != self.args.get("new_name")), "")
-        wanted = _wanted(self.name, self.args, self.before, new) + _written(self.args.get("expect"))
+        new = self.instead or next((n for n in after if n not in self.before and n != self.args.get("new_name")), "")
+        desk.now().made.difference_update(n for n in self.before if n not in after)
+        desk.now().made.update(n for n in after if n not in self.before)
+        wanted = _wanted(self.name, self.args, self.before, new) + written(self.args.get("expect"))
         wrong = compare(wanted)
+        touched = [n for n in after if n not in self.before or moved(self.before[n], after[n]) or self.before[n]["mark"] != after[n]["mark"]]
+        for name in touched:
+            holder = desk.holder(name)
+            if holder is not None and name in self.before and not after[name]["led"]:
+                wrong.append("{:s} is being worked on by the other assistant{:s}. Leave it to that one, and undo what you did to it".format(
+                    one_line(name), " (" + one_line(holder.title) + ")" if holder.title else ""))
+        desk.touched(touched)
         wrong += ["{:s}. This step was not about it".format(line) for line in strays[:_LINES]]
         if self.name in _MUST_CHANGE and not lines:
             wrong.append("{:s}: expected another shape, measured no change".format(one_line(self.args.get("name", ""))))
-        last.extend(wrong)
+        desk.now().last.extend(wrong)
         if wrong and self.name == "update_object" and after.get(self.args["name"], {}).get("poses"):
             wrong.append("{:s} has a movement, which decides where it is. Change its poses with animate instead".format(
                 one_line(self.args["name"])))
@@ -546,10 +620,39 @@ class Watch:
         for name, other, gap in lost_footing(self.before, after, same)[:6]:
             text += "\nNOTE: {:s} stood on {:s} and is now {:.3g} m {:s} it. If it still belongs there, move it by {:+.3g} in z.".format(
                 one_line(name), one_line(other), abs(gap), "above" if gap > 0 else "below the top of", -gap)
+        from . import plan
+        differs, as_planned = plan.beside(touched)
+        if as_planned:
+            text += "\nPLAN: as planned: " + ", ".join(one_line(n) for n in as_planned)
+        if differs:
+            text += "\nPLAN: not as planned. Correct it, or change the plan if this is better:\n- " + "\n- ".join(differs[:_LINES])
+            desk.now().last.extend(d for d in differs if d not in wrong)
+        if desk.now().plan is None and self.name in MAKES and not getattr(desk.now(), "reminded", False):
+            desk.now().reminded = True
+            text += "\nNOTE: there is no plan yet. Decide the size of every part in metres now and write it down with plan, so that the " \
+                "work can be measured against it."
         if wrong:
             text += "\nDEVIATION from what was asked for. Put it right before you go on, or say why it is right as it is:\n- " + \
                 "\n- ".join(wrong[:_LINES])
         return text
+
+
+def _condensed(lines):
+    """New things that are alike are told once: which they are, and not each of hundreds."""
+    alike, kept = {}, []
+    for line in lines:
+        match = re.match(r"(.+)\.\d{3,}: new, (size \[[^\]]*\])", line)
+        if match is None:
+            kept.append(line)
+            continue
+        group = alike.setdefault((match[1], match[2]), [])
+        group.append(line)
+        if len(group) <= 2:
+            kept.append(line)
+    for (name, size), group in alike.items():
+        if len(group) > 2:
+            kept.insert(kept.index(group[1]) + 1, "and {:d} more like {:s}, all new, {:s}, to {:s}".format(len(group) - 2, name, size, group[-1]))
+    return kept
 
 
 def _parents(name):
@@ -566,22 +669,22 @@ def compare(wanted):
         found, right = expected.measured()
         key = expected.thing, expected.quantity
         if right:
-            open_deviations.pop(key, None)
+            desk.now().deviations.pop(key, None)
         else:
-            open_deviations[key] = expected, found
-            wrong.append(_sentence(expected, found))
+            desk.now().deviations[key] = expected, found
+            wrong.append(sentence(expected, found))
     return wrong
 
 
 def compare_tool(args):
     """The tool ``compare``: values a model expects, beside the measured ones."""
-    wanted = _written(args["expect"])
+    wanted = written(args["expect"])
     if not wanted:
         raise ToolError("give at least one value to compare")
     for item in args["expect"]:
         quantity(str(item["name"]), item["what"], str(item.get("other", "")))  # Says so if there is no such thing.
     wrong = compare(wanted)
-    last[:] = wrong
+    desk.now().last[:] = wrong
     if not wrong:
         return "MEASURED, all {:d} values as expected".format(len(wanted))
     return "{:d} of {:d} values as expected.\nDEVIATION:\n- {:s}".format(len(wanted) - len(wrong), len(wanted), "\n- ".join(wrong))
@@ -590,10 +693,10 @@ def compare_tool(args):
 def left_open():
     """Deviations nobody has done anything about: they are still exactly as they were found."""
     found = {}
-    for key, (expected, then) in list(open_deviations.items()):
+    for key, (expected, then) in list(desk.now().deviations.items()):
         now, right = expected.measured()
         if right or not agree(then, now):
-            del open_deviations[key]  # Put right, or changed on purpose since.
+            del desk.now().deviations[key]  # Put right, or changed on purpose since.
         elif now != "missing":
-            found["open", *key] = _sentence(expected, now)
+            found["open", *key] = sentence(expected, now)
     return found

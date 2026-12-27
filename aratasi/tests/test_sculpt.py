@@ -200,6 +200,36 @@ def tour():
     text, _image, failed = stroke("Draw", [[0, 0, 3]])
     check("a point off the surface is explained", failed and "from the surface" in text, text)
 
+    # The same strokes on a bead, a head and a hill, made even first.
+    for size in (0.004, 0.4, 800.0):
+        for obj in list(bpy.context.scene.objects):
+            if obj.type == 'MESH':
+                bpy.data.objects.remove(obj)
+        run("add_object", {"shape": "CUBE", "name": "Lump", "size": [size, size, size / 2], "location": [0, 0, size / 4]})
+        text, _image, failed = run("sculpt", {
+            "name": "Lump", "brush": "Draw", "radius": size / 8, "strength": 1.0, "detail": size / 80,
+            "strokes": [{"points": [[-size / 5, 0, size / 2], [size / 5, 0, size / 2]]}]})
+        lump = bpy.data.objects["Lump"]
+        top = max((lump.matrix_world @ v.co).z for v in lump.data.vertices) / size
+        print("    ", text.splitlines()[0])
+        check("a stroke on something {:g} m wide".format(size), not failed and 0.503 < top < 0.66 and "WARNING" not in text, (top, text))
+        check("points where detail wanted them at {:g}".format(size), 15_000 < len(lump.data.vertices) < 40_000, len(lump.data.vertices))
+        yield 0.4
+        shot("44_lump_{:g}".format(size))
+    text, _image, failed = run("sculpt", {"name": "Lump", "brush": "Draw", "radius": 50, "detail": 300, "strokes": [{"points": [[0, 0, 400]]}]})
+    check("a detail that would lose the form is refused, with a better one", failed and "too coarse" in text and "13.3333" in text, text)
+    text, _image, failed = run("sculpt", {"name": "Lump", "brush": "Draw", "radius": 0.5, "detail": 0.05, "strokes": [{"points": [[0, 0, 400]]}]})
+    check("and one that would fill the memory", failed and "million" in text, text)
+
+    # The view itself, held close to a bead and far from a town.
+    space = stages.view3d_area(window().screen).spaces.active
+    for distance in (0.01, 5.0, 6000.0):
+        space.region_3d.view_distance = distance
+        space.region_3d.view_location = (0, 0, 0)
+        yield 3.0
+        check("the view reaches near and far from {:g} m".format(distance), space.clip_start < distance * 0.1 and space.clip_end > distance * 3,
+              (space.clip_start, space.clip_end))
+
     # Undo, through the conversation.
     ball = sphere()
     original = shape()

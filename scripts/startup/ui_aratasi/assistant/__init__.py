@@ -13,15 +13,19 @@ import textwrap
 import blf
 import bpy
 from bpy.app.handlers import persistent
-from bpy.props import BoolProperty, EnumProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 
-from .. import column, hooks, state
-from . import (agent, antigravity, checkpoints, claude_code, codex, files, keystore, programs, providers, skills,
+from .. import column, desk, hooks, progress, state
+from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, keystore, programs, providers, skills,
                tools, views)
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
-_session = {"value": None, "local_models": None}
+MOST_AT_ONCE = 6  # Conversations open side by side.
+
+_session = {"value": None, "local_models": None}  # The conversation that is shown; None is one not begun yet.
+_crew = []  # All that were begun, in the order they are shown in.
+_draft = desk.Desk()  # Keeps what is attached before the first request of a conversation.
 _lists = {}  # Service: its models, once asked for.
 _found = []  # The search box's entries: it needs them kept.
 _login = {"process": None, "choice": ""}
@@ -184,13 +188,55 @@ def session():
     return _session["value"]
 
 
+def conversations():
+    """Every conversation that was begun."""
+    shown = _session["value"]
+    return _crew + ([shown] if shown is not None and shown not in _crew else [])
+
+
+def workplace():
+    """Where files for the shown conversation are attached."""
+    current = _session["value"]
+    return getattr(current, "desk", _draft)
+
+
+def show(conversation):
+    """Bring a conversation into view, or a new one with None. The others go on with their work."""
+    _session["value"] = conversation
+    runs = getattr(conversation, "runs_on", None)
+    if runs is not None and runs[0] in _NOTES and runs != (chosen(), chosen_model()):
+        # What the column says it runs on, and what the next request goes to, belong to this conversation.
+        state.put("assistant_provider", runs[0])
+        state.put("assistant_model_" + runs[0], runs[1])
+    state.redraw()
+
+
 def reset():
+    """Forget the conversation that is shown."""
     current = _session["value"]
     if current is not None:
         current.stop()
         current._remove_script_text()
         _close(current.provider)
+        if current in _crew:
+            _crew.remove(current)
     _session["value"] = None
+
+
+def _start_afresh():
+    """Another model was chosen. One that is at work goes on with its own, and the choice is for a new conversation."""
+    current = _session["value"]
+    if current is not None and current.busy:
+        show(None)
+    else:
+        reset()
+
+
+def reset_all():
+    for current in conversations():
+        _session["value"] = current
+        reset()
+    _draft.references.clear()
 
 
 def _system_prompt():
@@ -209,11 +255,11 @@ def make_provider():
     return providers.Anthropic(keystore.api_key(), model, _system_prompt(), tools.TOOLS)
 
 
-def problem_before_sending():
-    """Why a request cannot be sent yet, or an empty string."""
-    choice = chosen()
+def problem_before_sending(choice=None):
+    """Why a request cannot be sent yet, or an empty string. ``choice`` is where it goes, if not to what is chosen now."""
+    choice = choice or chosen()
     if choice == 'ollama':
-        return "" if chosen_model() else "Choose a local model below."
+        return "" if state.data["assistant_model_ollama"] else "Choose a local model below."
     if not bpy.app.online_access:
         return "Online access is off."
     if choice in PROGRAMS:
@@ -229,23 +275,29 @@ def problem_before_sending():
     if choice in providers.SERVICES:
         if not keystore.api_key(choice):
             return "Add your {:s} key below.".format(providers.SERVICES[choice][0])
-        return "" if chosen_model() else "Choose a model below."
+        return "" if state.data["assistant_model_" + choice] else "Choose a model below."
     if not keystore.api_key():
         return "Add your API key below."
     return ""
 
 
+def _gate(choice):
+    """Asked before each request of a conversation: only what concerns the model it runs on can stop it."""
+    return lambda: problem_before_sending() if choice == chosen() else problem_before_sending(choice)
+
+
 def _tick():
-    current = _session["value"]
-    if current is None:
-        return None
-    try:
-        with bpy.context.temp_override(window=bpy.context.window_manager.windows[0]):
-            running = current.tick()
-    except Exception:
-        hooks.record_error("assistant")
-        current.stop()
-        running = False
+    running = False
+    for current in conversations():
+        if not current.busy:
+            continue
+        try:
+            with bpy.context.temp_override(window=bpy.context.window_manager.windows[0]):
+                running = current.tick() or running
+        except Exception:
+            hooks.record_error("assistant")
+            current.stop()
+        progress.follow(current)  # Also of those that are not shown.
     state.redraw()
     return 0.25 if running else None
 
@@ -271,17 +323,27 @@ def send(text):
         return problem
     current = _session["value"]
     if current is None:
-        current = _session["value"] = agent.Session(make_provider(), gate=problem_before_sending)
+        if len(_crew) >= MOST_AT_ONCE:
+            return "{:d} conversations are open. Close one of them first.".format(MOST_AT_ONCE)
+        choice = chosen()
+        current = _session["value"] = agent.Session(make_provider(), gate=_gate(choice))
+        current.desk.references, _draft.references = _draft.references, []
+        current.desk.title = textwrap.shorten(text, 40, placeholder="\u2026")
+        current.runs_on = (choice, chosen_model())
+        _crew.append(current)
     elif current.busy:
         return "Still working on the last request."
     elif current.restart:
+        choice = chosen()
+        current.gate = _gate(choice)
+        current.runs_on = (choice, chosen_model())
         current.start_over(make_provider())
     notes = []
     fitting = skills.choose(text, _stage(), current.skills)
     pointing = files.note(text)
     if pointing:
         notes.append(pointing)
-    if views.reference["path"]:
+    if views.reference["path"] and not current.desk.references:
         notes.append("(A reference picture is attached: look with view REFERENCE.)")
     choice = chosen()
     if choice == 'ollama' or (choice in providers.SERVICES and not chosen_model().startswith("anthropic/")):
@@ -501,7 +563,7 @@ class ARATASI_OT_assistant_provider(bpy.types.Operator):
                 state.put("assistant_model_ollama", models[0])
                 changed = True
         if changed:
-            reset()
+            _start_afresh()
         state.redraw()
         return {'FINISHED'}
 
@@ -516,7 +578,7 @@ class ARATASI_OT_assistant_model(bpy.types.Operator):
         key = "assistant_model_" + chosen()
         if state.data[key] != self.model:
             state.put(key, self.model)
-            reset()
+            _start_afresh()
         state.redraw()
         return {'FINISHED'}
 
@@ -800,36 +862,42 @@ def draw_panel(layout, context):
 
 
 class ARATASI_OT_assistant_reference(bpy.types.Operator):
-    """Choose a picture for the assistant to model from and compare with"""
+    """Choose pictures, notes or models for the assistant to work from. Hold Ctrl or Shift to choose several"""
     bl_idname = "aratasi.assistant_reference"
-    bl_label = "Add reference picture"
+    bl_label = "Attach"
     bl_options = {'INTERNAL'}
 
     filepath: StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
-    filter_image: BoolProperty(default=True, options={'HIDDEN'})
-    filter_folder: BoolProperty(default=True, options={'HIDDEN'})
+    directory: StringProperty(subtype='DIR_PATH', options={'SKIP_SAVE'})
+    files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={'SKIP_SAVE'})
+    filter_glob: StringProperty(default=attach.PATTERNS, options={'HIDDEN'})
 
     def invoke(self, context, _event):
         context.window_manager.fileselect_add(self)
         return {'RUNNING_MODAL'}
 
     def execute(self, _context):
-        if not os.path.isfile(self.filepath):
-            self.report({'WARNING'}, "Choose a picture file")
+        paths = [os.path.join(self.directory, file.name) for file in self.files if file.name] or [self.filepath]
+        refused = attach.add(paths, workplace())
+        if refused:
+            self.report({'WARNING'}, "{:s} {:s}".format(os.path.basename(refused[0][0]) or "This", refused[0][1]))
+        if len(refused) == len(paths):
             return {'CANCELLED'}
-        views.reference["path"] = self.filepath
         state.redraw()
         return {'FINISHED'}
 
 
 class ARATASI_OT_assistant_reference_clear(bpy.types.Operator):
-    """Take the reference picture away"""
+    """Take an attached file away, or all of them. The file itself stays where it is"""
     bl_idname = "aratasi.assistant_reference_clear"
-    bl_label = "Remove reference picture"
+    bl_label = "Take away"
     bl_options = {'INTERNAL'}
 
+    filepath: StringProperty(options={'SKIP_SAVE'})
+
     def execute(self, _context):
-        views.reference["path"] = ""
+        for path in [self.filepath] if self.filepath else attach.all_of(workplace()):
+            attach.remove(path, workplace())
         state.redraw()
         return {'FINISHED'}
 
@@ -912,7 +980,7 @@ def _set_accept(_self, value):
 
 @persistent
 def _file_opened(*_args):
-    reset()
+    reset_all()
 
 
 classes = (
@@ -955,7 +1023,7 @@ def register():
 
 
 def unregister():
-    reset()
+    reset_all()
     bpy.app.handlers.load_pre.remove(_file_opened)
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first

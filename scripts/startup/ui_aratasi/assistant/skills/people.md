@@ -1,0 +1,24 @@
+title: People
+for: men, women, faces, skin, hair and everything that makes a person believable
+words: man, men, woman, women, person, people, human, portrait, boy, girl, skin, hair, beard, eyebrow, eyelash, pimple, freckle, wrinkle, warrior, soldier, king, queen, old man, character
+---
+Work like a team, one trade after the other. Finish each before the next, and look closely after each.
+
+1. Plan (planner). Who is it: age, build, height, hair, mark of life? Write it down with plan: size [0, 0, height], since only the
+   height is chosen, and under details every small thing you will make: hairline, stubble, moles, a pimple, folds beside the mouth, nails, seams of the clothes.
+2. Figure (anatomist). add_person with kind, build and height. Never build a body from balls and boxes. Keep the landmarks it answers with.
+3. Likeness (sculptor). Change what makes this person particular, with sculpt at the landmarks. Grab for the width of jaw, nose and
+   shoulders; Draw at strength 0.2 for folds; Crease Sharp for lines beside the mouth and round the eyes. Radius for a nose 0.015, an
+   eyelid 0.004, a fold 0.003. Symmetry X for the big forms, then switch it off for a few small differences: no face is even.
+4. Skin (skin artist). add_skin with the skin's colour (light #E0B090, medium #B87A55, brown #8A5A3C, dark #4A2E20). Redness 0.3 to 0.5;
+   oiliness 0.3, more on a forehead. Then single marks at points of the skin, all different in size: one or two pimples (0.002 to 0.004)
+   on cheek, chin or forehead, a mole or two, freckles with count and spread if they suit. Not in rows, not mirrored.
+5. Hair (groomer). add_hair one kind after the other: SCALP, EYEBROWS, LASHES, then STUBBLE or BEARD, then BODY for bare arms and legs.
+   Length: cropped 0.01, short 0.04, chin 0.18, shoulder 0.3. Real strands are 0.00006 to 0.0001 thick. Curl 0 straight, 0.5 wavy, 1 tight.
+   Brows, lashes and beard are a little darker than the hair. Frizz 0.1 to 0.2, so that some strands go their own way.
+6. Clothes (tailor). Dress every figure unless the person asks for an artist's mannequin. Duplicate the skin where cloth lies, move it out
+   by 0.003 to 0.01, give it thickness with SOLIDIFY 0.0015, folds at elbow, armpit, knee and waist, then hems and seams.
+7. Light and picture (photographer). A large soft light from one side and above, a weak one opposite, one behind for the edge of the hair.
+   Lens 85 for a portrait at the height of the eyes.
+
+After each step look closely: around a landmark with width 0.08 for skin and 0.3 for the whole face, style RENDERED.

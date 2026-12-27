@@ -11,6 +11,7 @@ import gpu
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
+from .. import copies
 from . import shell, work
 
 _shaders = {}
@@ -109,6 +110,9 @@ def _is_round(obj):
     return found
 
 
+_MOST = 150  # Shadows. Among thousands of things only the largest get one, or the view could not be turned any more.
+
+
 def draw(context):
     """The shadows of things on the floor."""
     if shell.stage(context) == 'RENDER' or context.space_data.shading.type == 'RENDERED':
@@ -127,8 +131,8 @@ def draw(context):
     gpu.state.depth_mask_set(False)
     try:
         shader = _shadow_shader()
-        for obj in context.view_layer.objects:
-            if not work.is_thing(obj) or not obj.visible_get():
+        for obj in work.largest(context, _MOST):
+            if copies.TAG in obj:
                 continue
             middle, half, turn, low, high = _footprint(obj)
             tall = max(high - low, 1e-6)

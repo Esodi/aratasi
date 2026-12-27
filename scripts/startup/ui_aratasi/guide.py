@@ -14,7 +14,7 @@ import bpy
 from bpy.props import IntProperty
 from mathutils import Euler, Vector
 
-from . import lighting, materials, motion, quality, stages, state
+from . import lighting, materials, motion, quality, seldom, stages, state
 
 PROJECTS = (
     ('FURNITURE', "Furniture", "Make a chair"),
@@ -58,6 +58,17 @@ def box_mesh(name, boxes):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
     mesh.update()
+    # A whole picture on every side, the right way up.
+    places = mesh.uv_layers.new(name="UVMap").uv
+    for face in mesh.polygons:
+        axis = max(range(3), key=lambda i: abs(face.normal[i]))
+        across, up = ((1, 2), (0, 2), (0, 1))[axis]
+        turned = face.normal[axis] < 0 if axis != 1 else face.normal[axis] > 0
+        corners = [mesh.vertices[i].co for i in face.vertices]
+        low, high = ([f(c[i] for c in corners) for i in (across, up)] for f in (min, max))
+        for loop, corner in zip(face.loop_indices, corners):
+            u, v = ((corner[i] - l) / (h - l) if h > l else 0.0 for i, l, h in zip((across, up), low, high))
+            places[loop].vector = (1 - u if turned else u, v)
     return mesh
 
 
@@ -366,10 +377,9 @@ def is_done(context, index):
 
 
 def current_step(context):
-    for index in range(len(steps())):
-        if not is_done(context, index):
-            return index
-    return None
+    def first():
+        return next((index for index in range(len(steps())) if not is_done(context, index)), None)
+    return seldom.seldom("guide", first, state.data["project"], len(_ticked))
 
 
 def _frame_new(context, before):

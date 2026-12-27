@@ -38,6 +38,8 @@ DEFAULTS = {
     "assistant_model_kilo": "anthropic/claude-opus-5.6",
     "assistant_ask_first": False,
     "assistant_check": True,  # Test the work and let the assistant put right what is found, before it is finished.
+    "assistant_look": True,  # Show models that can see a picture after each turn that changed something.
+    "assistant_experts": True,  # Let detailed work be looked at again as one trade after the other would.
     "assistant_key": "",  # Encrypted on Windows, see assistant/keystore.py.
     "assistant_key_openrouter": "",
     "assistant_key_kilo": "",

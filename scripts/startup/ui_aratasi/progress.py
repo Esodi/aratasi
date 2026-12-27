@@ -5,15 +5,18 @@
 """What the assistant is doing, in a word or two, taken from the tools it really used."""
 
 import time
+import weakref
 
 _TOOLS = {
     "Modeling": ("add_object", "create_mesh", "create_surface", "update_object", "add_modifier", "select_mesh",
-                 "move_vertices", "place", "name_part"),
+                 "move_vertices", "place", "name_part", "combine", "repeat"),
+    "Making a figure": ("add_person",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
+    "Painting": ("paint",), "Drawing": ("draw",), "Reading": ("read_reference",),
     "Sculpting": ("sculpt",), "Animating": ("animate",), "Choosing materials": ("set_material", "edit_nodes"),
     "Lighting": ("set_lighting", "add_light"), "Placing the camera": ("set_camera",),
     "Preparing the picture": ("set_render",), "Looking at it": ("look", "get_scene"), "Checking": ("check_scene",),
-    "Measuring": ("measure", "compare", "calculate", "read_mesh"), "Looking things up": ("find_commands", "command_help", "get_settings",
-                                                                                             "list_files", "read_skill"),
+    "Planning": ("plan",), "Measuring": ("compare_picture", "measure", "compare", "calculate", "read_mesh"),
+    "Looking things up": ("find_commands", "command_help", "get_settings", "list_files", "read_skill"),
     "Bringing in a file": ("bring_file",),
     "Adjusting": ("set_settings",), "Tidying up": ("delete_objects",), "Taking a step back": ("undo",),
     "Running a script": ("run_python",),
@@ -25,11 +28,13 @@ _COMMANDS = {
     "node": "Choosing materials", "anim": "Animating", "action": "Animating", "graph": "Animating", "nla": "Animating",
     "pose": "Animating", "armature": "Rigging", "render": "Making the picture",
 }
-_LOOKING = {"Looking at it", "Checking", "Measuring", "Looking things up"}
+_LOOKING = {"Planning", "Looking at it", "Checking", "Measuring", "Looking things up"}
 _SHOWN = 6.0  # Seconds a finished step keeps its word, before it is thinking again.
 
-_now = {"request": None, "began": 0.0, "ended": 0.0, "step": 0, "since": 0.0, "words": "Thinking", "results": None,
-        "moved": False, "shown": False}
+_FRESH = {"request": None, "began": 0.0, "ended": 0.0, "step": 0, "since": 0.0, "words": "Thinking", "results": None,
+          "moved": False, "shown": False}
+_each = weakref.WeakKeyDictionary()  # What is remembered of each conversation.
+_now = dict(_FRESH)  # Of the one that was followed last.
 
 
 def words_for(name, arguments):
@@ -41,6 +46,8 @@ def words_for(name, arguments):
 
 def follow(session):
     """Keep up with ``session``. Returns ``(state, words, seconds, steps)``, or None before its first request."""
+    global _now
+    _now = _each.setdefault(session, dict(_FRESH))
     now = time.monotonic()
     log = getattr(session, "log", ())
     request = id(session), sum(kind == "you" for kind, _text in log)
@@ -70,6 +77,8 @@ def follow(session):
         words = "Waiting for your yes or no"
     elif session.held:
         words = "Waiting until you are done"
+    elif getattr(getattr(session, "provider", None), "waiting", False) is True:
+        words = "The service is busy, waiting to try again"
     elif session.status == "ready" and session.pending:
         words = words_for(session.pending[0].name, session.pending[0].input)
     else:
@@ -88,6 +97,53 @@ def first_look():
         return False
     _now["shown"] = True
     return True
+
+
+_AT_WORK = 3  # Lines of what it did last that stay in view while it works.
+
+
+def told(log, busy, opened=()):
+    """
+    A conversation as it is shown, without what repeats itself: ``(kind, text, index in the log)``.
+
+    The same line several times in a row is one line that says how often. What was done on the way to an answer is
+    one line, of the kind ``fold``, and follows in full if its index is in ``opened``. The last steps stay in view
+    during the work, and so does how it ended. ``earlier`` is an answer that a later one to the same request replaced.
+    """
+    rows, index = [], 0
+    while index < len(log):
+        kind, text = log[index][:2]
+        if kind not in {"action", "error"}:
+            later = kind == "assistant" and next((k for k, _t in log[index + 1:] if k in {"you", "assistant"}), "") == "assistant"
+            rows.append(("earlier" if later else kind, text, index))
+            index += 1
+            continue
+        first, lines = index, []
+        while index < len(log) and log[index][0] in {"action", "error"}:
+            if lines and lines[-1][:2] == list(log[index][:2]):
+                lines[-1][3] += 1
+            else:
+                lines.append([*log[index][:2], index, 1])
+            index += 1
+        if index == len(log) and busy:
+            keep = _AT_WORK
+        else:
+            ends = index == len(log) or log[index][0] == "you"
+            keep = int(ends and (lines[-1][0] == "error" or lines[-1][1].startswith("Checked")))
+        lines = [(kind, text if times == 1 else "{:s}, {:d} times".format(text, times), at) for kind, text, at, times in lines]
+        split = max(len(lines) - keep, 0)
+        if split > 2:
+            inside = log[first:lines[split][2] if split < len(lines) else index]
+            done = sum(kind == "action" and not text.startswith("Not as expected") for kind, text in inside)
+            failed = sum(kind == "error" for kind, _text in inside)
+            rows.append(("fold", "What it did: {:d} thing{:s}{:s}".format(
+                done, "" if done == 1 else "s", ", {:d} did not work".format(failed) if failed else ""), first))
+            if first in opened:
+                rows += lines[:split]
+        else:
+            rows += lines[:split]
+        rows += lines[split:]
+    return rows
 
 
 def duration(seconds):

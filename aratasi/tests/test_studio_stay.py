@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy
 
+import studio_driver
 from common import check
 from studio_driver import click, event, has, io, run, shot, until, window
 
@@ -103,6 +104,31 @@ def steps():
     state.data["guide"] = True
     canvas.redraw()
     yield 0.3
+
+    # While the small pictures of the list are made, nothing else may be missing from the screen.
+    import numpy
+    for number in range(9):
+        bpy.ops.mesh.primitive_uv_sphere_add(location=(number * 2, 0, 1))
+    state.data["project_panel"] = True
+    lost = []
+    for turn in range(9):
+        canvas.redraw()
+        yield 0.02
+        shot("list_{:d}".format(turn))
+        picture = bpy.data.images.load(os.path.join(studio_driver.OUT, "list_{:d}.png".format(turn)))
+        pixels = numpy.empty(len(picture.pixels), numpy.float32)
+        picture.pixels.foreach_get(pixels)
+        wide, high = picture.size
+        bpy.data.images.remove(picture)
+        x, y, w, h = next(zone.box for zone in io().zones if zone.id == "header")
+        lost.append(pixels.reshape(high, wide, 4)[int(y + h / 2), int(x + 6), :3].min() < 0.9)
+    from ui_aratasi.studio import thumbs
+    yield from until(lambda: len(thumbs._objects) >= 9 and not thumbs._asked, 4)
+    check("the studio is there while small pictures are made", not any(lost), lost)
+    check("and they are made", sum(found is not None for found in thumbs._objects.values()) >= 9 and not thumbs._asked, len(thumbs._objects))
+    state.data["project_panel"] = False
+    for obj in [o for o in bpy.context.scene.objects if o.name.startswith("Sphere")]:
+        bpy.data.objects.remove(obj)
 
     import glob
     import re

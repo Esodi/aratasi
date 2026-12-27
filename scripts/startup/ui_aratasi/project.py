@@ -15,7 +15,7 @@ import time
 
 import bpy
 
-from . import lighting, stages, state
+from . import desk, lighting, stages, state
 
 FOLDERS = ("Scenes", "Models", "Pictures", "Renders")  # What a new project starts with.
 
@@ -526,5 +526,7 @@ def rename(target, name):
         return "It is no longer there"
     if getattr(item, "library", None) is not None:
         return "It belongs to another file"
-    item.name = name
+    old, item.name = item.name, name
+    if isinstance(item, bpy.types.Object):
+        desk.renamed(old, item.name)
     return ""

@@ -7,8 +7,11 @@
 import math
 
 import bpy
+import numpy
 from bpy_extras import anim_utils
 from mathutils import Vector
+
+from . import copies, desk
 
 STYLES = (
     ('STEADY', "Steady", "The same speed all the way"),
@@ -57,7 +60,22 @@ def set_style(obj, style):
 READY_MADE = ('BOUNCE', 'HOP', 'SPIN', 'SWING', 'FLOAT', 'SHAKE', 'GROW')
 
 
+_EXACT = 20_000  # Points of a turned shape that are looked at one by one.
+
+
 def _bounds(obj):
+    if copies.TAG in obj:
+        reach = copies.reach(obj)
+        if reach is not None:
+            return reach
+    turn = obj.matrix_world.to_3x3()
+    if obj.type == 'MESH' and any(sum(abs(v) > 1e-6 * max(map(abs, row)) for v in row) > 1 for row in turn) and obj.mode == 'OBJECT' and \
+            0 < len(obj.data.vertices) <= _EXACT and not obj.modifiers and obj.data.shape_keys is None:
+        # The box of a thing that is turned, turned with it, is larger than the thing: a ball would grow by turning.
+        points = numpy.empty(len(obj.data.vertices) * 3, numpy.float32)
+        obj.data.vertices.foreach_get("co", points)
+        points = points.reshape(-1, 3) @ numpy.array(turn, numpy.float64).T
+        return Vector(points.min(axis=0)) + obj.matrix_world.translation, Vector(points.max(axis=0)) + obj.matrix_world.translation
     corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
     return Vector([min(c[i] for c in corners) for i in range(3)]), Vector([max(c[i] for c in corners) for i in range(3)])
 
@@ -74,10 +92,6 @@ def _whole(obj):
             Vector([max(high[i] for _low, high in boxes) for i in range(3)]))
 
 
-# Things that jumped when a script tied them to another: name -> (what they were tied to, where they were beside it).
-strays = {}
-
-
 def placed():
     """Where everything is and what it is tied to, to see later whether tying moved something."""
     bpy.context.view_layer.update()
@@ -86,15 +100,15 @@ def placed():
 
 def _differs(one, other):
     size = max(sum(abs(v) for v in row[:3]) for row in one) + one.translation.length
-    return any(abs(a - b) > 0.01 * size + 1e-4 for r1, r2 in zip(one, other) for a, b in zip(r1, r2))
+    return any(abs(a - b) > 0.01 * size + min(1e-4, 0.01 * size) for r1, r2 in zip(one, other) for a, b in zip(r1, r2))
 
 
 def is_astray(name):
     """Whether it still is not where it was beside what it was tied to."""
     obj = bpy.context.scene.objects.get(name)
-    if name not in strays or obj is None or obj.parent is None or obj.parent.name != strays[name][0]:
+    if name not in desk.now().strays or obj is None or obj.parent is None or obj.parent.name != desk.now().strays[name][0]:
         return False
-    return _differs(obj.parent.matrix_world @ strays[name][1], obj.matrix_world)
+    return _differs(obj.parent.matrix_world @ desk.now().strays[name][1], obj.matrix_world)
 
 
 def astray(before):
@@ -103,11 +117,11 @@ def astray(before):
     for name, (parent, matrix) in placed().items():
         if name not in before or not parent or parent == before[name][0] or parent not in before or not _differs(before[name][1], matrix):
             continue
-        strays[name] = parent, before[parent][1].inverted_safe() @ before[name][1]
+        desk.now().strays[name] = parent, before[parent][1].inverted_safe() @ before[name][1]
         if is_astray(name):
             found.append(name)
         else:
-            del strays[name]  # Both were moved, together.
+            del desk.now().strays[name]  # Both were moved, together.
     return found
 
 
@@ -118,14 +132,14 @@ def tie(obj, others):
     if frames:  # Where it stands when it is itself: something that grows is full size only at the end.
         scene.frame_set(frames[-1] if any(curve.data_path == "scale" for curve in fcurves(obj)) else frames[0])
     bpy.context.view_layer.update()
-    places = {other: (obj.matrix_world @ strays[other.name][1] if is_astray(other.name) and other.parent == obj
+    places = {other: (obj.matrix_world @ desk.now().strays[other.name][1] if is_astray(other.name) and other.parent == obj
                       else other.matrix_world.copy()) for other in others}
     for other, place in places.items():
         other.parent = obj
         other.parent_type = 'OBJECT'
         other.matrix_parent_inverse = obj.matrix_world.inverted_safe()
         other.matrix_basis = place
-        strays.pop(other.name, None)
+        desk.now().strays.pop(other.name, None)
     bpy.context.view_layer.update()
 
 
@@ -133,7 +147,7 @@ def left_behind(obj):
     """Smaller things that touch ``obj`` and would stay where they are when it moves, such as the legs of a seat."""
     family = _family(obj)
     low, high = _whole(obj)
-    near = 0.002 + 0.01 * max(high - low)
+    near = min(0.002, 0.05 * max(high - low)) + 0.01 * max(high - low)
     room = (high.x - low.x) * (high.y - low.y) * (high.z - low.z)
     found = []
     for other in bpy.context.scene.objects:
@@ -156,7 +170,7 @@ def _lowest(obj):
 
 def _under(obj, low, high):
     """How high the surface is that ``obj`` stands on or would fall on."""
-    reach = max((high - low).length, 1e-3)
+    reach = max((high - low).length, 1e-6)
     family = _family(obj)
     origin = Vector(((low.x + high.x) / 2, (low.y + high.y) / 2, low.z + reach * 1e-3))
     depsgraph = bpy.context.evaluated_depsgraph_get()

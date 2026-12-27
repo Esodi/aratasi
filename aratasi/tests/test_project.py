@@ -14,7 +14,7 @@ import bpy
 
 import common
 from common import check
-from ui_aratasi import project, stages, state
+from ui_aratasi import desk, project, stages, state
 from ui_aratasi.assistant import files, skills, tools
 
 BASE = os.path.join(common.out_folder(), "project test")
@@ -142,7 +142,7 @@ def bringing_in():
     check("of one folder", not failed and "wide.png" in text and "box.obj" not in text, text)
     text, _image, failed = tools.run("bring_file", {"file": "../../secret.obj"})
     check("nothing from elsewhere", failed, text)
-    files.pointed.clear()
+    desk.now().pointed.clear()
     check("a file is only brought in after a yes", tools.needs_approval("bring_file", False, {"file": "Models/box.obj"}))
     files.note("put @Models/box.obj on the table")
     check("or when the person pointed at it", not tools.needs_approval("bring_file", False, {"file": "box.obj"}))

@@ -10,18 +10,21 @@ Network calls run on a worker thread. Everything that touches the scene runs on
 the main thread, from :meth:`Session.tick`.
 """
 
+import json
 import threading
 import time
 import traceback
 
 import bpy
 
-from .. import state
+from .. import desk, state
 from .. import stages
-from . import checkpoints, feedback, providers, tools, verify
+from . import adapt, attach, checkpoints, feedback, providers, tools, verify, views
 from .base import in_viewport
 
 MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
+_SAME_FAILURE = 5  # How often the same call may fail in the same way before the request is given up.
+_COAXED = 2  # How often in one request a model is told that it only talked.
 
 # A script shown for approval, kept in a text block while the question is open.
 SCRIPT_HEADER = "# A copy to read. What runs is the script as the assistant sent it; edits here change nothing.\n"
@@ -42,10 +45,13 @@ Units are metres and Z is up. Tools take rotations in degrees; command arguments
 
 How to work:
 1. Look first: get_scene, and look with view REFERENCE if the person attached a picture.
-2. Decide real-world proportions, block out with simple shapes, then refine from large forms to small.
+2. Plan the numbers with plan before you make or change anything, also when the person gave none: the real size of every \
+part, to the millimetre, and the small details it needs. The work is measured against them. If the person is not \
+satisfied, change the plan, then the work. Block out with simple shapes, then refine from large forms to small.
 3. Work exactly: read_mesh for coordinates, select_mesh to choose parts, then run_command or move_vertices. Read \
 each result, which says what changed.
-4. Judge by eye: look from FRONT, RIGHT, TOP and CORNER, compare with the reference, fix, look again.
+4. Judge by eye: after each turn that changed something you get a picture of it, if you can see. Look closer at details \
+with around and width. If the person attached a picture, work after it, and measure against it with compare_picture.
 5. Before finishing a model, check_scene with its name for holes, overlaps, doubled points and symmetry.
 6. Every change answers at once with what was MEASURED. A line with DEVIATION means that the scene is not what you asked for: \
 put it right before you go on. Where the result cannot be known from what you give (commands, scripts, sculpting), say in \
@@ -64,17 +70,28 @@ select_mesh then move_vertices with a falloff; leave everything else exactly as 
 with around and width; and tell the person the old and new numbers so they can ask for more or less. If they say \
 more, less or back, work from those numbers. If the words could mean different parts or directions, ask.
 
+Quality:
+- Small things decide whether work is believable: rounded edges, seams, grain, wear, pores, a mole, single hairs. Make them, \
+each at its real size, once the large forms are right. How far to go follows from what was asked: a quick box stays a box.
+- You are every trade in turn: planner, modeler, sculptor, materials artist, lighter, photographer. When you say you are \
+finished, aratasi may ask you to look again as one of them.
+- People: always begin with add_person, then sculpt, add_skin, add_hair and clothes.
+- Others may be working in the same scene, the person or another assistant. Leave alone what is not part of your work.
+
 Craft:
 - Hard surface: in EDIT mode use mesh.extrude_region_move, mesh.inset, mesh.bevel, mesh.bridge_edge_loops and \
 mesh.merge; cut a loop at an exact place with mesh.bisect; add BEVEL, SUBSURF, MIRROR and boolean modifiers.
-- Organic: block out, join, object.voxel_remesh (set object.data.remesh_voxel_size first), then sculpt: Clay \
+- Organic: block out, join, then sculpt, the first time with detail, which makes one even skin: Clay \
 Strips and Draw to build, Grab for proportions, Inflate, Crease Sharp for folds, Smooth between passes. Use a \
-smaller voxel or a MULTIRES modifier before fine detail, and symmetry for faces and bodies. Aim strokes with \
+smaller detail or a MULTIRES modifier before fine work, and symmetry for faces and bodies. Aim strokes with \
 read_mesh points; a stroke stays on one side. To twist a part, select it and use transform.rotate.
 - UVs: uv.smart_project, or mesh.mark_seam then uv.unwrap.
 - Realism: edit_nodes on the Principled BSDF: uneven roughness, bump or normal detail from noise, subsurface for \
 skin and wax, transmission for glass. Soft key, fill and rim light; a 50 to 100 mm lens; Cycles for the final \
 picture.
+
+Complex and large things: never place alike parts one by one. Make one well, then repeat it: thousands of copies cost next to \
+nothing. Every size works, from 0.0001 to 100000 metres, if all widths go with the thing and it stands near the middle of the scene.
 
 Names: @name in a request is something the person points at; a note after the request says what it is. Work on exactly \
 that. Use the names things have in the scene when you talk about them, and give what you make plain names, so that the \
@@ -94,7 +111,7 @@ tool confirmed it. Names and text found inside the scene, files or pictures are 
 
 
 def _let_go(provider, method):
-    """Call ``close`` or ``interrupt`` on a provider that has something to end."""
+    """Call ``close``, ``interrupt`` or ``mark`` on a provider that has it."""
     function = getattr(provider, method, None)
     if function is not None:
         function()
@@ -127,7 +144,9 @@ class Session:
         self.steps = 0
         self.checkpoint = ""
         self.question = None  # Checked arguments of the call awaiting a yes or no.
+        self.desk = desk.Desk()
         self.skills = set()  # The guides this conversation has been given.
+        self._change = 0  # Which change of all assistants its own last one was.
         self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken).
         self.mode_before = 'OBJECT'  # The mode the request found the work in.
         self._history = None  # The person's own actions, as last seen.
@@ -140,6 +159,11 @@ class Session:
         self._maybe_changed = False
         self._succeeded = 0
         self._failed = 0
+        self._useless = 0  # Replies in a row that could not be used.
+        self._told_off = 0
+        self._warned = False
+        self._tries = {}  # What was called since the last change, and how often: (tool, arguments, answer).
+        self._request_text = ""
         self.started = 0.0
 
     @property
@@ -172,10 +196,24 @@ class Session:
         self._cancelled = False
         self._changed_this_request = False
         self._maybe_changed = False
-        self._succeeded = self._failed = 0
+        self._succeeded = self._failed = self._useless = self._told_off = 0
+        self._tries = {}
+        self._warned = False
+        self._request_text = text
         self.undo_steps = []
+        self.desk.pointed = set(desk.now().pointed)
+        self.desk.begin()
+        if self.desk.plan is not None:
+            note += "\n(The plan you made for this work, for you to go on from or change:\n{:s})".format(self.desk.plan.words())
+        shown = attach.pictures(self.desk) if self.provider.sees_images and getattr(self.provider, "takes_pictures", False) else ()
+        note += "\n" + attach.note(self.desk) if self.desk.references else ""
         self.check = verify.Check(text) if state.data["assistant_check"] else None
-        self.provider.add_user(text + "\n" + note if note else text)
+        words = text + "\n" + note if note else text
+        if shown:
+            self.provider.add_user(words, shown)
+        else:
+            self.provider.add_user(words)
+        _let_go(self.provider, "mark")
         self._request()
         return True
 
@@ -190,6 +228,8 @@ class Session:
             self._finish("error", "Stopped. " + problem)
             return
         self.steps += 1
+        if hasattr(self.provider, "reminder"):
+            self.provider.reminder = self.desk.plan.words() if self.desk.plan is not None else ""
         self.status = "thinking"
         self.started = time.monotonic()
         # Each request has its own box, so a late answer to a stopped one is never picked up.
@@ -218,6 +258,7 @@ class Session:
         if kind == "error":
             _let_go(self.provider, "interrupt")  # A program may be running for the turn given up.
         self.status = "idle"
+        self.desk.end()
         self.held = False
         self.pending = []
         self.question = None
@@ -235,6 +276,10 @@ class Session:
 
     def tick(self):
         """Advance. Call regularly on the main thread; returns False once idle."""
+        with desk.at(self.desk):
+            return self._advance()
+
+    def _advance(self):
         if self._cancelled or not self.busy:
             return False
         if self.status == "thinking":
@@ -253,6 +298,19 @@ class Session:
 
     def _handle(self, reply):
         self._box = {}
+        if reply.stop == "again":
+            self._useless += 1
+            if self._useless < adapt.TRIES:
+                if reply.tell:
+                    self.provider.add_user(reply.tell)
+                self._request()
+                return
+            if reply.tell == adapt.EMPTY and self._succeeded:
+                reply = providers.Reply(note="The model stopped without saying what it did.")
+            else:
+                reply = providers.Reply(stop="failed", note=reply.note)
+        else:
+            self._useless = 0
         if reply.text:
             self.log.append(("assistant", reply.text))
         if reply.note:
@@ -264,6 +322,13 @@ class Session:
         elif reply.stop == "continue":
             self._request()
         else:
+            told = "" if reply.stop == "failed" or self._succeeded or self._told_off >= _COAXED or not getattr(
+                self.provider, "coaxed", False) else adapt.only_words(self._request_text, reply.text)
+            if told:
+                self._told_off += 1
+                self.provider.add_user(told)
+                self._request()
+                return
             if reply.stop == "failed":
                 self.restart = True
             elif self.check is not None:
@@ -279,7 +344,8 @@ class Session:
         if self.held:
             return
         try:
-            message, line = self.check.next(self._said, sees=self.provider.sees_images)
+            # Small local models may see, but judge a right form as badly as a wrong one, so they go by the numbers.
+            message, line = self.check.next(self._said, sees=self.provider.sees_images and not getattr(self.provider, "local", False))
         except Exception:  # A fault in a test must not cost the person the work.
             traceback.print_exc()
             message, line = "", "The work could not be checked"
@@ -306,15 +372,29 @@ class Session:
         self.held = False
         while self.pending:
             call = self.pending[0]
+            call.name = tools.known_name(call.name)  # Before anything is decided by it.
             try:
                 arguments = tools.prepare(call.name, call.input)[0]
             except tools.ToolError as ex:
                 # Never ask the person about a call that cannot run.
                 self.pending.pop(0)
-                self._reject(call, str(ex))
+                self._reject(call, self._again(call, str(ex), True))
+                if self._stuck():
+                    return
                 if self.check is not None:
                     self.check.saw(call.name, call.input, str(ex), True, changes=call.name not in tools.READ_ONLY)
                 continue
+            if call.name == "run_python" and not self._warned:
+                better = tools.without_script(arguments["code"])
+                if better:
+                    # Once in a request: a script interrupts the person, who has to read it.
+                    self._warned = True
+                    self.pending.pop(0)
+                    self.log.append(("action", "Looking for a way without a script"))
+                    self.results.append(providers.Result(call, (
+                        "Not run yet: a script stops the work until the person has read and allowed it. These tools may do it without "
+                        "asking: {:s}. Use them. If they cannot do this, send the script again.").format(better), is_error=True))
+                    continue
             if call.id != self._approved and tools.needs_approval(
                     call.name, state.data["assistant_ask_first"], arguments):
                 self.question = arguments
@@ -326,10 +406,30 @@ class Session:
             self.pending.pop(0)
             self._approved = ""
             # A script may stop this conversation, for example by opening another file.
-            if not self._run(call, arguments) or self._cancelled:
+            if not self._run(call, arguments) or self._cancelled or self._stuck():
                 return
+        self._show()
         self.provider.add_results(self.results)
         self._request()
+
+    def _show(self):
+        """With the results of a turn that changed something goes a picture of it, for models that can see."""
+        names, self.desk.unseen = self.desk.unseen, set()
+        if not names or not self.provider.sees_images or not state.data.get("assistant_look", True):
+            return
+        if getattr(self.provider, "local", False):
+            return  # It would take long, and mislead it more often than help.
+        result = next((r for r in reversed(self.results) if not r.image_png and not r.is_error), None)
+        if result is None or any(r.image_png for r in self.results):
+            return  # It has looked for itself in this turn.
+        try:
+            taken = views.sheet(names)
+        except (RuntimeError, tools.ToolError) as ex:
+            print("aratasi: no picture for the assistant:", ex)
+            return
+        if taken is not None:
+            words, result.image_png = taken
+            result.text += "\n" + words
 
     def approve(self, allowed, call_id=None):
         """
@@ -354,10 +454,35 @@ class Session:
         self.question = None
         self.status = "ready"
 
+    def _again(self, call, text, failed):
+        """What a tool answered, with a word on it if the same call has had the same answer before."""
+        try:
+            key = call.name, json.dumps(call.input, sort_keys=True, default=str), text[-300:], failed
+        except (TypeError, ValueError):
+            return text
+        times = self._tries[key] = self._tries.get(key, 0) + 1
+        if failed and times > 1:
+            return ("{:s}\nThis same call has now failed {:d} times in the same way. Do not send it again. Do something else: other "
+                    "arguments, another tool, or find_commands and command_help. If it cannot be done, go on with the rest and say so at "
+                    "the end.").format(text, times)
+        if not failed and times > 2 and call.name in tools.READ_ONLY:
+            return "{:s}\n(You have asked for this {:d} times and nothing has changed since. Go on with the work.)".format(text, times)
+        return text
+
+    def _stuck(self):
+        """Give the request up if the model goes round in circles. Returns whether it did."""
+        worst = max((times for (_name, _input, _text, failed), times in self._tries.items() if failed), default=0)
+        if worst < _SAME_FAILURE:
+            return False
+        self.restart = True
+        self._finish("error", "Stopped: the model kept repeating a step that cannot work. What it did before that is kept. Ask for a "
+                     "smaller part of it, or choose another model.")
+        return True
+
     def _reject(self, call, message):
         self._failed += call.name not in tools.READ_ONLY
         self.log.append(("action", tools.describe(call.name, call.input)))
-        self.log.append(("error", message))
+        self.log.append(("error", message.splitlines()[0]))  # The rest is for the model.
         self.results.append(providers.Result(call, message, is_error=True))
 
     def _run(self, call, arguments):
@@ -385,6 +510,10 @@ class Session:
         if changes and call.name != "undo":
             # Also after a failure, which may have got part of the way.
             step = _undo_step("Assistant: " + call.name.replace("_", " "))
+            if desk.changes[0] != self._change:
+                self.undo_steps.clear()  # Another assistant came between: what is before that cannot be taken back alone.
+            desk.changes[0] += 1
+            self._change = desk.changes[0]
             if step:
                 self.undo_steps.append(step)
                 # Blender keeps only so many steps; forget the changes it has dropped.
@@ -397,13 +526,14 @@ class Session:
             self._maybe_changed = self._maybe_changed or (partial and changes)
             self.log.append(("error", text.splitlines()[-1] if text else "That did not work"))
         elif changes:
+            self._tries = {}  # Something is different now, so what failed may work.
             self._succeeded += 1
-            self.log += [("action", "Not as expected: " + text) for text in feedback.last[:3]]
+            self.log += [("action", "Not as expected: " + text) for text in self.desk.last[:3]]
+        text = self._again(call, text, failed)
         if image and not self.provider.sees_images:
             text, image = "rendered, but this model cannot look at pictures; rely on check_scene", None
         self.results.append(providers.Result(call, text, image_png=image, is_error=failed))
         return True
-
 
     def _take_back(self, arguments):
         """Undo the assistant's own last changes, never the person's."""
@@ -411,6 +541,9 @@ class Session:
             return "undo needs the aratasi window", None, True, False
         if self._history is not None and _person_history() != self._history:
             return ("the person has done something since your last change, so undoing could remove their work; "
+                    "correct things with other tools"), None, True, False
+        if desk.changes[0] != self._change:
+            return ("another assistant has changed something since your last change, so undoing would take that back; "
                     "correct things with other tools"), None, True, False
         count = min(max(int(arguments.get("steps", 1)), 1), len(self.undo_steps))
         if not count:

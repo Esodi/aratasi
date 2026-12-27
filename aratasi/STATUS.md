@@ -7,10 +7,9 @@ Double-click **`aratasi-launcher.exe`** in the folder `aratasi-preview`, which i
 It is aratasi with its own name, icon, splash picture and interface. It keeps its settings in
 `%APPDATA%\Aratasi`, separate from your Blender.
 
-**One shortfall: no OptiX.** Your RTX 3060 renders through the older CUDA path, which is usually a good deal
-slower. The cloud build did not have NVIDIA's OptiX headers. I have changed the build file to fetch them, but
-that only takes effect, and can only be tested, with the next build. AMD ray tracing and Intel graphics cards
-are not switched on either.
+**OptiX works since the second build.** Your RTX 3060 can render through it. A small test picture took as long as with
+CUDA (about 1 second) and looked the same; the gain shows in large scenes. AMD ray tracing and Intel graphics cards are not
+switched on.
 
 ## The assistant
 
@@ -85,7 +84,8 @@ When the assistant says it has finished, aratasi does not take its word for it:
 
 1. **Tests.** The scene is measured. Does something hang in the air, sink into what carries it, or reach under the floor?
    Is a shape inside out, or made twice? Does it move if movement was asked for? Did anything change that was not meant?
-   Did "a bit" become a lot? Did a step fail without being done another way?
+   Did "a bit" become a lot? Did a step fail without being done another way? Would it fall over? Is a part where nobody can
+   see it, or a tool left behind that only cut a hole?
 2. **Repair.** What is found goes back to the assistant with the numbers, and the tests run again. At most three times.
 3. **Comparing.** It gets a measured list of what it made and compares it with your request. A model that sees pictures
    also looks at it from several sides. If it changes something, the tests run again.
@@ -94,6 +94,52 @@ When the assistant says it has finished, aratasi does not take its word for it:
 The tests know shapes, places and movement. They do not know taste: whether a face looks like the person you had in mind
 is for you to say. Each round is one more request to the model, which costs time, or money with a paid one. The switch is
 *Check its own work* in the assistant's settings.
+
+### Any size, any number of parts
+
+Tested from a table 0.8 mm wide to one 80 km wide: building, cutting, painting, measuring, the tests of the work, pictures
+and the camera give the same result at every size. Brush strokes were tested on lumps of 4 mm, 40 cm and 800 m, with the same
+form to four digits. `repeat` makes up to 200,000 copies at once; above 400 they are one light object. Among 3,000 separate
+objects a step takes a fraction of a second, and work on a shape of a million points a few seconds. 720 windows on the four
+sides of a tower are one step, and so are 625 holes in a sheet. Copies that were set out together are judged and changed together,
+and frames and panes stay in line. With 3,000 things on the screen the studio draws about 25
+pictures a second on your PC.
+
+Where it ends:
+
+- Positions are stored with about seven digits. A ring 4 km from the middle of the scene loses its form, a house does not. The
+  tests say so when it happens; fine work belongs near the middle.
+- One shape can have about 4 million points. Finer relief belongs in bump, or in a separate object where it is seen.
+- One layer of paint has at most 4096 by 4096 pixels. On a field of 2 km that is half a metre for each, and aratasi says so.
+- How well a complex thing is designed depends on the model. The tools make its work exact, not its ideas good.
+
+### Every model has every tool
+
+All seven ways to run it get the same 45 tools. Most are quick ones for common work. Three pairs open up the rest of
+the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
+(about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
+aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
+preferences ask you first.
+
+What a model or its service cannot do is made up for in `ui_aratasi/assistant/adapt.py`:
+
+| Limit | What aratasi does |
+|---|---|
+| A local model forgets the beginning of a long job | Shortens the oldest steps. Your request, the instructions and the plan always stay |
+| Too small a memory, or no use of tools at all | Says so at once and asks for another model |
+| A service is busy | Waits and asks again, up to three times; not when a daily limit or the credit is used up |
+| A service does not take the way a tool is described | Describes all tools more plainly and reads the answers accordingly |
+| Tool answers over 10,000 characters are cut by some programs | Keeps every answer shorter, and says how to get the rest |
+| A call written as text, misnamed, or with numbers as words | Reads what can only be meant one way; else says what the tool takes |
+| A reply that is cut off, garbled or empty | Tells the model what was wrong and lets it go on, three times at most |
+| It only says what it will do, or claims what it did not | Is told so, twice at most |
+| The same step fails again and again | Is told to do it another way, and stopped at the fifth time |
+| It writes a script where a tool would do, which interrupts you | Is told once which tool does it |
+| It gives a new name where the object is meant | The object is found, or the names there are are listed |
+| A command needs another mode | Goes to that mode, or says what is active and what is missing |
+| Commands made for a mouse, or that crash without a value | Are refused, with what to use instead |
+
+This makes weak models dependable, not clever: how good the result looks still depends on the model.
 
 ### What it can do now
 
@@ -134,9 +180,11 @@ change* if you want to approve everything.
 Menus, tooltips, settings, messages and reports now say **aratasi**. This needs no new build; restart aratasi.
 The helper scripts beside the program are renamed too (they were also broken: they started a missing `blender.exe`).
 
-**Waits for the next build** (compiled text): the version shown for recent files, the old-processor and unsupported
+**New with the second build** (compiled text): the version shown for recent files, the old-processor and unsupported
 graphics card messages, file-type errors and the thumbnail handler, the animation player's title, and the default
-asset folder, which becomes `Documents\aratasi\Assets` for new setups.
+asset folder, which is `Documents\aratasi\Assets` for new setups.
+
+**Waits for the next build**: two lines in the console window, when aratasi starts without a window and when it closes.
 
 **Left as it is, on purpose:**
 
@@ -152,23 +200,29 @@ asset folder, which becomes `Documents\aratasi\Assets` for new setups.
 
 ## Version 1.0.0
 
-The About window says 1.0.0. The corner of the splash picture and the window title still say 5.2.6, because
-those are compiled: they change with the next build. Changes are listed in `aratasi/CHANGELOG.md`. The tag
+The About window, the window title, the splash picture and the file properties of both programs say 1.0.0, with
+Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. The tag
 `v1.0.0` is on your PC only.
 
 ## Where things stand
 
-- The cloud build succeeded (1 hour 40 minutes): https://github.com/Esodi/aratasi/actions/runs/51953739067
-- It was built from what GitHub had (the rename and the build workflow). I added the new interface and the
-  graphics card kernels (from the official Blender 5.2.6) to the copy on your PC.
-- On a test copy with everything above: actions 117, assistant 296, project and skills 95, movements 24, wording 13,
-  plain screens 17, sculpting and undo 51, and the studio 240 in five parts, all passed. The studio's tests use a simulated mouse
-  and keyboard in a real window, also at 1100 by 700.
-- Earlier, a local model (gemma4) did a real request correctly, and a small CUDA render ran on the RTX 3060.
+- The second cloud build succeeded (1 hour 38 minutes): https://github.com/Esodi/aratasi/actions/runs/52121072752
+- It was built from what GitHub had, which is everything up to the layout choice at the first start. The graphics card kernels in
+  the copy on your PC are from the official Blender 5.2.6.
+- With the new program and everything above, all passed. Without a window: actions 117, assistant 305, adapting to weak models 105,
+  services 122, reach of the tools 49, plans 51, feedback 68, tests of the work 107, any size 207, people 44, sight 41, project and
+  skills 97, movements 33, wording 13. In a real window, with a simulated mouse and keyboard, also at 1100 by 700: the studio 319
+  in seven parts, sculpting and undo 62, plain screens 17.
+- A small local model (gemma4) was given two real jobs several times, a tower with windows and a ring with stones. Each run
+  showed where the tools misled it, and that was put right. It now mostly finishes by itself, in three to seven minutes on your
+  PC, and the main sizes were right each time. Details still go wrong in most runs, such as stones that stand 0.75 mm off the
+  ring, so look at its work. A stronger model should do better, but that is untested: no online AI was asked, because that would
+  have used your account.
+- Small renders ran on the RTX 3060, with CUDA and with OptiX.
 - **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last
   Session*, which Blender and aratasi share. It held a test scene afterwards. Tests now use a folder of their own.
-- All later work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me
-  not to.
+- GitHub has everything up to the layout choice at the first start (27 December). What came after it is committed on your PC
+  only, on branch `aratasi`, until you say that I may push again.
 - The copy takes 0.8 GB. Your C: drive is nearly full (about 3.4 GB free).
 
 ## What you get
@@ -251,7 +305,7 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 ## Waiting for you
 
 1. Try it and tell me what feels wrong.
-2. Say when I may push. A push also starts a new cloud build, which should add OptiX.
+2. Say when I may push what is new. A push also starts a new cloud build.
 3. If you want the assistant checked with Claude, add your API key in its panel.
 4. The logo and branding have not had your approval yet.
 
@@ -262,6 +316,9 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_load.py
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_actions.py
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_assistant.py
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_reach.py              # one job from every area, through the tools
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_adapt.py              # forgetful, clumsy, busy and picky models
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_scale.py              # a millimetre to 100 km, thousands of parts
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_stages.py -Window   # clay to a finished picture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_places.py -Window   # workshop, files, assistant

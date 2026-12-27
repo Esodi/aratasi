@@ -442,6 +442,8 @@ class Ui:
             offset = furthest
         offset = min(max(offset, 0.0), furthest)
         io.scrolls[id] = offset
+        if stick and offset >= furthest:
+            io.scrolls[id + ":end"] = True  # The end came into view because the list got shorter.
 
         def scroll(steps):
             moved = min(max(io.scrolls.get(id, 0.0) + steps * 48 * self.s, 0.0), furthest)

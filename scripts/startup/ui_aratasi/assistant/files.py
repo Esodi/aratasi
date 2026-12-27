@@ -7,12 +7,12 @@ The project folder for the assistant. It learns names from the folder the person
 beyond it, and a file only comes into the scene if the person pointed at it or says yes.
 """
 
+import os
+
 import bpy
 
-from .. import project
+from .. import desk, project
 from .base import ToolError, find_mesh, one_line
-
-pointed = set()  # The files named with an @ in the present request.
 
 
 def _entry(text):
@@ -51,19 +51,31 @@ def size(count):
 
 def asks(args):
     """Whether bringing this file in needs a yes: not if the person pointed at it in this request."""
+    if _attached(args.get("file", "")):
+        return False  # The person gave it to this conversation.
     entry = project.find_file(args.get("file", ""))
-    return entry is not None and entry.path not in pointed
+    return entry is not None and entry.path not in desk.now().pointed
+
+
+def _attached(text):
+    """The way to an attached file, or an empty text."""
+    from . import attach
+    try:
+        return attach.path_of(text) if str(text).strip() else ""
+    except ToolError:
+        return ""
 
 
 def bring_file(args):
-    entry = _entry(args["file"])
-    if not project.can_bring(entry.kind):
-        raise ToolError("a {:s} cannot be put into the scene".format(project.words_for(entry.kind)))
+    path = _attached(args["file"]) or _entry(args["file"]).path
+    kind = project.kind_of(path)
+    if not project.can_bring(kind):
+        raise ToolError("a {:s} cannot be put into the scene".format(project.words_for(kind)))
     try:
-        names = project.bring(entry.path)
+        names = project.bring(path)
     except RuntimeError as ex:
-        raise ToolError(one_line(str(ex).replace(project.root(), ""))[:300]) from None
-    return "brought in from {:s}: {:s}".format(one_line(project.relative(entry.path)), ", ".join(names[:40]))
+        raise ToolError(one_line(str(ex).replace(os.path.dirname(path), "").replace(project.root() or "\0", ""))[:300]) from None
+    return "brought in from {:s}: {:s}".format(one_line(os.path.basename(path)), ", ".join(names[:40]))
 
 
 def name_part(args):
@@ -80,13 +92,13 @@ def name_part(args):
 
 def note(text):
     """What the model needs to know about what the person points at in ``text``, and what is chosen."""
-    pointed.clear()
+    desk.now().pointed.clear()
     bpy.context.view_layer.update()  # Or what was deleted a moment ago would still be among the objects, as nothing.
     lines = []
     for target in project.mentions(text)[:12]:
         lines.append("@{:s} is {:s}.".format(one_line(target.label), project.describe(target)))
         if target.path and target.kind != 'FOLDER':
-            pointed.add(target.path)
+            desk.now().pointed.add(target.path)
     chosen = [obj.name for obj in bpy.context.view_layer.objects if obj.select_get()][:12]
     if chosen:
         lines.append("Chosen in the scene now, and meant by words like it or this: {:s}.".format(

@@ -14,7 +14,7 @@ import bpy
 
 import common
 from common import check
-from ui_aratasi import state
+from ui_aratasi import desk, state
 from ui_aratasi.assistant import agent, feedback, providers, tools, verify
 
 
@@ -22,7 +22,7 @@ def empty():
     common.new_file()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
-    feedback.open_deviations.clear()
+    desk.now().deviations.clear()
 
 
 def run(tool, /, **arguments):
@@ -71,7 +71,7 @@ def as_asked():
         check("{:s} is measured and as asked".format(what), "MEASURED, all" in text and "DEVIATION" not in text, text)
     check("the numbers are in it", "size [1, 1, 1] -> [2, 1, 0.5]" in said["size"] and "now from z 0 to z 0.5" in said["size"], said["size"])
     check("a look changed is told too", "material Colour #336699" in said["set_material"], said["set_material"])
-    check("nothing is open", not feedback.open_deviations, feedback.open_deviations)
+    check("nothing is open", not desk.now().deviations, desk.now().deviations)
 
 
 def not_as_asked():
@@ -79,11 +79,11 @@ def not_as_asked():
     run("add_object", shape="PLANE", name="Sheet", size=[1, 1, 0], location=[0, 0, 0])
     text = run("update_object", name="Sheet", size=[1, 1, 0.1])
     check("a flat thing does not get thick", "DEVIATION" in text and "Sheet height: expected 0.1, measured 0 (0.1 too little)" in text, text)
-    check("it is kept for the end", ("open", "Sheet", "height") in feedback.left_open(), feedback.open_deviations)
+    check("it is kept for the end", ("open", "Sheet", "height") in feedback.left_open(), desk.now().deviations)
     run("update_object", name="Sheet", size=[2, 2, 0])
     check("and is still open after another change", ("open", "Sheet", "height") in feedback.left_open())
     run("add_modifier", name="Sheet", kind="SOLIDIFY", amount=0.1)
-    check("until it is put right", not feedback.left_open(), feedback.open_deviations)
+    check("until it is put right", not feedback.left_open(), desk.now().deviations)
 
     text = run("set_render", width=20000)
     check("a value that was cut down is told", "picture width: expected 20000, measured 8192" in text, text)

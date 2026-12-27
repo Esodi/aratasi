@@ -14,16 +14,18 @@ import math
 import os
 import re
 import time
+import weakref
 
 import bpy
 
 from .. import assistant, progress, project, state
-from ..assistant import checkpoints, keystore, providers, views
+from ..assistant import checkpoints, keystore, providers
 from . import look, paint, parts, shell, ui
 from .ui import io
 
 _read = {"call": ""}  # The question whose script was scrolled through to its end.
 _problem = {"text": ""}
+_opened = weakref.WeakKeyDictionary()  # Of each conversation, the lines that were opened to be read in full.
 _names = {"typed": None, "since": 0.0, "found": []}  # What the letters after an @ may mean.
 
 _IDEAS = {
@@ -171,18 +173,91 @@ def column(drawn):
     drawn.sign("talk.close", right - 66 * s, top - 46 * s, 30 * s, "close", parts._toggle_assistant, tip="Close the assistant")
     drawn.sign("talk.setup", right - 98 * s, top - 46 * s, 30 * s, "gear", lambda c: io.toggle("talk"), on=io.open == "talk",
                tip="Where it runs, which model, when it asks")
-    if current is not None and not current.busy:
-        drawn.sign("talk.new", right - 130 * s, top - 46 * s, 30 * s, "plus", lambda c: bpy.ops.aratasi.assistant_new(),
-                   tip="Start a new conversation")
+    if current is not None:
+        drawn.sign("talk.new", right - 130 * s, top - 46 * s, 30 * s, "plus", lambda c: _show(None),
+                   tip="Start another conversation. This one goes on with its work, and both work in your scene")
     _runs_on(drawn, inner - 6 * s, top - 76 * s, width + 12 * s)
+    crew = assistant.conversations()
+    if crew:
+        top -= _tabs(drawn, inner - 6 * s, top - 84 * s, width + 12 * s, crew, current)
 
     box = floor = _prompt(drawn, inner - 6 * s, bottom + 12 * s, width + 12 * s, current)
+    floor = _attached(drawn, inner - 6 * s, floor, width + 12 * s)
     if current is not None and current.status == "approval" and current.pending:
         floor = _question(drawn, inner - 6 * s, floor + 10 * s, width + 12 * s, top - 158 * s, current)
     elif current is not None and current.busy:
         floor = _working(drawn, inner, floor + 6 * s, width, current)
     _messages(drawn, x + 6 * s, floor + 8 * s, w - 12 * s, top - 86 * s - floor - 8 * s, inner, width, current)
     _suggestions(drawn, inner - 6 * s, box, width + 12 * s)
+
+
+def _show(conversation):
+    if ui.io.focus == "talk.prompt":
+        ui.stop_typing()
+    assistant.show(conversation)
+    _problem["text"] = ""
+    io.scrolls.pop("talk", None)
+    io.scrolls["talk:end"] = True
+
+
+def _forget(_context):
+    """Close the shown conversation and bring another one into view."""
+    assistant.reset()
+    left = assistant.conversations()
+    _show(left[-1] if left else None)
+
+
+def _tabs(drawn, x, top, w, crew, current):
+    """A tab for each conversation, with a dot that says how it is getting on. Returns the height used."""
+    p, s = drawn.p, drawn.s
+    shown = [*crew, *([] if current is not None else [None])]
+    gap, high = 5 * s, 26 * s
+    across = 2 if len(shown) in {2, 4} else 3  # In rows, so that the names can be read.
+    each = min((w - gap * (across - 1)) / across, 170 * s)
+    rows = math.ceil(len(shown) / across)
+    for index, one in enumerate(shown):
+        left, y, on = x + index % across * (each + gap), top - high - index // across * (high + gap), one is current
+        title = getattr(getattr(one, "desk", None), "title", "") or "Conversation" if one is not None else "New"
+        waits = one is not None and one.status == "approval"
+        tip = title + (": it has a question for you" if waits else ": working" if one is not None and one.busy else "")
+        hover = drawn.zone("talk.tab{:d}".format(index), left, y, each, high, click=lambda c, one=one: _show(one), tip=tip)
+        p.rect(left, y, each, high, "tint" if on else "hover" if hover else "well", 10 * s)
+        busy = one is not None and one.busy
+        p.rect(left + 9 * s, y + 9.5 * s, 7 * s, 7 * s, "bad" if waits else "accent" if busy else "paper", 3.5 * s,
+               edge="bad" if waits else "accent" if busy else "quiet", edge_width=1.3 * s)
+        room = each - 24 * s
+        if on and one is not None and not one.busy and each > 60 * s:
+            room -= 22 * s
+        if room > 14 * s:
+            p.text(left + 21 * s, y + 9 * s, title, 12, "ink", bold=on, width=room)
+        if on and one is not None and not one.busy and each > 60 * s:
+            drawn.sign("talk.forget", left + each - 24 * s, y + 2 * s, 22 * s, "close", _forget, tip="Close this conversation. What it made stays")
+    return rows * (high + gap) + 1 * s
+
+
+def _attached(drawn, x, y, w):
+    """The files the conversation works from, above the box. Returns the y above them."""
+    from ..assistant import attach
+    p, s = drawn.p, drawn.s
+    paths = attach.all_of(assistant.workplace())
+    if not paths:
+        return y
+    high, gap = 26 * s, 5 * s
+    each = (w - gap) / 2
+    rows = [paths[i:i + 2] for i in range(0, len(paths), 2)]
+    more = max(len(paths) - 6, 0)
+    y += 6 * s
+    for row in reversed(rows[:3]):
+        for index, path in enumerate(row):
+            left, name = x + index * (each + gap), os.path.basename(path)
+            p.rect(left, y, each, high, "well", 10 * s)
+            p.icon(project.icon_for(project.kind_of(path)), left + 7 * s, y + 6 * s, 14 * s)
+            last = more and row is rows[2] and index == 1
+            p.text(left + 27 * s, y + 9 * s, "and {:d} more".format(more + 1) if last else name, 12, "ink", width=each - 54 * s)
+            drawn.sign("talk.file{:d}".format(paths.index(path)), left + each - 24 * s, y + 2 * s, 22 * s, "close",
+                       lambda c, path=path: bpy.ops.aratasi.assistant_reference_clear(filepath=path), tip="Take away " + name)
+        y += high + gap
+    return y
 
 
 def _runs_on(drawn, x, y, w):
@@ -261,21 +336,45 @@ def _status(drawn, x, y, w, now):
         words, steps, "" if steps == 1 else "s", progress.duration(seconds)), 13, "ink", bold=True, width=w - 30 * s)
 
 
+def _unfold(session, index):
+    """Open or close one line of a conversation, which stays where it is."""
+    _opened.setdefault(session, set()).symmetric_difference_update({index})
+    io.scrolls["talk:end"] = False
+
+
+def _shortened(text, width, s):
+    """The beginning of a long answer that a later one replaced, or an empty text if it is short."""
+    lines = paint.wrap(text, round(14 * s, 1), width)
+    return "\n".join(lines[:3]).rstrip(" .,:;") + "…" if len(lines) > 5 else ""
+
+
 def _messages(drawn, x, y, w, h, inner, width, current):
     p, s, context = drawn.p, drawn.s, drawn.context
     if h < 40 * s:
         return
-    log = [(kind, _plain(text) if kind == "assistant" else text) for kind, text in current.log[-120:]] if current is not None else []
+    opened = _opened.get(current, ()) if current is not None else ()
+    log = []
+    for kind, text, index in progress.told(current.log, current.busy, opened)[-200:] if current is not None else ():
+        if kind in {"assistant", "earlier"}:
+            text = _plain(text)
+            short = _shortened(text, width, s) if kind == "earlier" else ""
+            log.append(("assistant", text if not short or index in opened else short, index))
+            if short:
+                log.append(("more", "Show less" if index in opened else "Show all of it", index))
+        else:
+            log.append((kind, text, index))
     if not log:
         _start(drawn, inner, y, width, h)
         return
     gap = 12 * s
     heights = []
-    for kind, text in log:
+    for kind, text, _index in log:
         if kind == "you":
             heights.append(p.paragraph_height(text, width - 52 * s, 14) + 20 * s + gap)
         elif kind == "assistant":
             heights.append(p.paragraph_height(text, width, 14) + gap)
+        elif kind in {"fold", "more"}:
+            heights.append(26 * s)
         elif kind == "action":
             heights.append(p.paragraph_height(text, width - 26 * s, 12.5) + gap * 0.55)
         else:
@@ -285,7 +384,7 @@ def _messages(drawn, x, y, w, h, inner, width, current):
     at = drawn.scrolled("talk", x, y, w, h, content, stick=True)
     if content < h:
         at = y + h
-    for (kind, text), height in zip(log, heights):
+    for (kind, text, index), height in zip(log, heights):
         if at - height < y + h and at > y:  # Only what can be seen.
             if kind == "you":
                 block = height - gap
@@ -295,6 +394,13 @@ def _messages(drawn, x, y, w, h, inner, width, current):
                 p.paragraph(inner + width - wide + 13 * s, at - 10 * s, text, width - 52 * s, 14, "ink")
             elif kind == "assistant":
                 p.paragraph(inner, at, text, width, 14, "ink")
+            elif kind in {"fold", "more"}:
+                hover = drawn.zone("talk.{:s}{:d}".format(kind, index), inner - 4 * s, at - 22 * s, width, 24 * s,
+                                   click=functools.partial(lambda one, line, _context: _unfold(one, line), current, index))
+                if kind == "fold":
+                    p.icon("down" if index in opened else "right", inner + 1 * s, at - 16 * s, 12 * s, 'PLAIN' if hover else 'QUIET')
+                p.text(inner + (24 if kind == "fold" else 0) * s, at - 14 * s, text, 12.5, "accent" if hover or kind == "more" else "quiet",
+                       width=width - 28 * s)
             elif kind == "action":
                 p.icon("check", inner + 1 * s, at - 15 * s, 13 * s, 'QUIET')
                 p.paragraph(inner + 24 * s, at, text, width - 26 * s, 12.5, "quiet")
@@ -347,7 +453,6 @@ def _prompt(drawn, x, y, w, current):
     lines = paint.wrap(text, size, room) if text else ("",)
     visible = min(max(len(lines), 1), 6)
     problem = assistant.problem_before_sending()
-    picture = views.reference["path"]
     foot = 0
     if problem or _problem["text"]:
         words = problem or _problem["text"]
@@ -398,9 +503,8 @@ def _prompt(drawn, x, y, w, current):
         p.rect(left + paint.text_width(before, size), base - (row - first) * line - 3 * s, max(1.6 * s, 1), size + 3 * s, "accent")
     for index, words in enumerate(lines[first:first + visible]):
         p.text(left, base - index * line + 2 * s, words, 14, "ink")
-    drawn.sign("talk.picture", x + 5 * s, y + h - 36 * s, 28 * s, "photo", _picture, on=bool(picture),
-               tip="Picture to work from: {:s}. Click to take it away".format(os.path.basename(picture)) if picture else
-               "Give it a picture to work from")
+    drawn.sign("talk.picture", x + 5 * s, y + h - 36 * s, 28 * s, "file", _picture,
+               tip="Attach files to work from: pictures, notes, models. Several at once if you like")
     ready = bool(text.strip()) and not problem and not busy
 
     def send(context):
@@ -415,10 +519,7 @@ def _prompt(drawn, x, y, w, current):
 
 
 def _picture(_context):
-    if views.reference["path"]:
-        bpy.ops.aratasi.assistant_reference_clear()
-    else:
-        shell.later(lambda: bpy.ops.aratasi.assistant_reference('INVOKE_DEFAULT'), 0.02)
+    shell.later(lambda: bpy.ops.aratasi.assistant_reference('INVOKE_DEFAULT'), 0.02)
 
 
 def _question(drawn, x, y, w, ceiling, current):
@@ -492,6 +593,10 @@ def setup_sheet(drawn):
         ("talk.ask", "Ask me before every change", "assistant_ask_first", ""),
         ("talk.check", "Check its own work", "assistant_check",
          "Tests what it made and lets it put right what is wrong. Uses a few more requests"),
+        ("talk.look", "Show it pictures of its work", "assistant_look",
+         "After every turn that changes something, for models that can see. Uses a little more of your allowance"),
+        ("talk.experts", "Look again as specialists", "assistant_experts",
+         "Detailed work is looked at once more as an anatomist, a skin artist and so on would. Uses more requests"),
         ("talk.start", "Open when aratasi starts", "assistant_at_start", ""))
     h = (86 * s + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
          status_words + (warning_words + setting if warning else 0) + (40 * s if todo else 0) + (40 * s if access else 0) +

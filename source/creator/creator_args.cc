@@ -37,6 +37,7 @@
 #  endif
 
 #  include "BKE_appdir.hh"
+#  include "BKE_aratasi_version.h"
 #  include "BKE_blender.hh"
 #  include "BKE_blender_cli_command.hh"
 #  include "BKE_blender_version.h"
@@ -602,6 +603,7 @@ static void arg_py_context_restore(bContext *C, BlendePyContextStore *c_py)
  *
  * \{ */
 
+/* The wording is read by scripts: the report script and the tests of the add-ons. */
 static void print_version_full()
 {
   printf("Blender %s\n", BKE_blender_version_string());
@@ -626,13 +628,13 @@ static void print_version_short()
 #  ifdef BUILD_DATE
   /* NOTE: We include built time since sometimes we need to tell broken from
    * working built of the same hash. */
-  printf("Blender %s (hash %s built %s %s)\n",
-         BKE_blender_version_string(),
+  printf("Aratasi %s (hash %s built %s %s)\n",
+         ARATASI_VERSION_STRING,
          build_hash,
          build_date,
          build_time);
 #  else
-  printf("Blender %s\n", BKE_blender_version_string());
+  printf("Aratasi %s\n", ARATASI_VERSION_STRING);
 #  endif
 }
 

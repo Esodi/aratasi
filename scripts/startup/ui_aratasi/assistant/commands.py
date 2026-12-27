@@ -20,7 +20,7 @@ import bmesh
 import bpy
 
 from .. import materials, stages
-from . import maths
+from . import adapt, maths
 from .base import ToolError, find, in_viewport, one_line
 
 # Commands of these groups work on the open scene. Any other group asks first.
@@ -51,7 +51,34 @@ _EDITORS = {
     "clip": 'CLIP_EDITOR',
 }
 
+# These hang on to the mouse until the person clicks, which stops everybody's work. What does the same without it:
+_BY_HAND = {
+    "view3d.edit_mesh_extrude_move_normal": "mesh.extrude_region_move with TRANSFORM_OT_translate",
+    "view3d.edit_mesh_extrude_individual_move": "mesh.extrude_faces_move with TRANSFORM_OT_shrink_fatten",
+    "view3d.edit_mesh_extrude_move_shrink_fatten": "mesh.extrude_region_shrink_fatten with TRANSFORM_OT_shrink_fatten",
+    "view3d.edit_mesh_extrude_manifold_normal": "mesh.extrude_manifold with TRANSFORM_OT_translate",
+}
+# Without these, the program fails or never ends instead of saying what is missing.
+_MUST_HAVE = {
+    "sequencer.strip_modifier_add": ("type",), "uv.custom_region_set": ("xmin", "xmax", "ymin", "ymax"),
+}
+# The mode a group's commands work in, tried by itself when none is given.
+_MODES = {
+    "mesh": ('EDIT',), "armature": ('EDIT',), "curve": ('EDIT',), "surface": ('EDIT',), "font": ('EDIT',), "mball": ('EDIT',),
+    "lattice": ('EDIT',), "uv": ('EDIT',), "curves": ('EDIT',), "transform": ('OBJECT', 'EDIT'), "object": ('OBJECT', 'EDIT'),
+    "pose": ('POSE',), "sculpt": ('SCULPT',), "paint": ('VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'),
+    "particle": ('PARTICLE_EDIT',),
+}
+
 _index = []
+
+
+def plain_name(command):
+    """``mesh.inset``, also from ``bpy.ops.mesh.inset()`` or ``MESH_OT_inset``."""
+    command = re.sub(r"\(.*$", "", str(command or "").strip(), flags=re.S).strip()
+    command = re.sub(r"^(?:bpy\.)?ops\.", "", command)
+    command = re.sub(r"^([A-Z0-9_]+)_OT_", lambda m: m.group(1).lower() + ".", command)
+    return command
 
 
 def _lookup(command):
@@ -66,7 +93,9 @@ def _lookup(command):
                 return group, name, operator, operator.get_rna_type()
             except KeyError:
                 pass
-    raise ToolError("there is no command called {!r}; search with find_commands".format(command))
+    near = adapt.like(command, [known for known, _label, _description in _commands()], 4)
+    raise ToolError("there is no command called {!r}; {:s}search with find_commands".format(
+        command, "did you mean {:s}? Or ".format(", ".join(near)) if near else ""))
 
 
 def _asks_by_name(group, name):
@@ -148,7 +177,15 @@ def find_commands(query):
         else:
             scored.append((-score, len(command), command, label, description))
     if not scored:
-        return "No command matches all of those words. Try fewer or different words."
+        # What has most of the words, rather than nothing.
+        for command, label, description in _commands():
+            name, text = command.replace("_", " ") + " " + label.lower(), description.lower()
+            score = sum(3 if word in name else 1 if word in text else 0 for word in words if len(word) > 2)
+            if score > 2:
+                scored.append((-score, len(command), command, label, description))
+        if not scored:
+            return "No command matches those words. Try other words for it."
+        scored = sorted(scored)[:12]
     lines = ["{:s}: {:s}. {:s}".format(c, label, one_line(d)[:110]) for _s, _l, c, label, d in sorted(scored)[:40]]
     if len(scored) > 40:
         lines.append("and {:d} more; add a word to narrow it".format(len(scored) - 40))
@@ -227,7 +264,7 @@ def convert(prop, value, label):
             if value.startswith("#") and getattr(prop, "subtype", "") in {'COLOR', 'COLOR_GAMMA'}:
                 value = list(materials.hex_color(value)[:prop.array_length])
             else:
-                value = json.loads(value)  # Small models send numbers as text.
+                value = json.loads(value.lower() if prop.type == 'BOOLEAN' else value)  # Small models send numbers as text.
         except ValueError:
             pass
     if prop.type in {'INT', 'FLOAT', 'BOOLEAN'} and prop.is_array:
@@ -285,11 +322,85 @@ def _changes(before, after):
     return ", ".join(parts)
 
 
+def _standing():
+    """What is active, in which mode, and what is selected."""
+    obj = bpy.context.view_layer.objects.active
+    if obj is None:
+        return "no object is active"
+    text = "the active object is {:s} [{:s}] in {:s} mode".format(one_line(obj.name), obj.type, obj.mode)
+    counts = _shape()[1]
+    if "selected_points" in counts:
+        text += " with {:d} points and {:d} faces selected".format(counts["selected_points"], counts["selected_faces"])
+    elif obj.mode == 'OBJECT':
+        text += " and {:d} objects are selected".format(sum(o.select_get() for o in bpy.context.view_layer.objects))
+    return text
+
+
+def _advice(group):
+    modes = _MODES.get(group, ())
+    text = "It needs {:s} mode, and an object of the right kind (give object and mode)".format(" or ".join(modes)) if modes else \
+        "Give object to choose what it works on"
+    return text + ", or something else has to be made or selected first; command_help says more"
+
+
+def _other_mode(group, operator):
+    """Go to the mode the command works in. Returns that mode, or an empty string with everything as it was."""
+    obj = bpy.context.view_layer.objects.active
+    if obj is None:
+        return ""
+    before = obj.mode
+    for mode in _MODES.get(group, ()):
+        if mode == before:
+            continue
+        try:
+            stages.set_mode(mode)
+            if obj.mode == mode and operator.poll():
+                return mode
+        except (RuntimeError, TypeError):
+            pass  # Not a mode this kind of object has.
+    try:
+        stages.set_mode(before)
+    except (RuntimeError, TypeError):
+        pass
+    return ""
+
+
+def _fitting_voxels():
+    """
+    The cells a mesh is rebuilt with are 0.1 wide unless somebody set them, whatever its size: a cup would be gone, and
+    a house would fill the memory. Such a width is put right first. Returns what to say about it.
+    """
+    obj = bpy.context.view_layer.objects.active
+    if obj is None or obj.type != 'MESH' or not len(obj.data.polygons):
+        return ""
+    size, extent = obj.data.remesh_voxel_size, max(max(c[i] for c in obj.bound_box) - min(c[i] for c in obj.bound_box) for i in range(3))
+    if not extent > 0:
+        return ""
+    area = sum(p.area for p in obj.data.polygons)
+    if size <= extent / 12 and area / (size * size) < 4_000_000:
+        return ""
+    obj.data.remesh_voxel_size = max(extent / 150, (area / 2_000_000) ** 0.5)
+    return " NOTE: remesh_voxel_size was {:.4g}, which does not fit something {:.4g} big; {:.4g} was used instead".format(
+        size, extent, obj.data.remesh_voxel_size)
+
+
+def _held_by():
+    """What waits for the person's mouse now."""
+    return {operator.bl_idname for window in bpy.context.window_manager.windows for operator in window.modal_operators}
+
+
 @contextlib.contextmanager
-def _editor_for(group, operator, command):
+def _editor_for(group, operator, command, by_itself=False):
     """The place a command can run: the 3D view, or else the editor its group belongs to."""
     borrowed = None
     override = {}
+    switched = ""
+    if group == "sequencer":
+        # A film is cut in the scene that is open.
+        scene = bpy.context.scene
+        scene.sequence_editor_create()
+        if hasattr(bpy.context.workspace, "sequencer_scene") and bpy.context.workspace.sequencer_scene is None:
+            bpy.context.workspace.sequencer_scene = scene
     if not operator.poll() and group in _EDITORS:
         window = bpy.context.window
         area = next((a for a in window.screen.areas if a.type == _EDITORS[group]), None)
@@ -307,9 +418,10 @@ def _editor_for(group, operator, command):
     try:
         with bpy.context.temp_override(**override):
             if not operator.poll():
-                raise ToolError("{:s} cannot run now. Check which mode, object and selection it needs "
-                                "(command_help), then set them.".format(command))
-            yield
+                switched = _other_mode(group, operator) if by_itself else ""
+                if not switched:
+                    raise ToolError("{:s} cannot run now: {:s}. {:s}".format(command, _standing(), _advice(group)))
+            yield switched
     finally:
         if borrowed is not None:
             borrowed[0].type = borrowed[1]
@@ -318,6 +430,18 @@ def _editor_for(group, operator, command):
 def run_command(command, arguments, object_name="", mode=""):
     group, _name, operator, rna = _lookup(command)
     values = _arguments(rna, arguments, command)
+    if command in _BY_HAND:
+        raise ToolError("{:s} follows the person's mouse; use {:s} instead".format(command, _BY_HAND[command]))
+    missing = [key for key in _MUST_HAVE.get(command, ()) if key not in values]
+    if missing:
+        raise ToolError("{:s} needs {:s}:\n{:s}".format(command, " and ".join(missing), "\n".join(_explain(rna.properties[k]) for k in missing)))
+    if getattr(rna.properties.get("stroke"), "type", "") == 'COLLECTION' and not values.get("stroke"):
+        raise ToolError("{:s} needs strokes, which are made for a mouse. Use the tools paint, sculpt or draw instead".format(command))
+    if command == "uv.pack_islands" and bpy.context.scene.tool_settings.use_uv_custom_region:
+        bpy.context.scene.tool_settings.use_uv_custom_region = False  # It never ends if that region is empty.
+    if "move_strips" in rna.properties:
+        # A new strip would go on to follow the mouse, which is the person's and not the assistant's.
+        values["move_strips"] = False
     with in_viewport():
         if object_name:
             stages.make_active(bpy.context, find(object_name))
@@ -325,16 +449,27 @@ def run_command(command, arguments, object_name="", mode=""):
             if bpy.context.view_layer.objects.active is None:
                 raise ToolError("there is no active object to put in {:s} mode".format(mode))
             stages.set_mode(mode)
-        before = _shape()
-        with _editor_for(group, operator, command):
+        rebuilt = _fitting_voxels() if command == "object.voxel_remesh" else ""
+        before, held = _shape(), _held_by()
+        with _editor_for(group, operator, command, by_itself=not mode) as switched:
+            if switched:
+                before = _shape()
             try:
                 result = operator('EXEC_DEFAULT', **values)
             except (RuntimeError, TypeError, ValueError) as ex:
                 raise ToolError("{:s}: {!s}".format(command, ex)) from None
-        after = _shape()
+        after, waiting = _shape(), _held_by() - held
+        standing = _standing() if 'CANCELLED' in result else ""
     if 'CANCELLED' in result:
-        raise ToolError("{:s} did nothing. It may need another selection or other arguments.".format(command))
-    return "{:s} {:s}. {:s}".format(command, "started" if 'RUNNING_MODAL' in result else "done", _changes(before, after))
+        raise ToolError("{:s} did nothing: {:s}. It may need another selection (select_mesh, or mesh.select_all) or other "
+                        "arguments (command_help).".format(command, standing))
+    text = "{:s} {:s}. {:s}".format(command, "started" if 'RUNNING_MODAL' in result else "done", _changes(before, after))
+    text += rebuilt
+    if switched:
+        text += " (went to {:s} mode for this, and is still in it)".format(switched)
+    if waiting:
+        text += "\nWARNING: it now waits for the person's mouse. Tell them to click or press Esc, and do not use this command again"
+    return text
 
 
 # -----------------------------------------------------------------------------
@@ -490,6 +625,11 @@ def points_at_files(changes):
         if prop.subtype in _PATHS:
             return True
     return False
+
+
+def quoted(name):
+    """A name as it goes into the path of a setting."""
+    return "'{:s}'".format(name) if '"' in name else '"{:s}"'.format(name)
 
 
 def set_settings(changes):

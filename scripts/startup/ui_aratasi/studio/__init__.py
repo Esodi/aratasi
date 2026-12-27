@@ -20,20 +20,21 @@ If it cannot start, the plain screens of ``ui_aratasi`` are used.
 import bpy
 from bpy.app.handlers import persistent
 
+from .. import seldom
 from . import canvas, film, finish, floor, hand, handles, home, look, menus, paint, parts, shell, skin, talk, thumbs, tree, ui, work
 
 
 @persistent
 def _file_read(*_args):
     paint.forget_words()  # Its fonts were unloaded, and their numbers may mean other fonts now.
+    seldom.forget()
 
 
 def _prepare(drawn):
     paint.check_fonts()
     if home.shown():
         from .. import assistant
-        session = assistant.session()
-        if session is not None and session.busy:
+        if any(one.busy for one in assistant.conversations()):
             home.hide()  # What it makes is in the scene.
     thumbs.new_frame()
     parts.forget_sheets()

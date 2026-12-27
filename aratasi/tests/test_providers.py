@@ -167,10 +167,12 @@ provider = gateway()
 provider.add_user("x")
 replies[:] = [said(calls=[("add_object", '{"shape": "CU')], reason="length")]
 reply = provider.step()
-check("a half written call is not run", reply.stop == "failed" and not reply.calls, reply.note)
+check("a half written call is not run, and the model hears why", "readable JSON" in tools.run(reply.calls[0].name, reply.calls[0].input)[0],
+      reply.calls)
 replies[:] = [said(calls=[("add_object", "[1, 2]")])]
 reply = provider.step()
-check("arguments that are no object are not run", reply.stop == "failed" and not reply.calls, reply.note)
+check("arguments that are no object are not run, and the model hears why", tools.run(reply.calls[0].name, reply.calls[0].input)[2] and
+      provider.messages[-1]["tool_calls"][0]["function"]["arguments"] == "{}", reply.calls)
 
 received.clear()
 found = providers.list_models("openrouter", url=URL)

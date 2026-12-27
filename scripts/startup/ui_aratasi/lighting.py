@@ -9,6 +9,8 @@ import math
 import bpy
 from mathutils import Vector
 
+from . import motion
+
 _TAG = "aratasi_light"  # Custom property on lights we made: their energy at 100%.
 
 PRESETS = (
@@ -57,13 +59,38 @@ def scene_bounds(scene, view_layer):
     low = Vector((1e30,) * 3)
     high = Vector((-1e30,) * 3)
     for obj in _subjects(scene, view_layer):
-        for corner in obj.bound_box:
-            point = obj.matrix_world @ Vector(corner)
-            low = Vector(map(min, low, point))
-            high = Vector(map(max, high, point))
+        lowest, highest = motion._bounds(obj)
+        low, high = Vector(map(min, low, lowest)), Vector(map(max, high, highest))
     if low.x > high.x:
         return Vector((0.0, 0.0, 0.0)), 1.5
-    return (low + high) / 2, max((high - low).length / 2, 0.1)
+    radius = (high - low).length / 2
+    return (low + high) / 2, radius if radius > 1e-6 else 0.1
+
+
+def see_all(scene, view_layer):
+    """
+    Make the scene camera show what is near and what is far. A new one shows only what is between 0.1 and 1000 metres
+    away: nothing of a ring held up to it, and nothing of a town.
+    """
+    camera = scene.camera
+    if camera is None or camera.type != 'CAMERA':
+        return
+    view_layer.update()
+    eye = camera.matrix_world.translation
+    near, far = 1e30, 0.0
+    for obj in scene.objects:
+        if obj.type not in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META', 'CURVES', 'GREASEPENCIL'} or not obj.visible_get(view_layer=view_layer):
+            continue
+        low, high = motion._bounds(obj)
+        near = min(near, Vector([max(l - e, 0.0, e - h) for l, e, h in zip(low, eye, high)]).length)
+        far = max(far, Vector([max(abs(l - e), abs(h - e)) for l, e, h in zip(low, eye, high)]).length)
+    if not far:
+        return
+    # As far off as it can be, but before the first thing: over a great depth, a near start makes surfaces flicker.
+    start = min(max(near * 0.3, far * 1e-5), 0.1 if far < 1000 else near * 0.3 + far * 1e-5)
+    data = camera.data
+    if data.clip_start > start or far * 1.2 > data.clip_end or data.clip_end > 1e5 * data.clip_start and far > 1000:
+        data.clip_start, data.clip_end = start, max(far * 1.5, min(1000.0, start * 1e6))
 
 
 def _point_at(obj, target):
@@ -94,6 +121,7 @@ def add_framing_camera(context, direction=(1.0, -1.35, 0.75), bounds=None):
     distance = radius / math.sin(angle / 2) * 1.05
     camera.location = center + Vector(direction).normalized() * distance
     _point_at(camera, center)
+    see_all(scene, context.view_layer)
     return camera
 
 

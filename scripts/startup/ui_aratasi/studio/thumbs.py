@@ -5,6 +5,7 @@
 """Small pictures: of an object, of what the view shows, and of a project file."""
 
 import os
+import time
 
 import bpy
 import gpu
@@ -20,6 +21,7 @@ _MOST = 200_000  # Triangles. Larger things are drawn with every so many left ou
 _LIMIT = 160  # Pictures kept.
 
 _objects = {}  # (session id, size): texture or None
+_asked = {}  # The same, with the name of the thing: what is to be made.
 _stale = set()
 _budget = {"left": 0}
 _shader = {}
@@ -143,31 +145,46 @@ def _draw_object(obj, size):
 
 
 def new_frame():
-    """Called once per redraw: only a few pictures are made in each, so the first look is not held up."""
+    """Called once per redraw: only a few pictures of files are read in each, so the first look is not held up."""
     _budget["left"] = 2
 
 
 def of(obj, size):
-    """A picture of ``obj``, or ``None`` when there is none (yet)."""
+    """
+    A picture of ``obj``, or ``None`` when there is none (yet). It is only asked for here and made after the screen is
+    drawn: drawing into a picture in the middle of that would leave the window without everything the studio draws.
+    """
     key = (obj.session_uid, size)
-    if key in _objects and obj.session_uid not in _stale:
-        return _objects[key]
-    if _budget["left"] <= 0 or obj.mode != 'OBJECT':
-        from .ui import io
-        io.restless = io.restless or obj.mode == 'OBJECT'
-        return _objects.get(key)
-    _budget["left"] -= 1
-    if len(_objects) > _LIMIT:
-        _objects.clear()
-    try:
-        found = _draw_object(obj, size)
-    except Exception:
-        from .. import hooks
-        hooks.record_error("studio thumbnail")
-        found = None
-    _objects[key] = found
-    _stale.discard(obj.session_uid)
-    return found
+    if (key not in _objects or obj.session_uid in _stale) and obj.mode == 'OBJECT':
+        _asked[key] = obj.name
+        if not bpy.app.timers.is_registered(_make):
+            bpy.app.timers.register(_make, first_interval=0.0)
+    return _objects.get(key)
+
+
+def _make():
+    """Make a few of the pictures that were asked for."""
+    from . import canvas
+    if bpy.context.window is None and not bpy.context.window_manager.windows:
+        return None
+    began = time.monotonic()
+    while _asked and time.monotonic() - began < 0.03:
+        key, name = next(iter(_asked.items()))
+        del _asked[key]
+        obj = bpy.data.objects.get(name)
+        if obj is None or obj.session_uid != key[0] or obj.mode != 'OBJECT':
+            continue
+        if len(_objects) > _LIMIT:
+            _objects.clear()
+        try:
+            _objects[key] = _draw_object(obj, key[1])
+        except Exception:
+            from .. import hooks
+            hooks.record_error("studio thumbnail")
+            _objects[key] = None
+        _stale.discard(obj.session_uid)
+    canvas.redraw()
+    return 0.02 if _asked else None
 
 
 @persistent
@@ -182,6 +199,7 @@ def _changed(_scene, graph):
 
 @persistent
 def _new_file(*_args):
+    _asked.clear()
     _objects.clear()
     _stale.clear()
 
@@ -273,12 +291,15 @@ def picture(path):
 
 
 def forget():
+    import bpy.utils.previews
+    if bpy.app.timers.is_registered(_make):
+        bpy.app.timers.unregister(_make)
+    _asked.clear()
     _objects.clear()
     _stale.clear()
     _shader.clear()
     _previews["textures"].clear()
     if _previews["collection"] is not None:
-        import bpy.utils.previews
         bpy.utils.previews.remove(_previews["collection"])
         _previews["collection"] = None
 

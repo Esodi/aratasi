@@ -16,10 +16,12 @@ import bpy
 from bpy_extras import view3d_utils
 
 from .. import lighting, project, state
+from ..seldom import MANY, seldom
 from . import paint, parts, shell, thumbs, ui, work
 from .ui import io
 
 ROW = 29
+_ALIKE = 12  # Copies of one thing from which on they are told in one row.
 _folded = {"scene": False, "files": False}  # Section or row: whether it is folded. Rows are, until opened.
 _last = {"row": "", "at": 0.0}
 _look = {"path": "", "picture": None}  # The picture file shown on the sheet.
@@ -63,28 +65,48 @@ def _scene_rows(context):
         return labels.get((kind, "" if kind == 'MATERIAL' else owner, name)) or project.Target(kind, name, name, owner)
 
     def walk(parent, depth):
-        for obj in sorted(inner.get(parent, ()), key=lambda o: (order[project.kind_of_object(o)], project._natural(o.name))):
-            kind = project.kind_of_object(obj)
-            named, effects = project.parts_of(obj), list(obj.modifiers)
-            materials = [slot.material.name for slot in obj.material_slots if slot.material]
-            id = "thing." + obj.name
-            yield Row(id, depth, obj.name, "words" if obj.type == 'FONT' else target(kind, obj.name).icon,
-                      target=target(kind, obj.name), inner=bool(named or effects or materials or obj in inner),
-                      click=lambda c, obj=obj: parts._choose(c, obj), chosen=obj.select_get(), dim=not obj.visible_get(),
-                      texture=obj if work.is_thing(obj) else None)
-            if not _is_open(id):
+        here = sorted(inner.get(parent, ()), key=lambda o: (order[project.kind_of_object(o)], project._natural(o.name)))
+        # Many copies of one thing are one row, which opens like the others. The first of them and what is chosen have their own.
+        alike = {}
+        for obj in here:
+            if obj.type == 'MESH' and obj not in inner:
+                alike.setdefault(obj.data.name, []).append(obj)
+        alike = {members[0].name: [obj for obj in members[1:] if not obj.select_get()] for members in alike.values() if len(members) >= _ALIKE}
+        folded = {obj.name for members in alike.values() for obj in members}
+        for obj in here:
+            if obj.name in folded:
                 continue
-            for part in named:
-                yield Row("part.{:s}/{:s}".format(obj.name, part), depth + 1, part, "points", target=target('PART', part, obj.name),
-                          click=lambda c, obj=obj, part=part: _choose_part(c, obj, part), note="part")
-            for name in materials:
-                yield Row("material.{:s}/{:s}".format(obj.name, name), depth + 1, name, "ball", target=target('MATERIAL', name, obj.name),
-                          click=lambda c, obj=obj: parts._choose(c, obj), note="material")
-            for effect in effects:
-                yield Row("effect.{:s}/{:s}".format(obj.name, effect.name), depth + 1, effect.name, "nodes",
-                          target=target('EFFECT', effect.name, obj.name), click=lambda c, obj=obj: parts._choose(c, obj),
-                          dim=not effect.show_viewport, note="effect")
-            yield from walk(obj, depth + 1)
+            yield from one(obj, depth)
+            if obj.name in alike:
+                id = "copies." + obj.name
+                yield Row(id, depth, "{:,d} more like it".format(len(alike[obj.name])), "copy", target=target('THING', obj.name), inner=True,
+                          click=lambda c, id=id: _fold(id))
+                if _is_open(id):
+                    for other in alike[obj.name]:
+                        yield from one(other, depth + 1)
+
+    def one(obj, depth):
+        kind = project.kind_of_object(obj)
+        named, effects = project.parts_of(obj), list(obj.modifiers)
+        materials = [slot.material.name for slot in obj.material_slots if slot.material]
+        id = "thing." + obj.name
+        yield Row(id, depth, obj.name, "words" if obj.type == 'FONT' else target(kind, obj.name).icon,
+                  target=target(kind, obj.name), inner=bool(named or effects or materials or obj in inner),
+                  click=lambda c, name=obj.name: _choose(c, name), chosen=obj.select_get(), dim=not obj.visible_get(),
+                  texture=obj.name if work.is_thing(obj) else None)
+        if not _is_open(id):
+            return
+        for part in named:
+            yield Row("part.{:s}/{:s}".format(obj.name, part), depth + 1, part, "points", target=target('PART', part, obj.name),
+                      click=lambda c, name=obj.name, part=part: _choose_part(c, bpy.data.objects[name], part), note="part")
+        for name in materials:
+            yield Row("material.{:s}/{:s}".format(obj.name, name), depth + 1, name, "ball", target=target('MATERIAL', name, obj.name),
+                      click=lambda c, name=obj.name: _choose(c, name), note="material")
+        for effect in effects:
+            yield Row("effect.{:s}/{:s}".format(obj.name, effect.name), depth + 1, effect.name, "nodes",
+                      target=target('EFFECT', effect.name, obj.name), click=lambda c, name=obj.name: _choose(c, name),
+                      dim=not effect.show_viewport, note="effect")
+        yield from walk(obj, depth + 1)
     yield from walk(None, 0)
 
 
@@ -113,6 +135,12 @@ def _found_rows(words):
             elif obj is not None:
                 click = lambda c, obj=obj: parts._choose(c, obj)
             yield Row("found." + target.label, 0, target.label, target.icon, target=target, click=click)
+
+
+def _choose(context, name):
+    obj = context.scene.objects.get(name)
+    if obj is not None:
+        parts._choose(context, obj)
 
 
 def _choose_part(context, obj, part):
@@ -149,7 +177,9 @@ def panel(drawn):
         folder = project.root()
         lines.append(("scene", "In the scene", ()))
         if not _folded["scene"]:
-            lines += list(_scene_rows(context)) or [("empty", "Nothing here yet", ())]
+            active = context.view_layer.objects.active
+            lines += seldom("rows", lambda: list(_scene_rows(context)), active.name if active is not None else "",
+                            tuple(id for id, is_folded in _folded.items() if not is_folded)) or [("empty", "Nothing here yet", ())]
         signs = (("new", "plus", "New folder", _new_folder), ("change", "folder_sign", "Open another folder", _pick_folder),
                  ("leave", "close", "Close this folder. Nothing is deleted", lambda c: project.open_folder(""))) if folder else ()
         lines.append(("files", os.path.basename(folder) or folder if folder else "Files", signs))
@@ -204,7 +234,8 @@ def _row(drawn, x, y, w, row):
         p.icon("down" if _is_open(row.id) else "right", left + 4 * s, y + h / 2 - 5 * s, 10 * s, 'QUIET')
         drawn.zone(fold_id, left - 2 * s, y, 20 * s, h, click=lambda c: _fold(row.id))
     size = 20 * s
-    texture = thumbs.of(row.texture, 40) if row.texture is not None else None
+    pictured = bpy.context.scene.objects.get(row.texture) if row.texture is not None else None
+    texture = thumbs.of(pictured, 40) if pictured is not None else None
     dim = 0.45 if row.dim else 1.0
     if texture is not None:
         p.picture(texture, left + 18 * s, y + h / 2 - size / 2, size, size, alpha=dim)
@@ -249,7 +280,7 @@ def _click(context, row):
     _last.update(row=row.id, at=now)
     if io.focus:
         ui.stop_typing()
-    if twice and not row.target.path:
+    if twice and not row.target.path and not row.id.startswith("copies."):
         begin_rename(row.id, row.target)
     elif row.click is not None:
         row.click(context)
@@ -437,11 +468,12 @@ def _bring(path):
 
 
 def _work_from(path):
-    from ..assistant import views
+    from .. import assistant
+    from ..assistant import attach
     from . import talk
-    views.reference["path"] = path
+    attach.add([path], assistant.workplace())
     talk.open_column()
-    work.say("The assistant can see this picture now")
+    work.say("The assistant can work from this file now")
 
 
 def _forget_part(obj, part):
@@ -583,7 +615,9 @@ def names(drawn):
     view = work.view().region_3d
     left, bottom, wide, tall = parts.free_area(p.width, p.height, s)
     shown = []
-    for obj in list(context.view_layer.objects)[:300]:
+    many = len(context.view_layer.objects) > MANY
+    chosen = [obj for obj in context.selected_objects[:20] if obj.visible_get()] if many else []
+    for obj in dict.fromkeys(chosen + work.largest(context, MANY)) if many else context.view_layer.objects:
         if lighting.FLOOR_TAG in obj or not obj.visible_get():
             continue
         low, high = work.world_bounds(obj) if work.is_thing(obj) else (obj.matrix_world.translation, obj.matrix_world.translation)
@@ -593,7 +627,8 @@ def names(drawn):
         if at is not None and left < at.x < left + wide and bottom < at.y < bottom + tall:
             shown.append((obj, at))
     taken = []
-    known = {target.name: target for target in reversed(project.targets(files=False)) if not target.owner and target.kind != 'MATERIAL'}
+    known = seldom("known", lambda: {
+        target.name: target for target in reversed(project.targets(files=False)) if not target.owner and target.kind != 'MATERIAL'})
     for obj, at in sorted(shown, key=lambda item: -item[1].y)[:80]:
         name = paint.fit(obj.name, round(12.5 * s, 1), True, 170 * s)
         w, h = paint.text_width(name, round(12.5 * s, 1), True) + 16 * s, 22 * s

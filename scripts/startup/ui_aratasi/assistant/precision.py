@@ -18,12 +18,12 @@ import numpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from .. import stages
+from .. import copies, motion, stages
 from . import maths
-from .base import ToolError, find, one_line, rounded, vector
+from .base import ToolError, figure, find, one_line, rounded, vector
 
 _SOLID = {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}
-_MAX_BUILT = 200_000  # Points of one built surface.
+_MAX_BUILT = 600_000  # Points of one built surface.
 _MAX_COMPARED = 100_000  # Points looked at to find how close two surfaces are.
 
 
@@ -57,8 +57,36 @@ def _surface(obj):
 
 def bounds(obj):
     """The lowest and highest corner of what an object takes up."""
+    if copies.TAG in obj:
+        return motion._bounds(obj)
     points = _surface(obj)[0]
     return Vector(points.min(axis=0)), Vector(points.max(axis=0))
+
+
+def hole(obj):
+    """How wide the hole through the middle of a ring, tube or washer is, at its narrowest, or None if there is none."""
+    if obj.type not in _SOLID or copies.TAG in obj:
+        return None
+    points, faces = _surface(obj)
+    turn = obj.matrix_world.to_3x3().normalized()
+    own = points @ numpy.array(turn, numpy.float64)
+    middle = turn @ Vector((own.min(axis=0) + own.max(axis=0)) / 2)
+    tree = BVHTree.FromPolygons(points.tolist(), faces)
+    for k in range(3):
+        if any(tree.ray_cast(middle, way)[0] is not None for way in (turn.col[k], -turn.col[k])):
+            continue
+        a, b = turn.col[(k + 1) % 3], turn.col[(k + 2) % 3]
+        # A hair beside the middle: exactly along an edge of the surface a ray finds nothing.
+        start = middle + turn.col[k] * (own[:, k].max() - own[:, k].min()) * 1.7e-3
+        away = []
+        for i in range(48):
+            angle = math.tau * (i + 0.137) / 48
+            away.append(tree.ray_cast(start, a * math.cos(angle) + b * math.sin(angle))[3])
+            if away[-1] is None:
+                break
+        else:
+            return min(one + other for one, other in zip(away, away[24:]))
+    return None
 
 
 def shift(obj, move):
@@ -98,7 +126,7 @@ def _describe(obj):
 def _between(first, second):
     low_a, high_a = bounds(first)
     low_b, high_b = bounds(second)
-    gaps = ", ".join("{:s} {:g}".format(axis, round(max(low_b[i] - high_a[i], low_a[i] - high_b[i]), 5))
+    gaps = ", ".join("{:s} {:s}".format(axis, figure(max(low_b[i] - high_a[i], low_a[i] - high_b[i])))
                      for i, axis in enumerate("xyz"))
     lines = ["between the two boxes, along each axis (less than 0 means they overlap on it): {:s}".format(gaps),
              "centre of {:s} minus centre of {:s}: {!s}".format(
@@ -113,7 +141,7 @@ def _between(first, second):
         else:
             nearest = min(min(tree.find_nearest(point)[3] for point in points.tolist())
                           for tree, points in ((tree_b, points_a), (tree_a, points_b)))
-            lines.append("their surfaces do not cross; at the closest they are {:g} m apart".format(round(nearest, 5)))
+            lines.append("their surfaces do not cross; at the closest they are {:s} m apart".format(figure(nearest)))
     return lines
 
 
@@ -129,8 +157,8 @@ def measure(args):
     if len(points) == 1:
         raise ToolError("a distance needs two points")
     for a, b in zip(points, points[1:]):
-        lines.append("from {!s} to {!s}: {:g} m (x {:g}, y {:g}, z {:g})".format(
-            rounded(a), rounded(b), round((b - a).length, 5), *rounded(b - a)))
+        lines.append("from {!s} to {!s}: {:s} m (x {:s}, y {:s}, z {:s})".format(
+            rounded(a), rounded(b), figure((b - a).length), *map(figure, b - a)))
     if len(points) == 3:
         sides = points[0] - points[1], points[2] - points[1]
         if all(side.length > 1e-9 for side in sides):
@@ -167,11 +195,13 @@ def place(args):
     rules = [(index, args[axis]) for index, axis in enumerate("xyz") if axis in args]
     if not rules:
         raise ToolError("say where along x, y or z")
+    from . import repeating
+    repeating.in_line(obj, args)
     stages.set_mode('OBJECT')
     bpy.context.view_layer.update()
     low, high = bounds(obj)
     theirs = bounds(other) if other is not None else None
-    move = Vector()
+    move, stood, others = Vector(), obj.matrix_world.copy(), repeating.company(obj, args)
     for index, rule in rules:
         target = rule.get("offset", 0.0)
         if theirs is not None:
@@ -180,8 +210,9 @@ def place(args):
     shift(obj, move)
     bpy.context.view_layer.update()
     low, high = bounds(obj)
-    return "moved {:s} by {!s}; it now goes from {!s} to {!s}".format(
+    text = "moved {:s} by {!s}; it now goes from {!s} to {!s}".format(
         obj.name, rounded(move), rounded(low), rounded(high))
+    return text + repeating.follow(others, stood, obj)
 
 
 # -----------------------------------------------------------------------------
@@ -203,14 +234,14 @@ def _revolved(args):
     profile = args["profile"]
     if not 2 <= len(profile) <= 1000 or any(len(p) != 2 or p[0] < 0 for p in profile):
         raise ToolError("profile is 2 to 1000 pairs of [radius, height], with no radius below 0")
-    segments = min(max(int(args.get("segments", 64)), 3), 1024)
+    segments = min(max(int(args.get("segments", 64)), 3), 4096)
     angle = args.get("angle", 360)
     if not 0 < angle <= 360:
         raise ToolError("angle is more than 0 and at most 360 degrees")
     full = angle > 360 - 1e-9
     columns = segments if full else segments + 1
     if columns * len(profile) > _MAX_BUILT:
-        raise ToolError("that is too many points; use fewer segments")
+        raise ToolError("that is more than {:d} points; use fewer segments, and add_modifier SUBSURF for smoothness".format(_MAX_BUILT))
     points = []
     for i in range(columns):
         turn = math.radians(angle) * i / segments
@@ -223,21 +254,22 @@ def _from_formulas(args):
     spans = [args.get(key, (0.0, 1.0)) for key in "uv"]
     if any(len(span) != 2 for span in spans):
         raise ToolError("u and v are each [from, to]")
-    steps = [min(max(int(args.get(key, 64)), 1), 1024) for key in ("u_steps", "v_steps")]
+    steps = [min(max(int(args.get(key, 64)), 1), 4096) for key in ("u_steps", "v_steps")]
     wraps = [bool(args.get(key)) for key in ("close_u", "close_v")]
     if any(wrap and count < 3 for wrap, count in zip(wraps, steps)):
         raise ToolError("a closed direction needs at least 3 steps")
     columns, rows = (count if wrap else count + 1 for count, wrap in zip(steps, wraps))
     if columns * rows > _MAX_BUILT:
-        raise ToolError("that is too many points; use fewer steps")
+        raise ToolError("that is more than {:d} points; use fewer steps, and add_modifier SUBSURF for smoothness".format(_MAX_BUILT))
     points = []
     for i in range(columns):
         u = spans[0][0] + (spans[0][1] - spans[0][0]) * i / steps[0]
         for j in range(rows):
             values = {"u": u, "v": spans[1][0] + (spans[1][1] - spans[1][0]) * j / steps[1]}
             point = tuple(function(values) for function in functions)
-            if max(map(abs, point)) > 1e5:
-                raise ToolError("the formulas reach more than 100 km from the middle")
+            if max(map(abs, point)) > 1e6:
+                raise ToolError("the formulas reach more than 1000 km from the middle; numbers that large are not exact enough. Work at a "
+                                "smaller scale, such as 1 to 1000")
             points.append(point)
     return points, _grid(columns, rows, *wraps)
 
@@ -256,10 +288,16 @@ def create_surface(args):
     try:
         work.from_mesh(mesh)
         # Poles and seams: points that the mathematics puts in the same place become one.
-        bmesh.ops.remove_doubles(work, verts=work.verts, dist=1e-6)
+        reach = max((max(p[i] for p in points) - min(p[i] for p in points) for i in range(3)), default=0.0)
+        bmesh.ops.remove_doubles(work, verts=work.verts, dist=min(1e-6, reach * 1e-6))
         bmesh.ops.recalc_face_normals(work, faces=work.faces)
-        work.to_mesh(mesh)
         closed = all(edge.is_manifold for edge in work.edges)
+        if not closed:
+            # Of an open surface nobody can say which side is outside. Of ground, a hill or a roof it is the upper one.
+            up = sum(face.normal.z * face.calc_area() for face in work.faces)
+            if up < -0.3 * sum(face.calc_area() for face in work.faces):
+                bmesh.ops.reverse_faces(work, faces=work.faces)
+        work.to_mesh(mesh)
     finally:
         work.free()
     if args.get("smooth", True):

@@ -30,6 +30,13 @@ received = []  # (path, headers, body)
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if self.path == "/api/show":  # What a local model can do.
+            data = json.dumps({"capabilities": ["completion", "tools"] + (["vision"] if "eyes" in body["model"] else [])}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         received.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
         status, answer, *extra = replies.pop(0) if replies else (500, {"error": {"message": "no reply scripted"}})
         data = json.dumps(answer).encode()
@@ -183,7 +190,7 @@ def bad_replies():
              "not accepted"),
             ("server error", (500, {"error": {"message": "boom"}}), "boom"),
     ):
-        replies[:] = [reply]
+        replies[:] = [reply] * 4  # Some are asked for again before it gives up.
         session = new_session()
         session.ask("go")
         drive(session)
@@ -263,7 +270,7 @@ def every_tool():
                          "faces": [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]]}),
         ("update_object", {"name": "S", "new_name": "Ball", "location": [0, 3, 1], "size": [1, 1, 2]}),
         ("add_modifier", {"name": "Ball", "kind": "BEVEL"}),
-        ("add_modifier", {"name": "Ball", "kind": "SUBSURF", "levels": 9}),
+        ("add_modifier", {"name": "Ball", "kind": "SUBSURF", "levels": 3}),
         ("add_modifier", {"name": "Pyramid", "kind": "ARRAY", "count": 3, "offset": [2, 0, 0]}),
         ("add_modifier", {"name": "Pyramid", "kind": "MIRROR", "axis": "Y"}),
         ("add_modifier", {"name": "P", "kind": "SOLIDIFY", "amount": 0.1}),
@@ -278,7 +285,8 @@ def every_tool():
                                                {"frame": 48, "rotation": [0, 0, 180], "size": [1, 1, 1]}]}),
         ("set_render", {"quality": "DRAFT", "width": 320, "height": 180}),
         ("check_scene", {}),
-        ("delete_objects", {"names": ["Pyramid"]}),
+        ("repeat", {"names": ["Pyramid"], "how": "LINE", "count": 3, "step": [0, 9, 0]}),
+        ("delete_objects", {"names": ["Pyramid", "Pyramid.001", "Pyramid.002"]}),
         ("run_python", {"code": "print(len(bpy.data.objects))", "why": "count"}),
         ("find_commands", {"query": "bevel edges"}),
         ("command_help", {"command": "mesh.inset"}),
@@ -290,7 +298,11 @@ def every_tool():
         ("move_vertices", {"name": "Cube", "indices": [0], "by": [0, 0, 0.1]}),
         ("edit_nodes", {"target": "MATERIAL", "name": "Test"}),
         ("undo", {}),
+        ("paint", {"name": "Cube", "color": "#FF0000", "fill": True}),
+        ("draw", {"name": "Sketch", "color": "#000000", "strokes": [{"points": [[0, 0, 0], [1, 0, 0]]}]}),
         ("measure", {"name": "Cube", "other": "Ball"}),
+        ("add_object", {"shape": "CUBE", "name": "Peg", "size": [0.2, 0.2, 5], "location": [0, 0, 0]}),
+        ("combine", {"name": "Cube", "other": "Peg", "how": "CUT"}),
         ("calculate", {"formulas": ["1/3"]}),
         ("place", {"name": "Ball", "z": {"mine": "MIN", "offset": 0}}),
         ("create_surface", {"name": "Tube", "profile": [[0.1, 0], [0.1, 1]]}),
@@ -299,6 +311,7 @@ def every_tool():
         ("list_files", {}),
         ("bring_file", {"file": "cup.obj"}),
         ("read_skill", {"skill": "modeling"}),
+        ("plan", {"parts": [{"name": "Shelf", "size": [1, 0.3, 0.02], "bottom": 1}]}),
         ("compare", {"expect": [{"name": "Cube", "what": "width", "value": 1.0, "tolerance": 100}]}),
     )
     from ui_aratasi import project, state
@@ -317,7 +330,7 @@ def every_tool():
     check("no false alarms", not alarms, alarms)
     scene = bpy.context.scene
     check("every tool is covered",
-          {name for name, _ in calls} | {"look", "sculpt"} == {t["name"] for t in tools.TOOLS})
+          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "read_reference", "add_person", "add_hair", "add_skin"} == {t["name"] for t in tools.TOOLS})
 
     engine, percent, path = scene.render.engine, scene.render.resolution_percentage, scene.render.filepath
     text, image, failed = tools.run("look", {})
@@ -341,7 +354,8 @@ def bad_arguments():
             ("update_object", {"name": "Ghost"}),
             ("create_mesh", {"name": "m", "vertices": [[0, 0, 0]], "faces": [[0, 1, 2]]}),
             ("set_material", {"names": ["Cube"]}),
-            ("set_material", {"names": "Cube", "preset": "OAK"}),
+            ("set_material", {"names": 5, "preset": "OAK"}),
+            ("delete_objects", {"names": "Ghost"}),
             ("run_python", {"code": "raise SystemExit(3)", "why": "x"}),
             ("run_python", {"code": "1/0", "why": "x"}),
     ):

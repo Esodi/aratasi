@@ -10,6 +10,7 @@ Needs ``run.ps1 ... -Window``.
 import os
 import shutil
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -42,7 +43,8 @@ def prompt():
 
 def steps():
     from ui_aratasi import project, state
-    from ui_aratasi.assistant import views
+    from ui_aratasi import assistant
+    from ui_aratasi.assistant import attach
     from ui_aratasi.studio import home, tree
 
     shutil.rmtree(BASE, ignore_errors=True)
@@ -152,8 +154,9 @@ def steps():
     shot("project_folder")
     yield from click("entry.model")
     yield 0.3
-    check("a picture can be given to the assistant", views.reference["path"].endswith("tiles.png"))
-    views.reference["path"] = ""
+    given = attach.all_of(assistant.workplace())
+    check("a picture can be given to the assistant", [os.path.basename(path) for path in given] == ["tiles.png"], given)
+    attach.remove(given[0], assistant.workplace())
     count = len(bpy.data.objects)
     yield from click("path.Models/chair.obj")
     yield 0.3
@@ -195,7 +198,6 @@ def steps():
     first = next(i for i, t in enumerate(__import__("ui_aratasi.studio.talk", fromlist=["talk"])._suggested()) if t.name == "pine")
     yield from click("talk.name{:d}".format(first))
     check("or a click", prompt() == "@Models/chair.obj on @Seat @pine ", prompt())
-    from ui_aratasi import assistant
     sent = []
     real, assistant.send = assistant.send, lambda text: sent.append(text) or ""
     ready, assistant.problem_before_sending = assistant.problem_before_sending, lambda: ""
@@ -210,6 +212,32 @@ def steps():
     yield 0.3
     check("Enter sends them", sent == ["@Models/chair.obj on @Seat @pine"], sent)
     assistant.send, assistant.problem_before_sending = real, ready
+
+    # Thousands of copies of one thing.
+    from ui_aratasi import seldom
+    from ui_aratasi.assistant import tools
+    tools.run("add_object", {"shape": "CUBE", "name": "Aaa brick", "size": [0.2, 0.1, 0.05], "location": [0, 3, 0.025]})
+    tools.run("repeat", {"names": ["Aaa brick"], "how": "GRID", "counts": [60, 1, 50], "step": [0.21, 0, 0.06], "as_one": False})
+    seldom.forget()
+    region().tag_redraw()
+    yield 0.8
+    check("they are not all chosen with the first", len(bpy.context.selected_objects) == 1, len(bpy.context.selected_objects))
+    yield from click("copies.Aaa brick") if has("copies.Aaa brick") else iter(())
+    yield 0.8
+    check("copies are one row, which opens", has("copies.Aaa brick") and has("thing.Aaa brick.001") and has("thing.Aaa brick.002"), names())
+    shot("project_copies")
+    yield from click("copies.Aaa brick")
+    yield 0.8
+    check("and closes", has("copies.Aaa brick") and not has("thing.Aaa brick.001"), names())
+    began = time.perf_counter()
+    with bpy.context.temp_override(window=bpy.context.window_manager.windows[0]):
+        bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=10)
+    each = (time.perf_counter() - began) / 10
+    check("the screen stays quick among three thousand things", each < 0.12, each)
+    for obj in [o for o in bpy.data.objects if o.name.startswith("Aaa brick")]:
+        bpy.data.objects.remove(obj)
+    region().tag_redraw()
+    yield 0.8
 
     yield from click("project.leave")
     check("the folder can be closed, and stays", not project.root() and os.path.isdir(BASE))

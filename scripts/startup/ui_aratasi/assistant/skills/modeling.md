@@ -23,6 +23,8 @@ Build:
 - Parts that belong together touch. If one is off, use place with mine MIN and theirs MAX in z to set it on another.
 - Repeat evenly: four legs are mirrored in x and y at the same distance from the middle.
 - Round things such as vases, bottles, bowls and lamps: create_surface from a profile.
+- Rings, tubes, pipes, washers: add_object TORUS or CYLINDER with hole, the inside diameter. Stones, bolts or columns around
+  something: make one, then repeat it with how CIRCLE, count and on.
 - A hollow thing needs an inside: SOLIDIFY on an open shell, or a BOOLEAN with a smaller shape.
 - Nothing real has razor edges: add_modifier BEVEL, width about 2 to 5 percent of the thinnest side, 2 to 3 segments.
 - Smooth, swollen forms: SUBSURF with 2 levels, on a shape with evenly spread faces.

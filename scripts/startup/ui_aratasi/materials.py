@@ -90,6 +90,31 @@ def _add_pattern(tree, bsdf, color, pattern):
     tree.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
 
 
+def in_metres(material, size):
+    """
+    Make the pattern of a material ``size`` metres wide wherever it is, instead of growing with the thing it is on:
+    planks are as wide on a barn as on a box.
+    """
+    tree = material.node_tree
+    coords = next((n for n in tree.nodes if n.bl_idname == 'ShaderNodeTexCoord'), None)
+    mapping = next((n for n in tree.nodes if n.bl_idname == 'ShaderNodeMapping'), None)
+    if coords is None or mapping is None:
+        return False
+    # Its own sides times how far it is stretched are metres, and still turn with the thing.
+    stretch = tree.nodes.new("ShaderNodeAttribute")
+    stretch.attribute_type, stretch.attribute_name = 'OBJECT', "scale"
+    metres = tree.nodes.new("ShaderNodeVectorMath")
+    metres.operation = 'MULTIPLY'
+    stretch.location, metres.location = (-1300, 0), (-1080, 60)
+    tree.links.new(coords.outputs["Object"], metres.inputs[0])
+    tree.links.new(stretch.outputs["Vector"], metres.inputs[1])
+    tree.links.new(metres.outputs[0], mapping.inputs["Vector"])
+    scale = mapping.inputs["Scale"].default_value
+    most = max(scale)
+    mapping.inputs["Scale"].default_value = [s / most / size for s in scale]
+    return True
+
+
 def create(name, color, roughness=0.5, metallic=0.0, pattern=None, extra=None):
     """A new Principled material. ``color`` is linear RGBA."""
     material = bpy.data.materials.new(name)

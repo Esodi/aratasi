@@ -1,0 +1,150 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+Several conversations at once in one scene, and several attached files. Needs ``run.ps1 ... -Window``.
+"""
+
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bpy
+
+from common import check
+from studio_driver import OUT, center, click, has, io, run, shot, until
+
+
+class Slow:
+    """A model that takes its time over each turn."""
+    sees_images = False
+
+    def __init__(self, *turns, pause=0.35):
+        self.turns, self.pause, self.heard, self.results = list(turns), pause, [], []
+
+    def add_user(self, text):
+        self.heard.append(text)
+
+    def add_results(self, results):
+        self.results += [r.text for r in results]
+
+    def step(self):
+        from ui_aratasi.assistant import providers
+        time.sleep(self.pause)
+        turn = self.turns.pop(0) if self.turns else "ALL RIGHT"
+        if isinstance(turn, str):
+            return providers.Reply(turn)
+        return providers.Reply("", [providers.Call("c{:d}".format(len(self.turns)), *turn)], "tools")
+
+
+def box(name, x):
+    return "add_object", {"shape": "CUBE", "name": name, "size": [1, 1, 1], "location": [x, 0, 0.5]}
+
+
+def steps():
+    from ui_aratasi import assistant, state
+    from ui_aratasi.assistant import attach
+    from ui_aratasi.studio import canvas, shell, talk
+    state.data.update(assistant_ask_first=False, assistant_check=True, assistant_provider="anthropic")
+    yield from until(lambda: shell.place() == 'SCENE' or has("talk.prompt"), 5)
+    models = {
+        "chair": Slow(box("Chair", 0), ("select_mesh", {"name": "Chair", "facing": "+Z"}), ("move_vertices", {"name": "Chair", "by": [0, 0, 0.5]}),
+                      ("update_object", {"name": "Lamp", "move_by": [0, 3, 0]}), ("undo", {"steps": 1}), "The chair is ready."),
+        "lamp": Slow(box("Lamp", 3), ("sculpt", {"name": "Lamp", "brush": "Draw", "strokes": [[[3, -0.5, 0.5], [3, -0.5, 0.7]]], "radius": 0.2}),
+                     ("update_object", {"name": "Lamp", "move_by": [0, 1, 0]}), ("animate", {"name": "Lamp", "motion": "SPIN"}), "The lamp is ready."),
+        "third": Slow("Hello.")}
+    order = iter(models.values())
+    assistant.problem_before_sending = lambda choice=None: ""
+    assistant.make_provider = lambda: next(order)
+
+    # Files are attached before anything was said, and belong to the conversation that begins with them.
+    paths = []
+    for name, text in (("notes about the chair.txt", "oak"), ("sizes.csv", "a,b"), ("third file.md", "x")):
+        paths.append(os.path.join(OUT, name))
+        with open(paths[-1], "w", encoding="utf-8") as handle:
+            handle.write(text)
+    bpy.ops.aratasi.assistant_reference(directory=OUT, files=[{"name": os.path.basename(p)} for p in paths])
+    yield 0.3
+    check("several files are attached at once", len(attach.all_of(assistant.workplace())) == 3 and has("talk.file0") and has("talk.file2"))
+    yield from click("talk.file2")
+    yield 0.3
+    check("one can be taken away", len(attach.all_of(assistant.workplace())) == 2 and not has("talk.file2"))
+    shot("crew_attached")
+    check("no tabs before the first conversation", not has("talk.tab0"))
+
+    talk.ask(bpy.context, "Build a chair after my notes")
+    first = assistant.session()
+    yield 0.2
+    check("they went with the request", "1. notes about the chair.txt" in models["chair"].heard[0] and len(first.desk.references) == 2)
+    check("a conversation at work leaves room for another", has("talk.new") and has("talk.tab0"))
+    yield from click("talk.new")
+    yield 0.2
+    check("a new one is empty", assistant.session() is None and has("talk.tab1") and not has("talk.file0"))
+    talk.ask(bpy.context, "Make a lamp that spins")
+    second = assistant.session()
+    yield 0.3
+    check("both work at the same time", first.busy and second.busy and first is not second)
+    shot("crew_two")
+    yield from click("talk.tab0")
+    yield 0.2
+    check("a tab brings the other into view", assistant.session() is first and has("talk.file0"))
+    yield from until(lambda: not first.busy and not second.busy, 40)
+    yield 0.3
+    chair, lamp = bpy.data.objects.get("Chair"), bpy.data.objects.get("Lamp")
+    check("each finished its work", chair is not None and lamp is not None and abs(chair.dimensions.z - 1.5) < 1e-3 and
+          lamp.animation_data is not None, (first.log[-4:], second.log[-4:]))
+    held = [t for t in models["chair"].results if "being worked on by the other assistant" in t]
+    check("one did not touch the other's thing", len(held) == 1 and "Make a lamp" in held[0], models["chair"].results)
+    check("undo takes back nothing of the other's", abs(lamp.location.y - 1) < 1e-3 or not second.desk.busy and lamp.location.y > 0.9, lamp.location.y)
+    check("neither was blamed for the other", first.log[-1][1].startswith("Checked") and "Lamp" not in first.log[-1][1] and
+          "Chair" not in second.log[-1][1], (first.log[-1], second.log[-1]))
+    shot("crew_done")
+    yield from click("talk.tab1")
+    yield 0.2
+    yield from click("talk.forget")
+    yield 0.2
+    check("one can be closed, the other stays", assistant.conversations() == [first] and assistant.session() is first)
+    check("what it made stays", "Lamp" in bpy.data.objects)
+
+    yield from click("talk.new")
+    talk.ask(bpy.context, "Hello")
+    for _ in range(assistant.MOST_AT_ONCE - 2):
+        assistant.show(None)
+        assistant._crew.append(type(first)(Slow()))
+    assistant.show(None)
+    check("not without end", "Close one" in assistant.send("One more"))
+    yield 0.3
+    shot("crew_many")
+
+    # What repeats itself, and what was done on the way, takes one line that can be opened.
+    assistant.show(first)
+    first.log[:] = [("you", "Make a man")] + [("action", "Growing hair on Man")] * 4 + [
+        ("action", "Sculpting on Man"), ("error", "That brush is not known"), ("action", "Working on the skin of Man"),
+        ("assistant", "I made the man. " * 40), ("action", "Checking the work"), ("assistant", "The man is ready."),
+        ("action", "Checked against what you asked for. All right.")]
+    canvas.redraw()
+    yield 0.3
+    shot("crew_folded")
+    check("the way to an answer is one line", has("talk.fold1") and has("talk.more8") and not has("talk.fold9"))
+    before = io().zone("talk.fold1").box
+    yield from click("talk.fold1")
+    yield 0.3
+    shot("crew_unfolded")
+    after = io().zone("talk.fold1").box
+    check("it opens where it is", abs(before[1] - after[1]) < 2 and io().zone("talk.more8").box[1] < before[1] - 60, (before, after))
+    yield from click("talk.more8")
+    yield 0.3
+    shot("crew_all")
+    check("a long answer can be read in full", io().zone("talk.more8") is not None or not io().scrolls["talk:end"])
+    yield from click("talk.fold1")
+    yield 0.2
+    check("and closes again", 1 not in talk._opened[first] and 8 in talk._opened[first], talk._opened[first])
+    bpy.ops.wm.read_homefile()
+    yield 0.6
+    check("another file ends them all", not assistant.conversations())
+
+
+run(steps)

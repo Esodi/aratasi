@@ -14,7 +14,7 @@ import time
 
 import bpy
 
-from .. import hooks
+from .. import hooks, seldom
 from . import paint, shell, thumbs, ui
 from .ui import io
 
@@ -179,6 +179,7 @@ class ARATASI_GT_studio(bpy.types.Gizmo):
                 zone.click(context)
         except Exception:
             hooks.record_error("studio click: " + zone.id)
+        seldom.forget()
         redraw()
 
 

@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+One assistant with the eyes of several trades.
+
+When the work is right by the numbers, it is looked at again as a specialist would, one trade at a
+time, for what is still missing. Which trades look depends on what was asked for: nobody needs an
+anatomist for a box, and a small change to finished work needs none at all.
+"""
+
+import re
+
+MOST = 4  # Trades that look at one piece of work.
+
+_PERSON = r"\b(m[ae]n|wom[ae]n|person|people|humans?|portrait|boy|girl|face|head|character|warrior|soldier|king|queen|hero|figure|bust)\b"
+_CREATURE = r"\b(animal|creature|monster|dragon|dog|cat|horse|lion|bird|fish|wolf|bear|elephant)s?\b"
+_FINE = r"\b(realis\w*|detail\w*|high quality|quality|precise\w*|photo\w*|lifelike|believable|professional|perfect\w*|accura\w*)\b"
+_PICTURE = r"\b(render\w*|picture|photo\w*|portrait|scene|film|movie|poster|product shot)\b"
+_SMALL = re.compile(
+    r"\b(a bit|a little|slightly|a touch|just|only|move|rename|delete|remove|undo|rotate|turn|colou?r|\d+ ?(?:%|mm|cm))\b", re.I)
+
+# key, words that call for it, name for the person, what it looks for
+_TRADES = (
+    ("anatomist", _PERSON, "an anatomist",
+     "Look from FRONT, RIGHT and BACK. Is the figure seven and a half heads tall, with the eyes halfway up the head and the hands reaching the "
+     "middle of the thighs? Does weight rest on the feet? Is this a particular person, with a jaw, nose and build of their own, and small "
+     "differences between left and right?"),
+    ("animals", _CREATURE, "an animal anatomist",
+     "Look from FRONT, RIGHT and TOP. Are the joints where the real animal has them, and do they bend the right way? Are head, neck, body "
+     "and legs in its real proportions? Are eyes, ears, claws, teeth, fur or scales there?"),
+    ("skin", _PERSON, "a skin artist",
+     "Look closely, style RENDERED and width 0.08, at the forehead, a cheek, the nose, the lips and a hand. Are there pores and fine lines, "
+     "redness on nose, cheeks and ears, shinier places, and a few marks that differ, such as a pimple, a mole or freckles? Do the lips "
+     "differ from the skin, and are there nails? Even, spotless skin looks like plastic."),
+    ("hair", _PERSON + "|" + _CREATURE, "a hair artist",
+     "Look closely at the hairline, the brows, the lashes and the back of the head. Is hair made of single strands of real thickness, with "
+     "some that go their own way? Is the hairline uneven, is there no bare patch, does nothing grow through the skin?"),
+    ("maker", _FINE, "a maker of such things",
+     "How is the real thing made? Look closely at edges and where parts meet. Real edges are rounded by 0.5 to 3 mm and catch the light. Are "
+     "thicknesses real? Are joints, seams, screws, handles, feet and gaps there, each at its real size?"),
+    ("materials", _FINE, "a materials artist",
+     "Look closely, style RENDERED. Does each part look like what it is made of, with grain or weave at its real scale, uneven roughness, "
+     "and a little wear where hands and floors touch it? Nothing real has one even colour."),
+    ("light", _PICTURE, "a photographer",
+     "Look through the camera. Is the subject clear and well placed, is there one main light with soft shadows, does it stand out from the "
+     "background, is nothing cut off or burnt out?"),
+)
+
+
+def for_request(request, *, made, sees=True, planned=False):
+    """The trades to look at the work of ``request``, as ``(key, name, what to look for)``."""
+    if not made and _SMALL.search(request):
+        return []
+    if not sees:  # Judging a form takes eyes. Whether all that was planned is there does not.
+        return [("details", "the one who planned it", "")] if planned else []
+    fine = re.search(_FINE, request, re.I) is not None
+    found = []
+    for key, words, name, task in _TRADES:
+        if re.search(words, request, re.I) and (made or fine):
+            found.append((key, name, task))
+    return found[:MOST]
+
+
+def message(name, task, details, *, sees):
+    """What to ask the model, as this trade."""
+    if not sees:
+        return "The sizes are right. These are the small things you planned: {:s}.\nGo through them one by one with get_scene, read_mesh and " \
+            "edit_nodes: has each really been made? Make only what is missing, at its real size, and change nothing else: no sizes, no " \
+            "proportions. Then give the account of the whole work in at most three sentences. If all of them are there, answer with only " \
+            "these two words: ALL RIGHT".format("; ".join(details))
+    text = "The numbers are right. Now look at the work once more as {:s}, who has to put a name to it.\n{:s}\n".format(name, task)
+    if details:
+        text += "Small things you planned, each of which must really be there: {:s}.\n".format("; ".join(details))
+    return text + "Choose what is weakest, at most three things, and improve them with the tools, at their real size. Leave alone what is good " \
+        "and what this trade does not look at. Then give the account of the whole work in at most three sentences. If nothing can be better, " \
+        "answer with only these two words: ALL RIGHT"

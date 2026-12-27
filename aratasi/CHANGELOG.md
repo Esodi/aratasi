@@ -30,6 +30,46 @@
 - Every step of the assistant is measured, whether it works or not, and it is told at once what changed, in numbers. A
   value that is not what the step asked for is an alert, which the conversation shows as well. For commands and scripts
   it can say what it expects. Numbers in your request, such as "3 cm thinner", are held against the result too.
+- The assistant decides the numbers itself. Before it makes something it writes down the real size of every part, also
+  when you gave none, and its work is measured against that plan at every step and at the end.
+- It gets a picture of its work, from four sides, after every turn that changed something, if its model can see.
+- Attach several files to a conversation: pictures, notes, sizes, models. For a picture with a plain background the
+  outline of the model can be measured against it, in percent and in metres.
+- People: a figure at anatomical measures to begin from, with face, hands, feet and eyes. Single strands of hair, brows,
+  lashes, stubble and beards. Skin with pores, fine lines, redness, moles, freckles and pimples at their real size.
+- Detailed work is looked at again as an anatomist, a skin artist, a hair artist, a maker or a photographer would.
+- Several conversations at once, each with its own work in the same scene. None touches what another is working on, and
+  undo never takes back another's work.
+- A long conversation stays short to read: steps that are finished, repeated lines and answers that a later one replaced are
+  folded into one line, and open with a click.
+- Every assistant has every tool, whichever way it runs, and together they reach every command and setting. New among them:
+  cutting one shape out of another or melting two together in one step, painting on a surface in exact places, drawing
+  lines in space and drawn films, effects on the finished picture, cutting films, every modifier, and collections.
+- The assistant works at any size, from a stone of a millimetre to a town of kilometres. Its tolerances, brushes, paint,
+  tests, cameras and the main view follow the size of the thing instead of fixed millimetres.
+- Complex things from repeated parts: windows over all sides of a tower, bricks, spiral stairs, chains along a curve, trees over
+  a hill, up to 200,000 copies at exact places in one step, which weigh hardly more than one. Hundreds of holes are cut at once.
+- What was set out together stays together: frames and panes line up also when they are repeated one after the other, another
+  arrangement takes the place of the earlier one, and the assistant cannot push one copy out of its row by mistake. An opening cut
+  into one window, or an edge rounded on it, is in all of them, and moving, turning or resizing the first one does the same to
+  all. A second set of things that was already there is found and told.
+- Things that are turned are told to the assistant at their own size, not at that of the box around them.
+- Rings, tubes and washers are made at their inside diameter, and an inside diameter you ask for is measured.
+- The studio stays quick among thousands of things, and many copies of one thing are one row in the project list.
+- The studio no longer vanishes for a moment while the small pictures in the project list are made.
+- Sculpting can make the surface as fine as its brush needs in the same step, and paint is as fine as its thinnest stroke needs.
+  Wood, stone and metal can be given a grain of a real width.
+- Painting works on things that were cut, stretched or changed after they were painted.
+- A picture the assistant takes of a scene without any lamp is no longer black.
+- What the assistant made is also tested for falling over: whether its weight is above its feet, and for parts that nobody can
+  see because they are wholly inside another one, such as glass in a solid frame. What is wrong with many copies is told once, with
+  the one step that puts all of them right.
+- Pictures the assistant takes of tall things no longer cut off their top and foot.
+- What a model cannot do no longer costs you the work. Forgetful local models get a conversation that fits, with your
+  request and the plan always in it. A busy service is waited for. Calls that are cut off, garbled, written as text or
+  slightly misnamed are put right or asked for again. A model that only says what it will do is told to do it, and one that
+  goes round in circles is stopped.
+- Commands that crashed the program, or never ended, when an assistant used them without a mouse are caught.
 - Seven places for the assistant to run: your own Claude, ChatGPT or Google account (through Claude Code, Codex or
   Antigravity, signed in by you), a Claude API key, OpenRouter, Kilo, or a model on this computer. The top of the
   assistant says which one is in use; a press on it changes it. Antigravity is used only after you accept its warning.

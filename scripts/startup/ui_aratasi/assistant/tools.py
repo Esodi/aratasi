@@ -14,14 +14,15 @@ import contextlib
 import io
 import json
 import math
+import re
 import traceback
 
 import bpy
 from mathutils import Vector
 
-from .. import doctor, guide, lighting, materials, motion, project, quality, stages
-from . import commands, feedback, files, maths, meshes, nodes, precision, sculpting, skills, views
-from .base import ToolError, find as _find, one_line, rounded as _rounded, vector as _vector
+from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, stages
+from . import adapt, attach, commands, details, feedback, files, maths, meshes, nodes, painting, person, plan, precision, repeating, sculpting, skills, views
+from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
 
@@ -31,6 +32,7 @@ def _object(properties, required=()):
 
 
 _TEXT = {"type": "string"}
+_OBJECT = {"type": "string", "description": "the object to work on, as get_scene names it"}
 _NUMBER = {"type": "number"}
 _INTEGER = {"type": "integer"}
 _THREE = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
@@ -65,13 +67,51 @@ _EXPECT = {
 TOOLS = [
     {"name": "get_scene", "description": (
         "List the objects with position, size and materials, plus camera, lights, frames and render settings. "
-        "Call this before changing an existing scene."),
-     "parameters": _object({})},
+        "Call this before changing an existing scene. names limits it to some objects; offset goes on in a long list."),
+     "parameters": _object({"names": _NAMES, "offset": _INTEGER})},
+    {"name": "plan", "description": (
+        "Write down the numbers before you make or change something, also when the person gave none: decide them from what the thing "
+        "is in the real world, to the millimetre. Each part has a name (use the same name for the object), its size (full width, depth, "
+        "height in metres; 0 leaves a side open, as for a figure, where only the height matters), the hole (inside diameter) of a ring or tube, the z of its bottom or the part it rests on, its material, and the small details it needs. values are "
+        "measures of the finished whole. aratasi measures every step and the end against this. Call it again to change parts."),
+     "parameters": _object({
+         "goal": _TEXT, "parts": _list(_object({
+             "name": _TEXT, "size": _VECTOR, "hole": _NUMBER, "bottom": _NUMBER, "on": _TEXT, "material": _TEXT, "details": _NAMES,
+             "tolerance": _NUMBER}, ["name"])),
+         "values": _EXPECT, "remove": _NAMES, "start_over": {"type": "boolean"}})},
+    {"name": "add_person", "description": (
+        "Make a human figure at anatomical measures to begin from: an adult with face, hands and feet, as one closed skin, and eyes. "
+        "Always use it for people instead of building a body from simple shapes. It is a neutral mannequin without hair or clothes and "
+        "answers with landmarks (eyes, tip of the nose, elbow and so on) as points to work at. Then sculpt what makes the person "
+        "particular, dress it, and use add_skin and add_hair."),
+     "parameters": _object({
+         "name": _TEXT, "kind": _choice("MAN", "WOMAN"), "build": _choice("SLIM", "AVERAGE", "MUSCULAR", "HEAVY"), "height": _NUMBER,
+         "location": _VECTOR, "eye_color": _COLOR, "skin_color": _COLOR}, ["kind"])},
+    {"name": "add_hair", "description": (
+        "Grow single strands of hair on a mesh, at real thickness. On a figure from add_person SCALP, EYEBROWS, LASHES, BEARD, STUBBLE and "
+        "BODY know their places. On other things use FUR or GRASS, or say where: around (a point) and radius, or above (a height). Again "
+        "with the same kind replaces it. length and thickness in metres; count up to 150000; curl, clump, frizz and lie_down from 0 to 1; "
+        "direction combs it; parting is for SCALP."),
+     "parameters": _object({
+         "name": _OBJECT, "kind": _choice("SCALP", "EYEBROWS", "LASHES", "BEARD", "STUBBLE", "BODY", "FUR", "GRASS"), "count": _INTEGER,
+         "length": _NUMBER, "thickness": _NUMBER, "color": _COLOR, "curl": _NUMBER, "curls": _NUMBER, "clump": _NUMBER, "frizz": _NUMBER,
+         "lie_down": _NUMBER, "direction": _VECTOR, "parting": _choice("NONE", "LEFT", "MIDDLE", "RIGHT"), "around": _VECTOR,
+         "radius": _NUMBER, "above": _NUMBER, "seed": _INTEGER}, ["name", "kind"])},
+    {"name": "add_skin", "description": (
+        "Give a mesh real skin, or change the skin it has: pores about a millimetre apart, fine lines, patches of redness, oiliness, colour of the "
+        "lips, each from 0 to 1, and single marks at a point (at) with their size across in metres. count and spread scatter several around the point. "
+        "Real skin is never even: a few marks that differ in size make it believable."),
+     "parameters": _object({
+         "name": _OBJECT, "color": _COLOR, "pores": _NUMBER, "wrinkles": _NUMBER, "redness": _NUMBER, "oiliness": _NUMBER, "lips": _NUMBER,
+         "marks": _list(_object({"kind": _choice(*details.MARKS), "at": _VECTOR, "size": _NUMBER, "count": _INTEGER, "spread": _NUMBER},
+                                ["kind", "at"])),
+         "clear_marks": {"type": "boolean"}, "seed": _INTEGER}, ["name"])},
     {"name": "add_object", "description": (
-        "Add a basic shape. size is the full width, depth and height in metres. text is used for TEXT."),
+        "Add a basic shape. size is the full width, depth and height in metres. hole is the inside diameter that makes a TORUS a ring "
+        "and a CYLINDER a tube, pipe or washer. text is used for TEXT."),
      "parameters": _object({
          "shape": _choice(*_SHAPES), "name": _TEXT, "location": _VECTOR, "size": _VECTOR,
-         "rotation": _DEGREES, "text": _TEXT}, ["shape"])},
+         "rotation": _DEGREES, "hole": _NUMBER, "text": _TEXT}, ["shape"])},
     {"name": "create_mesh", "description": (
         "Build a custom mesh. vertices is a list of [x, y, z]; faces is a list of vertex index lists, "
         "counter-clockwise seen from outside. Use it for shapes the basic ones cannot make."),
@@ -83,22 +123,24 @@ TOOLS = [
     {"name": "update_object", "description": (
         "Move, turn, resize, rename or hide one object. location, rotation and size set new values; move_by, "
         "rotate_by and scale_by change the present ones, which is what a request like 'a bit taller' needs. A "
-        "resized object keeps standing where it is: keep says whether its BOTTOM (default), CENTER or TOP stays. The "
+        "resized object keeps standing where it is: keep says whether its BOTTOM (default), CENTER or TOP stays. collection puts it in "
+        "that collection, which is made if there is none. The name of a collection, such as the copies repeat made, with move_by moves all in it; "
+        "alone true moves one of them out of its row. The "
         "result gives each value before and after."),
      "parameters": _object({
-         "name": _TEXT, "new_name": _TEXT, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR,
+         "name": _OBJECT, "new_name": _TEXT, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR,
          "move_by": {**_THREE, "description": "[x, y, z] metres to move by"},
          "rotate_by": {**_THREE, "description": "[x, y, z] degrees to turn by"},
          "scale_by": {**_THREE, "description": "[x, y, z] factors, 1 keeps that direction as it is"},
-         "keep": _choice('BOTTOM', 'CENTER', 'TOP'), "visible": {"type": "boolean"}}, ["name"])},
+         "keep": _choice('BOTTOM', 'CENTER', 'TOP'), "visible": {"type": "boolean"}, "collection": _TEXT, "alone": {"type": "boolean"}}, ["name"])},
     {"name": "measure", "description": (
         "Exact measurements. name: size, corners, centre, area and volume. With other as well: the gap or overlap "
         "between the two along each axis and between their surfaces. points: distances along them, and the angle "
         "if there are three."),
-     "parameters": _object({"name": _TEXT, "other": _TEXT, "points": _POINTS})},
+     "parameters": _object({"name": _OBJECT, "other": _TEXT, "points": _POINTS})},
     {"name": "compare", "description": (
         "Compare values you expect with the measured ones, all at once. Each has the name of an object, what (x, y, z of its "
-        "location; width, depth, height; bottom, top, left, right, front, back in the scene; points, faces; or gap to other, "
+        "location; width, depth, height; bottom, top, left, right, front, back in the scene; points, faces; hole, the inside diameter of a ring or tube; or gap to other, "
         "below 0 if they overlap) and the value in metres. Answers with every DEVIATION."),
      "parameters": _object({"expect": _EXPECT}, ["expect"])},
     {"name": "calculate", "description": (
@@ -110,7 +152,7 @@ TOOLS = [
         "CENTER or MAX side of the object in against (theirs), plus offset. Without against, to the coordinate in "
         "offset. Standing a cup on a table: z mine MIN theirs MAX; x and y CENTER on CENTER."),
      "parameters": _object({
-         "name": _TEXT, "against": _TEXT,
+         "name": _OBJECT, "against": _TEXT, "alone": {"type": "boolean"},
          **{axis: _object({"mine": _choice('MIN', 'CENTER', 'MAX'), "theirs": _choice('MIN', 'CENTER', 'MAX'),
                            "offset": _NUMBER}) for axis in "xyz"}}, ["name"])},
     {"name": "create_surface", "description": (
@@ -124,19 +166,44 @@ TOOLS = [
          "x": _TEXT, "y": _TEXT, "z": _TEXT, "u": _list(_NUMBER), "v": _list(_NUMBER), "u_steps": _INTEGER,
          "v_steps": _INTEGER, "close_u": {"type": "boolean"}, "close_v": {"type": "boolean"}}, ["name"])},
     {"name": "add_modifier", "description": (
-        "BEVEL (amount in metres, segments), SUBSURF (levels 1-3), MIRROR (axis), ARRAY (count, offset), "
-        "SOLIDIFY (amount)."),
+        "Add any modifier: BEVEL (amount in metres, segments), SUBSURF (levels 1-3), MIRROR (axis), ARRAY (count, offset), "
+        "SOLIDIFY (amount), and with settings all others: BOOLEAN {object, operation}, ARMATURE {object}, DISPLACE, CLOTH, SOFT_BODY, "
+        "OCEAN, REMESH, MULTIRES, SHRINKWRAP {target}, CURVE {object}, LATTICE {object}, SCREW, SKIN, WIREFRAME and so on. get_settings "
+        "shows the settings a kind has."),
      "parameters": _object({
-         "name": _TEXT, "kind": _choice('BEVEL', 'SUBSURF', 'MIRROR', 'ARRAY', 'SOLIDIFY'), "amount": _NUMBER,
+         "name": _OBJECT, "kind": _TEXT, "amount": _NUMBER,
          "segments": _INTEGER, "levels": _INTEGER, "count": _INTEGER, "offset": _VECTOR,
-         "axis": _choice('X', 'Y', 'Z')}, ["name", "kind"])},
-    {"name": "delete_objects", "description": "Remove objects from the scene.",
+         "axis": _choice('X', 'Y', 'Z'), "alone": {"type": "boolean"}, "settings": _FREE}, ["name", "kind"])},
+    {"name": "combine", "description": (
+        "Work two solid shapes into one at once: CUT takes the shape of other out of name (a hole, slot, window or notch), JOIN melts "
+        "them together, COMMON keeps only what both share. other may be a collection, such as the copies repeat made: hundreds of holes at once. "
+        "It is removed afterwards unless keep is true. Make other a little longer "
+        "than what it goes through. The copies of name get the same shape, unless alone is true."),
+     "parameters": _object({"name": _OBJECT, "other": _TEXT, "how": _choice('CUT', 'JOIN', 'COMMON'), "keep": {"type": "boolean"},
+                            "alone": {"type": "boolean"}},
+                           ["name", "other", "how"])},
+    {"name": "repeat", "description": (
+        "Put copies of one or more finished objects at exact places, from two to 200000: windows, bricks, bolts, stairs, links, fences, trees. "
+        "names is what is copied, all of it together; it becomes the first of them, and count includes it. FACE fills a side of the object on, "
+        "such as the FRONT of a tower or ALL four, evenly: counts [columns, rows]; make the module as seen from the front (-Y); into is how many metres it goes into the wall, above how many are left free "
+        "under the lowest row, for a ground floor or a base. "
+        "LINE: count, and step (metres from each to the next) or to (where the last one belongs). GRID: counts [x, y, z] and step. CIRCLE: count, and "
+        "radius, or on for a ring of them around that object; also centre, angle, and rise in metres for a spiral. CURVE: along path (a curve) or points, with count. SCATTER: count places on the surface "
+        "of on, apart metres from each other. PLACES: at points. vary_turn in degrees and vary_size 0 to 1 make them differ. as_one shows "
+        "all as one light object, which is usual above 400."),
+     "parameters": _object({
+         "names": {"type": "array", "items": _TEXT}, "how": _choice(*repeating.HOW), "count": _INTEGER, "counts": _list(_INTEGER), "step": _VECTOR,
+         "to": _VECTOR, "centre": _VECTOR, "angle": _NUMBER, "rise": _NUMBER, "radius": _NUMBER, "path": _TEXT, "points": _POINTS, "on": _TEXT, "apart": _NUMBER, "side": _choice(*repeating.SIDES), "margin": _NUMBER, "into": _NUMBER, "above": _NUMBER,
+         "upright": {"type": "boolean"}, "turn": {"type": "boolean"}, "vary_turn": _NUMBER, "vary_size": _NUMBER, "seed": _INTEGER,
+         "as_one": {"type": "boolean"}, "name": _TEXT}, ["names", "how"])},
+    {"name": "delete_objects", "description": "Remove objects from the scene. The name of a collection means all in it, of copies only the copies.",
      "parameters": _object({"names": {"type": "array", "items": _TEXT}}, ["names"])},
     {"name": "set_material", "description": (
         "Give objects a material: either a preset, or a colour with roughness (0 glossy to 1 matte) "
-        "and metallic (0 or 1)."),
+        "and metallic (0 or 1). The grain of a preset grows with the object; pattern_size gives it a real width in metres instead, "
+        "such as 0.02 for wood, on anything from a ring to a tower."),
      "parameters": _object({
-         "names": {"type": "array", "items": _TEXT}, "preset": _choice(*materials.PRESETS),
+         "names": {"type": "array", "items": _TEXT}, "preset": _choice(*materials.PRESETS), "pattern_size": _NUMBER,
          "color": _COLOR, "roughness": _NUMBER, "metallic": _NUMBER, "glow": _NUMBER}, ["names"])},
     {"name": "set_lighting", "description": (
         "Replace the assistant's and presets' lights with a ready setup. brightness is a percentage, 100 normal."),
@@ -157,7 +224,7 @@ TOOLS = [
         "object: a ball 1 m wide has to move about 1 m to be seen moving. If it is made of several objects, name the one "
         "in the middle and give the names of all the others in together: they are tied to it, stay in place and go along."),
      "parameters": _object({
-         "name": _TEXT, "together": _NAMES, "motion": _choice(*motion.READY_MADE), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER,
+         "name": _OBJECT, "together": _NAMES, "motion": _choice(*motion.READY_MADE), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER,
          "style": _choice('STEADY', 'SMOOTH', 'BOUNCY'),
          "poses": {"type": "array", "items": _object({
              "frame": _INTEGER, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR}, ["frame"])},
@@ -167,16 +234,24 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
-        "are straight-on views without perspective; REFERENCE is the picture the person attached. style SOLID shows "
+        "are straight-on views without perspective; REFERENCE is a picture the person attached (reference: its number or name). style SOLID shows "
         "form, RENDERED shows materials and light, WIREFRAME shows the mesh. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail."),
      "parameters": _object({
          "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
-         "around": _THREE, "width": _NUMBER})},
+         "around": _THREE, "width": _NUMBER, "reference": _TEXT})},
+    {"name": "compare_picture", "description": (
+        "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
+        "wide or too narrow, in metres. For a picture with a plain or transparent background that shows the thing straight from one side. "
+        "names limits it to some objects. Use it again after every correction until it agrees."),
+     "parameters": _object({
+         "reference": _TEXT, "view": _choice("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM"), "names": _NAMES}, ["view"])},
+    {"name": "read_reference", "description": "Read a text file the person attached, by its number or name.",
+     "parameters": _object({"reference": _TEXT, "from_line": _INTEGER}, ["reference"])},
     {"name": "check_scene", "description": (
         "Without name: what is wrong or slow in the scene. With the name of a mesh: its faults (holes, overlaps, "
         "many-sided faces, doubled points, normals) and how symmetrical it is."),
-     "parameters": _object({"name": _TEXT})},
+     "parameters": _object({"name": _OBJECT})},
     {"name": "find_commands", "description": (
         "Search every command of the program, which is everything its buttons, menus and shortcuts do: modelling, "
         "UVs, rigging, constraints, simulation, baking and more. Give one to three words, such as 'bevel edges'."),
@@ -207,14 +282,14 @@ TOOLS = [
         "Exact coordinates of a mesh's points, edges or faces, in scene metres. With points instead, the nearest "
         "place on the surface to each, which way it faces, and on which face: use it to aim sculpt strokes."),
      "parameters": _object({
-         "name": _TEXT, "element": _ELEMENT, "selected_only": {"type": "boolean"}, "offset": _INTEGER,
+         "name": _OBJECT, "element": _ELEMENT, "selected_only": {"type": "boolean"}, "offset": _INTEGER,
          "limit": _INTEGER, "points": _POINTS}, ["name"])},
     {"name": "select_mesh", "description": (
         "Choose parts of a mesh by description, ready for mesh commands: by the name of a part, facing (within angle degrees), inside a "
         "box (box_min, box_max), near a point within radius, by indices, open boundary, non_manifold, or all. "
         "Conditions combine. grow widens the selection by that many steps."),
      "parameters": _object({
-         "name": _TEXT, "element": _ELEMENT, "action": _choice('SET', 'ADD', 'REMOVE'), "all": {"type": "boolean"}, "part": _TEXT,
+         "name": _OBJECT, "element": _ELEMENT, "action": _choice('SET', 'ADD', 'REMOVE'), "all": {"type": "boolean"}, "part": _TEXT,
          "indices": _list(_INTEGER), "facing": _choice("+X", "-X", "+Y", "-Y", "+Z", "-Z"), "angle": _NUMBER,
          "box_min": _THREE, "box_max": _THREE, "near": _THREE, "radius": _NUMBER, "boundary": {"type": "boolean"},
          "non_manifold": {"type": "boolean"}, "grow": _INTEGER}, ["name"])},
@@ -224,24 +299,43 @@ TOOLS = [
         "push them out along their normals (along_normals, metres; below 0 pulls in), or give each its new position "
         "(to, same order as indices). falloff (metres) carries the surface around them along smoothly."),
      "parameters": _object({
-         "name": _TEXT, "indices": _list(_INTEGER), "by": _THREE, "scale": _THREE,
+         "name": _OBJECT, "indices": _list(_INTEGER), "by": _THREE, "scale": _THREE,
          "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "along_normals": _NUMBER, "pivot": _THREE,
          "to": _POINTS, "falloff": _NUMBER, "expect": _EXPECT}, ["name"])},
     {"name": "sculpt", "description": (
         "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
         "travels through them. radius is in metres, strength 0 to 1, invert carves instead of building. Grab, Snake "
         "Hook, Pull, Elastic Grab, Thumb and Nudge take hold at the first point and drag to the last. symmetry mirrors the "
-        "stroke across the object's own axes."),
+        "stroke across the object's own axes. detail first rebuilds the mesh as one even skin with points that many metres apart: about an "
+        "eighth of the radius, and needed on anything made of few faces."),
      "parameters": _object({
-         "name": _TEXT, "brush": _choice(*sculpting.BRUSHES), "radius": _NUMBER, "strength": _NUMBER,
+         "name": _OBJECT, "brush": _choice(*sculpting.BRUSHES), "radius": _NUMBER, "strength": _NUMBER,
          "strokes": _list(_object({"points": _POINTS}, ["points"])), "invert": {"type": "boolean"},
-         "symmetry": _list(_choice('X', 'Y', 'Z')), "pressure": _NUMBER, "expect": _EXPECT}, ["name", "brush", "radius", "strokes"])},
+         "symmetry": _list(_choice('X', 'Y', 'Z')), "pressure": _NUMBER, "detail": _NUMBER, "expect": _EXPECT}, ["name", "brush", "radius", "strokes"])},
+    {"name": "paint", "description": (
+        "Paint colour onto the surface of a mesh, over the material it has. Each stroke is a list of points on the surface in scene "
+        "metres; one point makes a dot. width is the full width of the stroke in metres (radius is half of it), softness 0 to 1 is how much of it fades out, strength 0 to 1. symmetry "
+        "mirrors across the object's own axes. fill paints all of it, erase takes paint off, replace takes all earlier paint off first. For pictures, stripes, logos, make-up, "
+        "dirt and wear in exact places; for patterns all over use edit_nodes."),
+     "parameters": _object({
+         "name": _OBJECT, "color": {"type": "string", "description": "#RRGGBB"}, "strokes": _list(_object({"points": _POINTS}, ["points"])),
+         "width": _NUMBER, "radius": _NUMBER, "strength": _NUMBER, "softness": _NUMBER, "symmetry": _list(_choice('X', 'Y', 'Z')),
+         "fill": {"type": "boolean"}, "erase": {"type": "boolean"}, "replace": {"type": "boolean"}}, ["name", "color"])},
+    {"name": "draw", "description": (
+        "Draw lines in space with grease pencil, for sketches, outlines, writing and hand-drawn animation. Points are in scene metres, width is "
+        "the full width of the line. closed joins the ends, fill_color fills closed strokes. With frame, the strokes are what is seen from "
+        "that frame on, so one call for each frame makes a drawn film; replace clears that frame first."),
+     "parameters": _object({
+         "name": _TEXT, "color": {"type": "string", "description": "#RRGGBB"}, "fill_color": {"type": "string", "description": "#RRGGBB"},
+         "width": _NUMBER, "radius": _NUMBER, "layer": _TEXT, "frame": _INTEGER, "replace": {"type": "boolean"},
+         "strokes": _list(_object({"points": _POINTS, "closed": {"type": "boolean"}}, ["points"]))}, ["color", "strokes"])},
     {"name": "edit_nodes", "description": (
-        "Build or adjust the nodes of a material, the world, or an object's geometry nodes: add nodes (type like "
+        "Build or adjust the nodes of a material, the world, an object's geometry nodes, or COMPOSITOR, the effects on the finished picture "
+        "(glow, blur, colour; what goes into the node Picture is what is saved): add nodes (type like "
         "ShaderNodeTexNoise), set their inputs and settings, link and remove them. A missing material is created. "
         "With nothing to change it lists the nodes."),
      "parameters": _object({
-         "target": _choice('MATERIAL', 'WORLD', 'GEOMETRY'), "name": _TEXT,
+         "target": _choice('MATERIAL', 'WORLD', 'GEOMETRY', 'COMPOSITOR'), "name": _TEXT,
          "add": _list(_object({
              "type": _TEXT, "name": _TEXT, "inputs": _FREE, "settings": _FREE,
              "location": _list(_NUMBER)}, ["type"])),
@@ -253,7 +347,7 @@ TOOLS = [
     {"name": "name_part", "description": (
         "Give the points that are selected now (select_mesh) a name, such as 'handle' or 'left ear', so that you and the "
         "person can point at that part of the object later."),
-     "parameters": _object({"name": _TEXT, "part": _TEXT}, ["name", "part"])},
+     "parameters": _object({"name": _OBJECT, "part": _TEXT}, ["name", "part"])},
     {"name": "list_files", "description": (
         "The names of the files and folders in the person's project folder: scenes, 3D models, pictures and finished "
         "pictures. folder shows only what is in that one."),
@@ -279,7 +373,7 @@ for _tool in TOOLS:
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
-READ_ONLY = {"get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
+READ_ONLY = {"plan", "compare_picture", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
              "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill"}
 
 
@@ -326,20 +420,89 @@ def approval_text(name, arguments):
     return describe(name, arguments), ""
 
 
-def _coerce(value, schema):
-    """Small models often send numbers and lists as text: read those, then validate as usual."""
+def _is_numbers(schema):
+    return schema.get("type") == "array" and schema.get("items", {}).get("type") == "number"
+
+
+def _coerce(value, schema, key=""):
+    """
+    Small models often send numbers and lists as text, one thing instead of a list of it, or a name written a little
+    differently. Read what can only be meant one way, then validate as usual.
+    """
     kind = schema.get("type")
     if isinstance(value, str) and kind in {"array", "object", "number", "integer", "boolean"}:
         try:
             value = json.loads(value)
         except ValueError:
-            return maths.value(value) if kind in {"number", "integer"} else value
+            if kind in {"number", "integer"}:
+                return maths.value(value)
+            if kind == "boolean":
+                return {"true": True, "yes": True, "on": True, "false": False, "no": False, "off": False}.get(value.strip().lower(), value)
+            if _is_numbers(schema):
+                value = [part for part in value.strip("()[] ").replace(";", ",").replace(",", " , ").split(",") if part.strip()] \
+                    if "," in value else value.split()
+            elif kind == "array" and schema.get("items", {}).get("type") == "string":
+                value = [part.strip() for part in value.strip("[]").split(",") if part.strip()] \
+                    if value not in bpy.context.scene.objects else [value]
+    if kind == "boolean" and value in (0, 1):
+        return bool(value)
+    if kind == "string" and "enum" in schema:
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        return adapt.closest(value, schema["enum"]) or value if isinstance(value, str) else value
+    if kind == "string" and isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
     if kind == "object" and isinstance(value, dict):
         properties = schema.get("properties", {})
-        return {key: _coerce(item, properties.get(key, {})) for key, item in value.items()}
-    if kind == "array" and isinstance(value, list) and "items" in schema:
-        return [_coerce(item, schema["items"]) for item in value]
+        if not properties:
+            return value
+        read = {}
+        for name, item in value.items():
+            if item is None and name not in schema.get("required", ()) and properties.get(name, {}).get("type"):
+                continue  # Nothing is what they send for what they leave out.
+            known = adapt.closest(name, properties)
+            if not known or (known != name and known in value) or known in read:
+                known = name
+            read[known] = _coerce(item, properties.get(known, {}), known)
+        return read
+    if kind == "array" and "items" in schema:
+        items, three = schema["items"], schema.get("minItems") == 3
+        if isinstance(value, dict) and three and {"x", "y", "z"} <= {str(name).lower() for name in value}:
+            by_letter = {str(name).lower(): item for name, item in value.items()}
+            value = [by_letter[axis] for axis in "xyz"]
+        elif three and key == "size" and isinstance(value, (int, float)) and not isinstance(value, bool):
+            value = [value] * 3
+        elif _is_numbers(items) and isinstance(value, list) and value and all(isinstance(v, (int, float)) for v in value):
+            value = [value]  # One point instead of a list of points.
+        elif not three and isinstance(value, {"string": str, "object": dict, "array": list}.get(items.get("type"), ())) and \
+                not isinstance(value, list):
+            value = [value]  # One thing instead of a list of it.
+        if isinstance(value, list):
+            return [_coerce(item, items, key) for item in value]
     return value
+
+
+def signature(name):
+    """What a tool takes, on one line."""
+    def words(schema):
+        kind = schema.get("type")
+        if "enum" in schema:
+            return "|".join(schema["enum"][:12]) + ("|..." if len(schema["enum"]) > 12 else "")
+        if kind == "array":
+            return "[x, y, z]" if schema.get("minItems") == 3 else "[{:s}, ...]".format(words(schema.get("items", {})))
+        if kind == "object" and schema.get("properties"):
+            return "{" + ", ".join("{:s}: {:s}".format(key, words(item)) for key, item in schema["properties"].items()) + "}"
+        return {"string": "text", "number": "number", "integer": "whole number", "boolean": "true|false", "object": "{...}"}.get(kind, "value")
+
+    schema = _BY_NAME[name]["parameters"]
+    must = schema.get("required", ())
+    parts = ["{:s}{:s}: {:s}".format(key, "" if key in must else "?", words(item)) for key, item in schema["properties"].items()]
+    return "{:s} takes {{{:s}}}{:s}".format(name, ", ".join(parts), "; ? may be left out" if len(must) < len(parts) else "")
+
+
+def known_name(name):
+    """The tool that is meant by a name, or the name as it is."""
+    return adapt.tool_name(name, _BY_NAME)
 
 
 def _validate(value, schema, path):
@@ -371,19 +534,40 @@ def _validate(value, schema, path):
             _validate(item, schema["items"], "{:s}[{:d}]".format(path, index))
 
 
-def _get_scene(_args):
+_LIST = 7000  # Letters of a list of objects at once.
+
+
+def _get_scene(args):
     scene = bpy.context.scene
     bpy.context.view_layer.update()  # So that positions include changes made a moment ago.
-    lines = []
-    for obj in list(scene.objects)[:200]:
-        line = "{:s} [{:s}] at {!s} size {!s}".format(
-            obj.name, obj.type, _rounded(obj.matrix_world.translation), _rounded(obj.dimensions))
+    lines, letters = [], 0
+    chosen = [_find(name) for name in args["names"]] if args.get("names") else list(scene.objects)
+    alike = {}
+    if not args.get("names"):
+        # Of many copies of one thing the first is listed, and how many there are.
+        shapes = {}
+        for obj in chosen:
+            if obj.type == 'MESH':
+                shapes.setdefault(obj.data.name, []).append(obj)
+        alike = {members[0].name: members for members in shapes.values() if len(members) >= 5}
+        left_out = {obj.name for members in alike.values() for obj in members[1:]}
+        chosen = [obj for obj in chosen if obj.name not in left_out]
+    offset = min(max(int(args.get("offset", 0)), 0), len(chosen))
+    for number, obj in enumerate(chosen[offset:], offset):
+        if letters > _LIST:
+            lines.append("... and {:d} more: call get_scene with offset {:d} for them, or with names".format(len(chosen) - number, number))
+            break
+        lowest, highest = motion._bounds(obj)
+        size = highest - lowest if copies.TAG in obj else obj.dimensions
+        line = "{:s} [{:s}] at {!s} size {!s}".format(obj.name, obj.type, _rounded(obj.matrix_world.translation), _rounded(size))
+        if copies.TAG in obj:
+            line += ", shows {:d} copies of {:s} as one".format(
+                len(obj.data.vertices), "/".join(one_line(shown[0].name) for shown in copies.sources(obj)[:6]))
         if obj.parent:
             line += ", tied to " + one_line(obj.parent.name)
         if obj.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}:
             # Said outright: working it out from the centre and the size is where small models slip.
-            heights = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
-            line += ", bottom z {:g}, top z {:g}".format(round(min(heights), 5), round(max(heights), 5))
+            line += ", bottom z {:s}, top z {:s}".format(figure(lowest.z), figure(highest.z))
         if any(abs(a) > 1e-4 for a in obj.rotation_euler):
             line += " rotation {!s}".format([round(math.degrees(a), 3) for a in obj.rotation_euler])
         if obj.type == 'MESH':
@@ -400,9 +584,13 @@ def _get_scene(_args):
             line += ", parts " + "/".join(one_line(part) for part in named[:30])
         if motion.pose_frames(obj):
             line += ", poses at frames {!s}".format(motion.pose_frames(obj)[:40])
+        if obj.name in alike:
+            boxes = [motion._bounds(other) for other in alike[obj.name]]
+            line += "; {:d} more with the same shape, {:s} to {:s}, all together from {!s} to {!s}".format(
+                len(boxes) - 1, alike[obj.name][1].name, alike[obj.name][-1].name, *(
+                    _rounded(f(box[side][i] for box in boxes) for i in range(3)) for side, f in ((0, min), (1, max))))
         lines.append(line)
-    if len(scene.objects) > 200:
-        lines.append("... and {:d} more".format(len(scene.objects) - 200))
+        letters += len(line) + 1
     lines.append("camera: {:s}".format(scene.camera.name if scene.camera else "none"))
     lines.append("frames {:d} to {:d} at {:d} per second".format(
         scene.frame_start, scene.frame_end, scene.render.fps))
@@ -424,22 +612,47 @@ def _resize(obj, size):
     size = _vector(size, "size")
     bpy.context.view_layer.update()
     current = obj.dimensions
-    obj.scale = [s * (t / c) if c > 1e-6 and t > 0 else s for s, t, c in zip(obj.scale, size, current)]
+    obj.scale = [s * (t / c) if c > 1e-9 and t > 0 else s for s, t, c in zip(obj.scale, size, current)]
 
 
 def _sunk(obj):
     """Said when something new stands a little way inside what is below it, which a model cannot see."""
     low, high = motion._bounds(obj)
+    near = touch(max(high - low), 1e-4)
     for other in bpy.context.scene.objects:
         if other == obj or other.type != 'MESH' or lighting.FLOOR_TAG in other:
             continue
         under, over = motion._bounds(other)
         depth = over.z - low.z
-        within = all(under[i] <= low[i] + 1e-4 and high[i] <= over[i] + 1e-4 for i in (0, 1))
-        if within and under.z - 1e-4 <= low.z and 1e-3 < depth < (high.z - low.z) * 0.5:
-            return ". NOTE: its bottom is {:.3g} m inside {:s}, whose top is z {:g}. If it should stand on that, set its z to {:g}".format(
-                depth, other.name, round(over.z, 4), round(obj.location.z + depth, 4))
+        within = all(under[i] <= low[i] + near and high[i] <= over[i] + near for i in (0, 1))
+        if within and under.z - near <= low.z and near * 10 < depth < (high.z - low.z) * 0.5:
+            return ". NOTE: its bottom is {:s} m inside {:s}, whose top is z {:s}. If it should stand on that, set its z to {:s}".format(
+                figure(depth), other.name, figure(over.z), figure(obj.location.z + depth))
+    if low.z < -near * 10 and high.z > near * 10:
+        return ". NOTE: location is the middle of it, so {:s} m of it are under the floor (z 0). To stand on the floor its z has to be {:s}".format(
+            figure(-low.z), figure(obj.location.z - low.z))
     return ""
+
+
+def _ring(name, shape, size, hole):
+    """A ring with a round section, or a tube, around z, in its real measures: as wide as ``size`` and open by ``hole``."""
+    wide, high = size[0], size[2]
+    outer, inner = wide / 2, hole / 2
+    if shape == 'TORUS':
+        section = [((outer + inner) / 2 + math.cos(a) * (outer - inner) / 2, math.sin(a) * high / 2) for a in (math.tau * i / 24 for i in range(24))]
+    else:
+        section = [(inner, -high / 2), (outer, -high / 2), (outer, high / 2), (inner, high / 2)]
+    around, along = 128, len(section)
+    points = [(r * math.cos(a), r * math.sin(a), z) for a in (math.tau * i / around for i in range(around)) for r, z in section]
+    faces = [(i * along + j, (i + 1) % around * along + j, (i + 1) % around * along + (j + 1) % along, i * along + (j + 1) % along)
+             for i in range(around) for j in range(along)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(points, [], faces)
+    mesh.polygons.foreach_set("use_smooth", [shape == 'TORUS' or j % 2 == 1 for _i in range(around) for j in range(along)])
+    if shape != 'TORUS':
+        mesh.update()
+        mesh.set_sharp_from_angle(angle=math.radians(40))
+    return mesh
 
 
 def _add_object(args):
@@ -456,6 +669,14 @@ def _add_object(args):
         obj = _new_object(name, curve, location)
     elif shape == 'CUBE':
         obj = _new_object(name, guide.box_mesh(name, [((0, 0, 0), (1, 1, 1))]), location)
+    elif args.get("hole"):
+        hole, size = args["hole"], list(_vector(args.get("size", (0, 0, 0)), "size"))
+        if shape not in {'TORUS', 'CYLINDER'}:
+            raise ToolError("hole is for TORUS, a ring, and CYLINDER, a tube. Into other shapes combine cuts one")
+        if not size[0] > hole > 0 or not size[1] > 0 or not size[2] > 0:
+            raise ToolError("hole is the inside diameter, {:s}, so size has to be given too, and its width and depth, the outside diameter, have to be "
+                            "larger: the hole and two times how thick the ring is".format(figure(hole)))
+        obj = _new_object(name, _ring(name, shape, size, hole), location)
     else:
         operator = {
             'SPHERE': lambda: bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=0.5),
@@ -479,7 +700,10 @@ def _add_object(args):
     if obj.type == 'MESH':
         bpy.context.view_layer.update()
         heights = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
-        where = ", bottom z {:g}, top z {:g}".format(round(min(heights), 4), round(max(heights), 4)) + _sunk(obj)
+        where = ", bottom z {:s}, top z {:s}".format(figure(min(heights)), figure(max(heights)))
+        if shape == 'TORUS' and not args.get("hole"):
+            where += ", the hole in it {:s} m wide; hole sets that".format(figure(precision.hole(obj) or 0.0))
+        where += _sunk(obj)
     if obj.name != name and args.get("name"):
         return ("added {0:s}: there already was a {1:s}, so the new one has another name. If you meant the one that was "
                 "there, remove {0:s} with delete_objects and change {1:s}").format(obj.name, name)
@@ -489,8 +713,8 @@ def _add_object(args):
 def _create_mesh(args):
     vertices = args["vertices"]
     faces = args["faces"]
-    if not vertices or len(vertices) > 200_000 or len(faces) > 200_000:
-        raise ToolError("a mesh needs 1 to 200000 vertices and at most 200000 faces")
+    if not vertices or max(len(vertices), len(faces)) > 1_000_000:
+        raise ToolError("a mesh needs 1 to 1000000 vertices and at most 1000000 faces")
     points = [_vector(v, "vertex") for v in vertices]
     for face in faces:
         if len(face) < 3 or len(set(face)) != len(face) or any(not 0 <= i < len(points) for i in face):
@@ -525,10 +749,31 @@ def _held_point(obj, keep):
     return point
 
 
+def _move_all(args):
+    """update_object with the name of a collection: everything in it moves by the same."""
+    names = expand([args["name"]])
+    if any(key not in {"name", "move_by"} for key in args) or "move_by" not in args:
+        raise ToolError("{:s} is a collection of {:d} objects. Only move_by works on all of them at once".format(one_line(args["name"]), len(names)))
+    stages.set_mode('OBJECT')
+    step = _vector(args["move_by"], "move_by")
+    things = [_find(name) for name in names]
+    for thing in things:
+        if thing.parent not in things:
+            precision.shift(thing, step)
+    desk.now().along.update(names)
+    return "moved all {:d} in {:s} by {!s}".format(len(names), one_line(args["name"]), _rounded(step))
+
+
 def _update_object(args):
+    if args["name"] not in bpy.context.scene.objects and expand([args["name"]]) != [args["name"]]:
+        return _move_all(args)
     obj = _find(args["name"])
+    if any(key in args for key in ("location", "move_by", "rotation", "rotate_by", "size", "scale_by")):
+        repeating.in_line(obj, args)
+    others = repeating.company(obj, args)
     stages.set_mode('OBJECT')
     before = _standing(obj)
+    stood = obj.matrix_world.copy()
     if "location" in args:
         if obj.parent:  # Where it is to be seen, not where it is beside what it is tied to.
             precision.shift(obj, Vector(_vector(args["location"], "location")) - obj.matrix_world.translation)
@@ -557,11 +802,28 @@ def _update_object(args):
         obj.hide_set(not args["visible"])
         obj.hide_render = not args["visible"]
     if args.get("new_name"):
+        old = obj.name
         obj.name = args["new_name"]
+        desk.renamed(old, obj.name)
+    moved = ""
+    if args.get("collection"):
+        scene = bpy.context.scene
+        ours = [scene.collection, *scene.collection.children_recursive]
+        wanted = next((c for c in ours if c.name.lower() == args["collection"].lower()), None)
+        if wanted is None:
+            wanted = bpy.data.collections.new(args["collection"])
+            scene.collection.children.link(wanted)
+        for collection in [c for c in obj.users_collection if c in ours and c != wanted]:
+            collection.objects.unlink(obj)
+        if obj.name not in wanted.objects:
+            wanted.objects.link(obj)
+        moved = "; now in the collection " + one_line(wanted.name)
+        bpy.context.view_layer.update()
     after = _standing(obj)
+    moved += repeating.follow(others, stood, obj)
     changed = "; ".join("{:s} {!s} -> {!s}".format(key, before[key], after[key])
                         for key in before if before[key] != after[key])
-    return "updated {:s}: {:s}".format(obj.name, changed or "position, turn and size are as they were")
+    return "updated {:s}: {:s}{:s}".format(obj.name, changed or "position, turn and size are as they were", moved)
 
 
 def _points_after_modifiers(obj):
@@ -581,36 +843,76 @@ def _points_after_modifiers(obj):
 
 def _add_modifier(args):
     obj = _find(args["name"])
-    kind = args["kind"]
-    modifier = obj.modifiers.new(kind.title(), kind)
+    kinds = [item.identifier for item in bpy.types.Modifier.bl_rna.properties["type"].enum_items]
+    kind = adapt.closest(args["kind"], kinds)
+    if not kind:
+        near = adapt.like(args["kind"], kinds)
+        raise ToolError("there is no modifier {!r}; {:s}".format(args["kind"], "did you mean {:s}?".format(" or ".join(near)) if near else
+                                                                 "there are " + ", ".join(k for k in kinds if "GREASE" not in k)))
+    try:
+        modifier = obj.modifiers.new(kind.replace("_", " ").title(), kind)
+    except (RuntimeError, TypeError):
+        modifier = None
     if modifier is None:
         raise ToolError("{:s} cannot take that modifier".format(obj.name))
+    note = ""
     if kind == 'BEVEL':
         modifier.width = max(args.get("amount", 0.01), 0.0)
-        modifier.segments = min(max(int(args.get("segments", 3)), 1), 10)
+        modifier.segments = min(max(int(args.get("segments", 3)), 1), 64)
     elif kind == 'SUBSURF':
-        modifier.levels = modifier.render_levels = min(max(int(args.get("levels", 2)), 1), 3)
+        wanted = levels = min(max(int(args.get("levels", 2)), 1), 6)
+        modifier.levels = modifier.render_levels = levels
+        while levels > 1 and _points_after_modifiers(obj) > _MAX_POINTS:
+            levels -= 1  # As smooth as this computer can bear.
+            modifier.levels = modifier.render_levels = levels
+        if levels < wanted:
+            note = " with {:d} levels: {:d} would be more than {:d} million points".format(levels, wanted, _MAX_POINTS // 1_000_000)
     elif kind == 'MIRROR':
         axis = "XYZ".index(args.get("axis", 'X'))
         modifier.use_axis = [i == axis for i in range(3)]
     elif kind == 'ARRAY':
-        modifier.count = min(max(int(args.get("count", 2)), 1), 200)
+        modifier.count = min(max(int(args.get("count", 2)), 1), 100_000)
         if "offset" in args:
             modifier.use_relative_offset = False
             modifier.use_constant_offset = True
             modifier.constant_offset_displace = _vector(args["offset"], "offset")
     elif kind == 'SOLIDIFY':
         modifier.thickness = args.get("amount", 0.02)
-    points = _points_after_modifiers(obj)
-    if points > _MAX_POINTS:
+    changes = [{"path": "data.objects[{:s}].modifiers[{:s}].{:s}".format(*(commands.quoted(n) for n in (obj.name, modifier.name)), key),
+                "value": value} for key, value in (args.get("settings") or {}).items()]
+    try:
+        if changes and commands.points_at_files(changes):
+            raise ToolError("a file on this computer is set with set_settings after this, which asks the person first")
+        said = commands.set_settings(changes) if changes else ""
+    except ToolError:
         obj.modifiers.remove(modifier)
-        raise ToolError("that would make about {:d} million points, too heavy to work with; "
-                        "use fewer copies or levels".format(round(points / 1e6)))
-    return "added {:s} to {:s}".format(kind.lower(), obj.name)
+        raise
+    with_it = alike(obj, args)
+    points = _points_after_modifiers(obj)
+    if points * (len(with_it) + 1) > _MAX_POINTS:
+        obj.modifiers.remove(modifier)
+        raise ToolError("that would make about {:d} million points, too heavy to work with; use fewer copies or levels. Many copies that "
+                        "cost next to nothing are made with repeat".format(round(points / 1e6)))
+    for copy in with_it:
+        same = copy.modifiers.new(modifier.name, kind)
+        for key in modifier.bl_rna.properties.keys():
+            if not modifier.bl_rna.properties[key].is_readonly and key not in {"name", "is_active"}:
+                try:
+                    setattr(same, key, getattr(modifier, key))
+                except (AttributeError, TypeError, ValueError):
+                    pass  # Some take no value while another setting is off.
+        desk.now().along.add(copy.name)
+    return "added {:s} to {:s}{:s}{:s}".format(kind.lower(), obj.name, " and its {:d} copies".format(len(with_it)) if with_it else "", note) + (
+        ": " + said if said else "")
 
 
 def _delete_objects(args):
     objects = [_find(name) for name in dict.fromkeys(args["names"])]
+    for obj in objects:
+        shown = [other for other in copies.shown_by(obj) if other not in objects]
+        if shown:
+            raise ToolError("the {:d} copies in {:s} are drawn from {:s}, so they would be gone with it. Name {:s} too if that is meant".format(
+                sum(other[copies.TAG] for other in shown), one_line(shown[0].name), one_line(obj.name), one_line(shown[0].name)))
     stages.set_mode('OBJECT')
     scene = bpy.context.scene
     ours = {scene.collection, *scene.collection.children_recursive}
@@ -630,8 +932,27 @@ def _set_material(args):
         # Checked for all of them first, so a refusal leaves every one as it was.
         if obj.data is None or not hasattr(obj.data, "materials"):
             raise ToolError("{:s} cannot have a material".format(obj.name))
+    note = ""
     if "preset" in args:
         material = materials.preset(args["preset"])
+        if "pattern_size" in args:
+            if not args["pattern_size"] > 0:
+                raise ToolError("pattern_size is how wide one grain or patch is, in metres")
+            size = float("{:.3g}".format(args["pattern_size"]))
+            name = "{:s} {:g} m".format(material.name.split(".")[0], size)
+            known = next((m for m in bpy.data.materials if m.get("aratasi_pattern") == name), None)
+            if known is None:
+                known = material.copy()
+                known.name = name
+                if materials._TAG in known:
+                    del known[materials._TAG]
+                if materials.in_metres(known, size):
+                    known["aratasi_pattern"] = name
+                    note = ", its pattern {:g} m wide on everything".format(size)
+                else:
+                    bpy.data.materials.remove(known)
+                    known, note = material, ". This one has no pattern, so pattern_size does nothing"
+            material = known
     elif "color" in args:
         color = materials.hex_color(args["color"])
         material = materials.create(
@@ -645,7 +966,7 @@ def _set_material(args):
         raise ToolError("give a preset or a color")
     for obj in objects:
         materials.assign(obj, material)
-    return "material {:s} on {:d} objects".format(material.name, len(objects))
+    return "material {:s} on {:d} objects{:s}".format(material.name, len(objects), note)
 
 
 def _set_lighting(args):
@@ -685,6 +1006,7 @@ def _set_camera(args):
         center, _radius = lighting.scene_bounds(context.scene, context.view_layer)
         target = _vector(args["look_at"], "look_at") if "look_at" in args else center
         camera.rotation_euler = (target - camera.location).to_track_quat('-Z', 'Y').to_euler()
+        lighting.see_all(context.scene, context.view_layer)
     if "lens" in args:
         camera.data.lens = min(max(args["lens"], 8.0), 300.0)
     return "camera at {!s}".format(_rounded(camera.location))
@@ -743,7 +1065,7 @@ def _ready_made(obj, args):
     if args["motion"] in {'SPIN', 'SWING'} and obj.rotation_mode in {'QUATERNION', 'AXIS_ANGLE'} and any(
             c.data_path.startswith(("rotation_quaternion", "rotation_axis")) for c in motion.fcurves(obj)):
         raise ToolError("{:s} already has turning animated in another way".format(obj.name))
-    for key, low, high in (("times", 1, 100), ("seconds", 0.1, 600), ("height", 1e-4, 1e4)):
+    for key, low, high in (("times", 1, 100), ("seconds", 0.1, 600), ("height", 1e-6, 1e6)):
         if key in args and not low <= args[key] <= high:
             raise ToolError("{:s} has to be from {:g} to {:g}".format(key, low, high))
     scene = bpy.context.scene
@@ -789,11 +1111,11 @@ def _run_python(args):
 
 
 _RUN = {
-    "compare": feedback.compare_tool,
+    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": _update_object, "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
-    "set_camera": _set_camera, "animate": _animate, "set_render": _set_render, "look": views.look,
+    "set_camera": _set_camera, "animate": _animate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -802,7 +1124,7 @@ _RUN = {
     "get_settings": lambda args: commands.get_settings(args["path"]),
     "set_settings": lambda args: commands.set_settings(args["changes"]),
     "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
-    "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes,
+    "combine": meshes.combine, "repeat": repeating.repeat, "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes, "paint": painting.paint, "draw": painting.draw,
     "measure": precision.measure, "calculate": precision.calculate, "place": precision.place,
     "create_surface": precision.create_surface,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
@@ -814,6 +1136,42 @@ _RUN = {
 _MAY_STOP_HALF_WAY = {"bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
+def _which(arguments, given):
+    """
+    The object a step is for. Weak models give ``name`` a new name, for the edge or the stripe they are about to make,
+    and the object under another key that the tool does not have.
+    """
+    objects, name = bpy.context.scene.objects, meant(arguments["name"])
+    if name in objects:
+        return name
+    others = {meant(value) for key, value in given.items() if key not in arguments and isinstance(value, str)} if isinstance(given, dict) else ()
+    others = [value for value in others if value in objects]
+    if len(others) == 1:
+        return others[0]
+    names = [obj.name for obj in objects[:12]]
+    raise ToolError("there is no object called {!r}. name is not a new name here, but the object to work on{:s}".format(
+        name, ": one of " + ", ".join(map(one_line, names)) + (" and others" if len(objects) > 12 else "") if names else "; the scene is empty"))
+
+
+# What a script is often written for although a tool does it: (what to look for in it, what to use).
+_WITHOUT_SCRIPT = (
+    (r"BOOLEAN", "combine cuts, joins or intersects two shapes at once"),
+    (r"collections\.new|\.objects\.link|move_to_collection", "update_object with collection puts an object in a collection and makes it if needed"),
+    (r"modifiers\.new|modifier_add", "add_modifier adds any modifier, with settings"),
+    (r"materials\.new|use_nodes|node_tree", "set_material and edit_nodes make and change materials"),
+    (r"keyframe_insert|fcurves", "animate sets poses at frames"),
+    (r"from_pydata|bmesh\.new", "create_mesh and create_surface make shapes from points, profiles and formulas"),
+    (r"\.(location|scale|rotation_euler|dimensions)\s*[+\-]?=", "update_object moves, turns and resizes, and place puts things against each other"),
+    (r"bpy\.ops\.(?!wm\.|preferences\.|script\.|extensions\.)", "run_command runs any command"),
+)
+
+
+def without_script(code):
+    """Tools that do what a script is for, as a sentence, or an empty string."""
+    found = [words for pattern, words in _WITHOUT_SCRIPT if re.search(pattern, code)]
+    return "; ".join(found[:3])
+
+
 def prepare(name, arguments):
     """
     The arguments a call would really run with, and the names of those it ignores.
@@ -821,8 +1179,23 @@ def prepare(name, arguments):
     """
     tool = _BY_NAME.get(name)
     if tool is None:
-        raise ToolError("there is no tool called {!r}".format(name))
+        near = adapt.like(name, _BY_NAME)
+        raise ToolError("there is no tool called {!r}{:s}".format(name, "; did you mean {:s}?".format(" or ".join(near)) if near else ""))
+    if arguments == adapt.GARBLED:
+        raise ToolError("{:s}\n{:s}".format(adapt.GARBLED, signature(name)))
     try:
+        properties = tool["parameters"].get("properties", {})
+        if arguments is None:
+            arguments = {}
+        for _ in range(2):
+            # The arguments inside another wrapping.
+            if isinstance(arguments, list) and len(arguments) == 1 and isinstance(arguments[0], dict):
+                arguments = arguments[0]
+            if isinstance(arguments, dict) and len(arguments) == 1:
+                key, inside = next(iter(arguments.items()))
+                if key in {"arguments", "parameters", "args", "input", "kwargs"} and key not in properties and isinstance(inside, (dict, str)):
+                    arguments = json.loads(inside) if isinstance(inside, str) else inside
+        given = arguments
         arguments = _coerce(arguments, tool["parameters"])
         ignored = []
         if isinstance(arguments, dict):
@@ -830,40 +1203,82 @@ def prepare(name, arguments):
             ignored = sorted(key for key in arguments if key not in known)
             arguments = {key: value for key, value in arguments.items() if key in known}
         _validate(arguments, tool["parameters"], "arguments")
-    except ToolError:
-        raise
+    except ToolError as ex:
+        raise ToolError("{!s}\n{:s}".format(ex, signature(name))) from None
     except Exception as ex:
-        raise ToolError("the arguments could not be read: {!s}".format(ex)) from None
+        raise ToolError("the arguments could not be read: {!s}\n{:s}".format(ex, signature(name))) from None
+    if name not in _MAKES_NEW and not (name == "edit_nodes" and arguments["target"] != 'GEOMETRY'):
+        everything = name == "update_object" and expand([arguments.get("name")]) != [meant(arguments.get("name"))]  # A collection.
+        if tool["parameters"]["properties"].get("name") is _OBJECT and "name" in arguments and not everything:
+            arguments["name"] = _which(arguments, given)
+        for key in ("name", "object", "other", "names", "together", "on", "path"):
+            value = arguments.get(key) if key not in {"on", "path"} or name == "repeat" else None
+            if isinstance(value, list):
+                arguments[key] = expand(value, copies_only=name == "delete_objects") if key == "names" and name in _TAKES_MANY else [
+                    meant(item) for item in value]
+            elif value:
+                arguments[key] = meant(value)
+    if name == "delete_objects":
+        for item in arguments["names"]:
+            _find(item)  # Nobody is asked about removing what is not there.
+    if name == "run_command":
+        arguments["command"] = commands.plain_name(arguments["command"])
     if name == "run_python":
         # One kind of line end, so that what is shown is what runs.
         arguments["code"] = arguments["code"].replace("\r\n", "\n").replace("\r", "\n")
     return arguments, ignored
 
 
+_TAKES_MANY = {"delete_objects", "set_material", "get_scene", "repeat"}
+_MAKES_NEW = {"draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
 
 def astray_text(names):
     """What to do about things that jumped when they were tied to another."""
-    parent = motion.strays[names[0]][0]
-    names = [name for name in names if motion.strays[name][0] == parent]
+    parent = desk.now().strays[names[0]][0]
+    names = [name for name in names if desk.now().strays[name][0] == parent]
     return ("tying {:s} to {:s} moved or resized them, because setting a parent does that. To put them back where they were and tie "
             "them properly, call animate with name {:s} and together {:s}.").format(
                 ", ".join(one_line(name) for name in names), one_line(parent), one_line(parent), json.dumps(names, ensure_ascii=False))
 
 
+def _instead(wanted, before):
+    """
+    When a planned part is made again in the same request because the first one was not as planned, the new one takes its
+    place. Otherwise the wrong one stays, with the name that everything after it is about. Returns what to say.
+    """
+    objects, here = bpy.context.scene.objects, desk.now()
+    old = objects.get(wanted) if wanted else None
+    new = next((obj for obj in objects if obj.name not in before), None)
+    if old is None or new is None or old == new or wanted not in here.made or old.children or here.plan is None or wanted not in here.plan.parts or \
+            not plan.beside([wanted])[0]:
+        return ""
+    stages.set_mode('OBJECT')
+    bpy.data.objects.remove(old)
+    new.name = wanted
+    bpy.context.view_layer.update()
+    return "added {0:s} in the place of the first {0:s}, which was not as planned and is removed".format(one_line(wanted))
+
+
 def execute(name, arguments):
     """``(text, image or None, is_error, may_have_changed_something_before_failing)``."""
-    feedback.last.clear()
+    desk.now().last.clear()
     try:
         arguments, ignored = prepare(name, arguments)
     except ToolError as ex:
         return str(ex), None, True, False
+    if name not in READ_ONLY:
+        for thing in {str(arguments.get("name", "")), str(arguments.get("object", "")), *map(str, arguments.get("names") or ())}:
+            holder = desk.holder(thing)
+            if holder is not None and name not in _MAKES_NEW:
+                return ("{:s} is being worked on by the other assistant{:s} right now. Do another part of your work, or leave this to "
+                        "that one".format(one_line(thing), " (" + one_line(holder.title) + ")" if holder.title else "")), None, True, False
     watch = feedback.Watch(name, arguments) if name not in READ_ONLY else None
 
     def failed(message, partial):
         # What went wrong comes last, where it is looked for.
-        return (watch.report(failed=True) + "\n" if watch else "") + message, None, True, partial
+        return adapt.cap(watch.report(failed=True) if watch else "", adapt.cap(message)).lstrip("\n"), None, True, partial
 
     try:
         # Sizes and positions of just-changed objects are stale until this.
@@ -877,14 +1292,23 @@ def execute(name, arguments):
         traceback.print_exc()
         return failed("{:s}: {!s}".format(type(ex).__name__, ex), True)
     text, image = result if isinstance(result, tuple) else (result, None)
-    jumped = motion.astray(before) if before is not None else []
-    if jumped:
-        text += "\nWARNING: " + astray_text(jumped)
+    measured = ""
+    try:
+        if name in feedback.MAKES:
+            said = _instead(arguments.get("name"), watch.before)
+            if said:
+                text, watch.instead = said, arguments["name"]
+        jumped = motion.astray(before) if before is not None else []
+        if jumped:
+            text += "\nWARNING: " + astray_text(jumped)
+        measured = watch.report() if watch is not None else ""
+    except Exception as ex:
+        # The step itself is done. That it could not be measured must not end the whole request.
+        traceback.print_exc()
+        measured = "WARNING: this step is done, but it could not be measured ({:s}). Look at the result with get_scene".format(type(ex).__name__)
     if ignored:
         text += " (this tool has no {:s}, ignored)".format(", ".join(ignored))
-    if watch is not None:
-        text += "\n" + watch.report()
-    return text, image, False, False
+    return adapt.cap(text, measured), image, False, False
 
 
 def run(name, arguments):
@@ -915,18 +1339,21 @@ def describe(name, arguments):
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
         "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating",
-        "set_render": "Setting up the render", "look": "Taking a look", "check_scene": "Checking the scene",
+        "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
         "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "plan": "Planning the measures", "add_person": "Making a figure", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
+        "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {
+            "CUT": "Cutting {:s} out of", "JOIN": "Melting {:s} into"}.get(args.get("how"), "Keeping what {:s} shares with").format(
+                one_line(args.get("other", "a shape"))),
         "name_part": "Naming a part of", "list_files": "Looking at the project's files",
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
     }[name]
-    if name in {"delete_objects", "set_material"}:
+    if name in {"delete_objects", "set_material", "repeat"}:
         names = args.get("names", [])
         target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
     else:

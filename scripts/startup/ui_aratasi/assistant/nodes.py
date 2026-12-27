@@ -49,6 +49,18 @@ def _tree(target, name):
         if world.node_tree is None:
             world.use_nodes = True
         return world.node_tree, "the world"
+    if target == 'COMPOSITOR':
+        scene = bpy.context.scene
+        tree = scene.compositing_node_group
+        if tree is None:
+            tree = scene.compositing_node_group = bpy.data.node_groups.new("Picture effects", 'CompositorNodeTree')
+            tree.interface.new_socket("Image", in_out='OUTPUT', socket_type='NodeSocketColor')
+            taken, out = tree.nodes.new('CompositorNodeRLayers'), tree.nodes.new('NodeGroupOutput')
+            taken.name = taken.label = "Taken"
+            out.name = out.label = "Picture"
+            taken.location, out.location = (-400, 0), (400, 0)
+            tree.links.new(taken.outputs[0], out.inputs[0])
+        return tree, "the effects on the picture"
     if not name:
         raise ToolError("give the name of the material, or of the object for geometry nodes")
     if target == 'MATERIAL':

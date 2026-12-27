@@ -9,7 +9,7 @@ import math
 import bpy
 from mathutils import Vector
 
-from .. import doctor, hardware, lighting, materials, motion, stages
+from .. import doctor, hardware, lighting, materials, motion, seldom, stages
 from . import look, shell, ui
 from .ui import io
 
@@ -354,9 +354,23 @@ def add_lamp(context, kind):
 # Changing what is selected
 
 def world_bounds(obj):
-    corners = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
-    return (Vector((min(c[i] for c in corners) for i in range(3))),
-            Vector((max(c[i] for c in corners) for i in range(3))))
+    return motion._bounds(obj)
+
+
+def largest(context, most):
+    """The things that are seen, or the ``most`` largest of them where there are more."""
+    def names():
+        found = [(max(obj.dimensions), obj.name) for obj in context.view_layer.objects if is_thing(obj) and obj.visible_get()]
+        if len(found) > most:
+            found.sort(reverse=True)
+        return [name for _size, name in found[:most]]
+    objects = context.view_layer.objects
+    return [obj for obj in map(objects.get, seldom.seldom(("largest", most), names)) if obj is not None and obj.visible_get()]
+
+
+def centre(context):
+    """The middle of what the scene is about, for what is drawn all the time."""
+    return Vector(seldom.seldom("centre", lambda: lighting.scene_bounds(context.scene, context.view_layer)[0][:]))
 
 
 def is_thing(obj):

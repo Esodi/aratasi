@@ -256,7 +256,7 @@ def draw_lamps(drawn):
             context.region_data.view_perspective == 'CAMERA':
         return
     p, s = drawn.p, drawn.s
-    center, _radius = lighting.scene_bounds(context.scene, context.view_layer)
+    center = work.centre(context)
     aim = _to_screen(context, center)
     from . import parts
     left, low, wide, tall = parts.free_area(p.width, p.height, s)

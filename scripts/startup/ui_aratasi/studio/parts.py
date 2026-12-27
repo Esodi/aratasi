@@ -14,7 +14,7 @@ import os
 import bpy
 from mathutils import Vector
 
-from .. import doctor, guide, lighting, materials, project, stages, state
+from .. import desk, doctor, guide, lighting, materials, project, stages, state
 from ..ui_viewport import _BRUSHES
 from . import canvas, glyphs, handles, look, paint, shell, ui, work
 from .ui import io
@@ -931,8 +931,7 @@ def _card_place(drawn, obj, w, h):
     if fresh or not busy or _card["x"] is None:
         away = 58 * s
         middle_y = min(max((box[1] + box[3]) / 2 - h / 2, bottom + 4 * s), max(bottom + height - h, bottom + 4 * s))
-        others = [b for o in context.view_layer.objects if work.is_thing(o) and o != obj and o.visible_get()
-                  and (b := _screen_box(drawn, o)) is not None][:60]
+        others = [b for o in work.largest(context, 60) if o != obj and (b := _screen_box(drawn, o)) is not None]
 
         def cost(x, side):
             covers = 0.0
@@ -1222,7 +1221,9 @@ def _toggle_more(_context):
 def _rename(obj):
     def commit(_context, text):
         if text.strip():
+            old = obj.name
             obj.name = text.strip()
+            desk.renamed(old, obj.name)
             ui.undo_step("Rename")
     return commit
 

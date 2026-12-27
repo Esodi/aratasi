@@ -6,9 +6,11 @@ import traceback
 import bpy
 
 from ui_aratasi import state
+from ui_aratasi.assistant import adapt
 
 # Stand-in models have prepared answers and none for a question about their work. test_verify switches it on.
 state.data["assistant_check"] = False
+adapt.WAITS[:] = [0.01] * 3  # A busy service is waited for, but not here.
 
 failures = []
 passed = []

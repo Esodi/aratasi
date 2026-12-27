@@ -4,6 +4,8 @@
 
 """The check of finished work: what the tests find, what they leave alone, and that the loop ends. No window needed."""
 
+import json
+import math
 import os
 import sys
 import time
@@ -94,6 +96,164 @@ def bad_work():
     check("a ball half under the floor is found", kinds(faults) == ["under"], faults)
     faults, _ = after("add a box", box("Twin", [0.1, 0.1, 0.1], [3, 0, 0.05]), box("Twin", [0.1, 0.1, 0.1], [3, 0, 0.05]))
     check("the same thing twice in one place is found", "twice" in kinds(faults), faults)
+
+
+def out_of_sight():
+    empty()
+    pane = box("Pane", [1.4, 0.05, 2.2], [0, 0, 1.3])
+    faults, _ = after("make a window", box("Frame", [1.6, 0.3, 2.6], [0, 0, 1.3]), pane)
+    check("a pane inside a solid frame is found", ("hidden", "Frame") in faults and "Pane is wholly inside Frame" in faults["hidden", "Frame"], faults)
+    empty()
+    faults, _ = after("make a window", box("Frame", [1.6, 0.3, 2.6], [0, 0, 1.3]), box("Gap", [1.4, 1, 2.2], [0, 0, 1.3]),
+                      ("combine", {"name": "Frame", "other": "Gap", "how": "CUT"}), pane)
+    check("in an open frame it is right", not faults, faults)
+    empty()
+    faults, _ = after("make a window", box("Frame", [1.6, 0.3, 2.6], [0, 0, 1.3]), box("Gap", [1.58, 0.28, 2.58], [0, 0, 1.3]),
+                      ("combine", {"name": "Frame", "other": "Gap", "how": "CUT", "keep": True}), pane)
+    check("a hollow is not an opening", ("hidden", "Frame") in faults, faults)
+    check("a tool left behind is found", ("tool", "Gap") in faults, faults)
+    empty()
+    for step in (box("Frame", [1.6, 0.3, 2.6], [0, 0, 1.3]), box("Gap", [1.58, 0.28, 2.58], [0, 0, 1.3])):
+        tools.run(*step)
+    text = tools.run("combine", {"name": "Frame", "other": "Gap", "how": "CUT"})[0]
+    check("which is said at once", "came out nowhere" in text, text)
+    empty()
+    faults, _ = after("a marble in a glass block", box("Block", [1, 1, 1], [0, 0, 0.5]), ("set_material", {"names": ["Block"], "preset": "GLASS"}),
+                      box("Marble", [0.3, 0.3, 0.3], [0, 0, 0.5], "SPHERE"))
+    check("in glass it is seen", "hidden" not in kinds(faults), faults)
+    empty()
+    faults, _ = after("a room with a table", box("Room", [5, 5, 3], [0, 0, 1.5]), box("Air", [4.8, 4.8, 2.8], [0, 0, 1.5]),
+                      ("combine", {"name": "Room", "other": "Air", "how": "CUT"}), box("Table", [1, 1, 0.7], [0, 0, 0.45]))
+    check("a table in a closed room is no fault", "hidden" not in kinds(faults), faults)
+
+
+def set_out_together():
+    """Twelve stones beside a ring that is too small are one mistake, and are not to be moved one by one."""
+    empty()
+    wish = "a gold ring, 18 mm inside diameter, with twelve round stones around it"
+    stone = box("Stone", [0.0015] * 3, [0.014, 0, 0.0015], "SPHERE")
+    ring = "repeat", {"names": ["Stone"], "how": "CIRCLE", "count": 12, "radius": 0.014}
+    faults, _ = after(wish, box("Band", [0.0115, 0.0115, 0.003], [0, 0, 0.0015], "TORUS"), stone, ring)
+    air = [text for key, text in faults.items() if key[0] == "air"]
+    check("told once", len(air) == 1 and "11 more of the 12 in Stone copies" in air[0], faults)
+    check("measured to the ring and not to the next stone", "nearest thing is Band" in air[0] and "moving by" not in air[0], air)
+    check("with what puts all of them right", "do not move them one by one" in air[0] and 'names ["Stone"], how CIRCLE, count 12 and on Band without radius' in air[0], air)
+    said = [text for key, text in faults.items() if key[0] == "said"]
+    check("the hole in the ring is measured", len(said) == 1 and "18 mm inside" in said[0] and "the hole in Band is" in said[0] and "hole 0.018" in said[0], faults)
+    text, _image, bad = tools.run("update_object", {"name": "Stone.003", "move_by": [0.001, 0, 0]})
+    check("moving one of them out of line has to be meant", bad and "one of the 12 in Stone copies" in text and "call repeat again" in text, text)
+    text, _image, bad = tools.run("place", {"name": "Stone.003", "x": {"offset": 0.001}})
+    check("also with place", bad and "one of the 12" in text, text)
+    text, _image, bad = tools.run("update_object", {"name": "Stone.003", "move_by": [0.001, 0, 0], "alone": True})
+    check("then it works", not bad and "DEVIATION" not in text, text)
+    far = {o.name: o.matrix_world.translation.xy.length for o in bpy.data.objects if o.name.startswith("Stone") and o.name != "Stone.003"}
+    text, _image, bad = tools.run("update_object", {"name": "Stone", "move_by": [0.001, 0, 0]})
+    check("moving the first outwards moves all outwards", not bad and "Its 11 copies went along" in text and "DEVIATION" not in text and all(
+        abs(bpy.data.objects[n].matrix_world.translation.xy.length - away - 0.001) < 1e-7 for n, away in far.items()), text)
+    before = [o.matrix_world.translation.copy() for o in bpy.data.objects if o.name.startswith("Stone")]
+    text, _image, bad = tools.run("update_object", {"name": "Stone copies", "move_by": [0, 0, 0.002]})
+    after_ = [o.matrix_world.translation.copy() for o in bpy.data.objects if o.name.startswith("Stone")]
+    check("all of them move together", not bad and "DEVIATION" not in text and all(
+        (b - a - verify.Vector((0, 0, 0.002))).length < 1e-7 for a, b in zip(before, after_)), text)
+    text, _image, bad = tools.run("update_object", {"name": "Stone copies", "size": [1, 1, 1]})
+    check("and nothing else is done to all by mistake", bad and "Only move_by" in text, text)
+    text, _image, bad = tools.run("set_material", {"names": ["Stone"], "preset": "GLASS"})
+    check("a material that copies share is no accident", not bad and "DEVIATION" not in text and "the same for 11 copies" in text, text)
+    empty()
+    faults, _ = after(wish, ("add_object", {"shape": "TORUS", "name": "Band", "size": [0.021, 0.021, 0.003], "hole": 0.018, "location": [0, 0, 0.0015]}),
+                      stone, ("repeat", {"names": ["Stone"], "how": "CIRCLE", "count": 12, "on": "Band"}))
+    check("the right ring has nothing wrong", not faults, faults)
+    for request, tube, good in (("a pipe with an inner diameter of 10 cm", 0.1, True), ("a pipe with an inner diameter of 10 cm", 0.12, False),
+                                ("a pipe, 100 mm inside", 0.1, True)):
+        empty()
+        faults, _ = after(request, ("add_object", {"shape": "CYLINDER", "name": "Pipe", "size": [0.14, 0.14, 1], "hole": tube, "location": [0, 0, 0.5]}))
+        check("{:s}, made {:g}".format(request, tube), (not faults) == good, faults)
+    empty()
+    faults, _ = after("a fence", box("Ground", [30, 30, 0.1], [0, 0, 0.05]), box("Post", [0.1, 0.1, 1], [-5, 0, 0.55]),
+                      ("repeat", {"names": ["Post"], "how": "LINE", "count": 9, "step": [1, 0, 0]}))
+    posts = {key: text for key, text in faults.items() if "Post" in str(key)}
+    check("nine posts sunk in the ground are one thing", len(posts) == 1 and "8 more of the 9" in str(posts) and "move it" not in str(posts).lower(), faults)
+
+
+def copies_follow():
+    """What is done to one of many copies is done to all, and the check says how a solid frame is opened."""
+    empty()
+    wall, frame, pane = box("Wall", [20, 1, 20], [0, 0, 10]), box("Frame", [1.1, 0.3, 2.4], [0, -5, 1.2]), box("Pane", [1.1, 0.05, 2.2], [0, -5, 1.1])
+    many = "repeat", {"names": ["Frame", "Pane"], "how": "FACE", "on": "Wall", "side": "FRONT", "counts": [8, 5]}
+    faults, work = after("a wall with windows", wall, frame, pane, many)
+    said = faults.get(("hidden", "Frame"), "")
+    check("solid frames are one fault", kinds(faults) == ["hidden"] and "opens its 39 copies too" in said and "name Opening, size [0.968, 0.9, 2.112]" in said, faults)
+    size, at = (eval(said.split(key + " ")[1].split("]")[0] + "]") for key in ("size", "location"))
+    do(work, box("Opening", size, at))
+    text, _image, bad = tools.run("combine", {"name": "Frame", "other": "Opening", "how": "CUT"})
+    shapes = {o.data for o in bpy.data.objects if o.name.startswith("Frame")}
+    check("done as it says, all are open", not bad and "DEVIATION" not in text and "39 copies" in text and len(shapes) == 1 and not work.faults(), (text, work.faults()))
+    text, _image, bad = tools.run("add_modifier", {"name": "Frame", "kind": "BEVEL", "amount": 0.012, "segments": 2})
+    bevels = [o.modifiers[0] for o in bpy.data.objects if o.name.startswith("Frame") and o.modifiers]
+    check("a bevel goes to all of them", not bad and "DEVIATION" not in text and len(bevels) == 40 and all(
+        abs(m.width - 0.012) < 1e-7 and m.segments == 2 for m in bevels), (len(bevels), text))
+    text, _image, bad = tools.run("add_modifier", {"name": "Frame.003", "kind": "SOLIDIFY", "alone": True})
+    check("or to one, if only that is meant", not bad and sum(len(o.modifiers) for o in bpy.data.objects) == 41, text)
+    tools.run(*box("Hole", [0.2, 0.2, 0.2], [0, -20, 0]))
+    before = {o.data for o in bpy.data.objects if o.name.startswith("Frame")}
+    text, _image, bad = tools.run("combine", {"name": "Frame", "other": "Hole", "how": "CUT"})
+    check("what does not work changes none", bad and before == {o.data for o in bpy.data.objects if o.name.startswith("Frame")}, text)
+
+
+def turned_things():
+    """A thing that is turned is as large as before, and nothing may say otherwise."""
+    empty()
+    ring = "add_object", {"shape": "TORUS", "name": "Ring", "size": [0.024, 0.024, 0.003], "hole": 0.018, "location": [0, 0, 0.0015]}
+    stone = "add_object", {"shape": "SPHERE", "name": "Stone", "size": [0.0015] * 3, "location": [0.012, 0, 0.0015]}
+    faults, work = after("a gold ring with twelve stones", ring, stone, ("repeat", {"names": ["Stone"], "how": "CIRCLE", "count": 12, "on": "Ring"}))
+    facts = work.facts()
+    check("stones around a ring are all as large as the first", "0.00204" not in facts and "with 11 copies of the same shape and size" in facts and "- Stone.0" not in facts, facts)
+    low, high = verify.motion._bounds(bpy.data.objects["Stone.001"])
+    check("and measured like that", max(high - low) < 0.00151, high - low)
+    text = tools.run("add_object", {"shape": "CUBE", "name": "Plank", "size": [2, 0.2, 0.05], "location": [5, 0, 1], "rotation": [0, 30, 0]})[0]
+    check("a plank that leans keeps its measures", "size [2, 0.2, 0.05], turned, so it takes up [1.75705, 0.2, 1.0433]" in text, text)
+    text = tools.run("update_object", {"name": "Plank", "rotation": [0, 0, 45]})[0]
+    check("also when it is turned", "size [" not in text.split("MEASURED")[1] and "it takes up [1.5556" in text, text)
+    ball = tools.run("add_object", {"shape": "SPHERE", "name": "Ball", "size": [1, 1, 1], "location": [9, 0, 0.5], "rotation": [30, 20, 10]})[0]
+    check("a turned ball stands on the floor", "NOTE" not in ball and "turned, so" not in ball, ball)
+
+
+def made_again():
+    """A second set of the same things, made beside the first one and not in its place."""
+    empty()
+    ring = "add_object", {"shape": "TORUS", "name": "Ring", "size": [0.024, 0.024, 0.003], "hole": 0.018, "location": [0, 0, 0.0015]}
+    stone = "add_object", {"shape": "SPHERE", "name": "Stone", "size": [0.0015] * 3, "location": [0.012, 0, 0.00075]}
+    circle = "repeat", {"names": ["Stone"], "how": "CIRCLE", "count": 12, "radius": 0.012, "centre": [0, 0, 0.00075]}
+    again = [("add_object", {"shape": "SPHERE", "name": "Diamond_{:03d}".format(i + 1), "size": [0.0015] * 3, "location": [
+        0.012 * math.cos(i * math.pi / 6), 0.012 * math.sin(i * math.pi / 6), 0.0013]}) for i in range(12)]
+    faults, work = after("a gold ring with twelve stones", ring, stone, circle, *again)
+    said = next((text for key, text in faults.items() if key[0] == "again"), "")
+    check("stones made twice are one fault", kinds(faults).count("again") == 1 and "11 more pairs" in said, faults)
+    names = json.loads(said[said.index("["):said.rindex("]") + 1]) if said else []
+    do(work, ("delete_objects", {"names": names}))
+    left = [o.name for o in bpy.data.objects if o.name.startswith(("Stone", "Diamond"))]
+    check("done as it says, twelve are left", len(left) == 12 and "again" not in kinds(work.faults()), (names, left, work.faults()))
+    faults, work = after("grass", box("Ground", [1, 1, 0.02], [0, 0, -0.01]), box("Blade", [0.01, 0.01, 0.1], [0, 0, 0.05]),
+                         ("repeat", {"names": ["Blade"], "how": "SCATTER", "count": 400, "on": "Ground"}))
+    check("things set out closely are not", "again" not in kinds(faults), faults)
+    faults, work = after("a cross", box("Bar", [2, 0.1, 0.1], [9, 0, 0.05]), ("add_object", {
+        "shape": "CUBE", "name": "Bar 2", "size": [2, 0.1, 0.1], "location": [9, 0, 0.05], "rotation": [0, 0, 90]}))
+    check("nor are bars that cross", "again" not in kinds(faults), faults)
+
+
+def ground_is_no_table():
+    empty()
+    trees = [box("Tree {:d}".format(i), [2, 2, 6], [x, y, 3], "CONE") for i, (x, y) in enumerate(((-9, -9), (9, -9), (9, 9), (-9, 9)))]
+    faults, _ = after("a house with trees", box("Ground", [30, 30, 0], [0, 0, 0], "PLANE"), box("House", [8, 8, 5], [0, 0, 2.5]), *trees)
+    check("a house and trees on their ground are right", not faults, faults)
+    empty()
+    faults, _ = after("a tower", box("Plate", [200, 200, 0], [0, 0, 0], "PLANE"), box("Tower", [20, 20, 60], [0, 0, 30]),
+                      box("Skirt", [22, 22, 2], [0, 0, 1]), box("Porch", [4, 3, 3], [0, -12, 1.5]))
+    check("nor is a plate without that name lifted onto a tower", "lies" not in kinds(faults), faults)
+    empty()
+    faults, _ = after("a table", *(box("Leg {:d}".format(i), [0.06, 0.06, 0.7], [x, y, 0.35]) for i, (x, y) in enumerate(
+        ((-0.7, -0.35), (0.7, -0.35), (0.7, 0.35), (-0.7, 0.35)))), box("Top", [1.6, 0.9, 0.04], [0, 0, 0.02]))
+    check("a table top at the feet of its legs still is found", ("lies", "Top") in faults, faults)
 
 
 def joined(*names):
@@ -313,6 +473,6 @@ def it_waits():
         agent.person_is_busy = real
 
 
-for part in (good_work, bad_work, pieces, stray_changes, movement, broken_shapes, the_loop, every_model_gets_them, it_waits):
+for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, movement, broken_shapes, the_loop, every_model_gets_them, it_waits):
     common.section(part)
 common.finish()
