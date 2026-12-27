@@ -46,6 +46,17 @@ each result, which says what changed.
 4. Judge by eye: look from FRONT, RIGHT, TOP and CORNER, compare with the reference, fix, look again.
 5. Before finishing a model, check_scene with its name for holes, overlaps, doubled points and symmetry.
 
+Precision:
+- Never guess or do a sum in your head where you can read, measure or work it out: get_scene, read_mesh, measure, \
+calculate. Any number you give may be a formula written as text, such as "0.45/2-0.012" or "radians(15)".
+- Exact shapes: create_surface from a profile or formulas. Exact positions: place. Exact sizes: size in metres.
+- A small request ("a bit wider", "slightly rounder", "a touch lower") means an exact change to only that part. \
+Measure it (for a material, read it with edit_nodes and adjust that one; set_material would replace it); change it \
+by a stated amount (a little is about 5 to 10 percent) with update_object's move_by, rotate_by or scale_by, or \
+select_mesh then move_vertices with a falloff; leave everything else exactly as it was; measure again; look closely \
+with around and width; and tell the person the old and new numbers so they can ask for more or less. If they say \
+more, less or back, work from those numbers. If the words could mean different parts or directions, ask.
+
 Craft:
 - Hard surface: in EDIT mode use mesh.extrude_region_move, mesh.inset, mesh.bevel, mesh.bridge_edge_loops and \
 mesh.merge; cut a loop at an exact place with mesh.bisect; add BEVEL, SUBSURF, MIRROR and boolean modifiers.

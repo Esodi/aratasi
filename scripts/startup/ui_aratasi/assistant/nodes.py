@@ -91,11 +91,11 @@ def _value(socket):
     if value is None:
         return ""
     if isinstance(value, float):
-        return "={:g}".format(round(value, 4))
+        return "={:g}".format(round(value, 6))
     if isinstance(value, (bool, int, str)):
         return "={!r}".format(value)
     try:
-        return "=[{:s}]".format(", ".join("{:g}".format(round(v, 3)) for v in value))
+        return "=[{:s}]".format(", ".join("{:g}".format(round(v, 5)) for v in value))
     except TypeError:
         return "={:s}".format(getattr(value, "name", ""))
 

@@ -5,6 +5,7 @@ the loop, the tools and the safety rules. Nothing leaves the machine.
 
 import http.server
 import json
+import math
 import os
 import sys
 import threading
@@ -14,12 +15,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.pop("ANTHROPIC_API_KEY", None)  # Never use a real key in a test.
 
 import bpy
+from mathutils import Vector
 
 import common
 from common import check
 
 from ui_aratasi import assistant, quality, state
-from ui_aratasi.assistant import agent, checkpoints, keystore, providers, tools, views
+from ui_aratasi.assistant import agent, checkpoints, keystore, precision, providers, tools, views
 
 replies = []  # (status, body) to hand out, in order.
 received = []  # (path, headers, body)
@@ -288,6 +290,10 @@ def every_tool():
         ("move_vertices", {"name": "Cube", "indices": [0], "by": [0, 0, 0.1]}),
         ("edit_nodes", {"target": "MATERIAL", "name": "Test"}),
         ("undo", {}),
+        ("measure", {"name": "Cube", "other": "Ball"}),
+        ("calculate", {"formulas": ["1/3"]}),
+        ("place", {"name": "Ball", "z": {"mine": "MIN", "offset": 0}}),
+        ("create_surface", {"name": "Tube", "profile": [[0.1, 0], [0.1, 1]]}),
     )
     for name, arguments in calls:
         text, _image, failed = tools.run(name, arguments)
@@ -576,6 +582,16 @@ def every_command():
     text, _image, failed = run("run_command", {"command": "mesh.inset", "arguments": {"thickness": "0.1"}})
     check("reads a number sent as text", "needs a float" not in text, text)
 
+    # A window that is nothing but the 3D view and a panel of another kind: one is borrowed and given back.
+    bpy.ops.object.mode_set(mode='OBJECT')
+    screen = bpy.context.window_manager.windows[0].screen
+    for area in screen.areas:
+        if area.type == 'OUTLINER':
+            area.type = 'INFO'
+    kinds = sorted(a.type for a in screen.areas)
+    text, _image, failed = run("run_command", {"command": "node.select_all", "arguments": {"action": "SELECT"}})
+    check("borrows a panel and gives it back", sorted(a.type for a in screen.areas) == kinds, (text, kinds))
+
 
 def what_asks_first():
     common.new_file()
@@ -710,6 +726,135 @@ def nodes_and_views():
           text)
 
 
+def mathematical_precision():
+    common.new_file()
+    run = tools.run
+    text, _image, failed = run("calculate", {
+        "formulas": ["0.45/2 - 0.012", "radians(180)", "side*sqrt(2)", "hypot(3, 4)**2"], "values": {"side": "1/8"}})
+    check("works sums out", not failed and "= 0.213\n" in text and "3.141592654" in text and "0.1767766953" in text and
+          text.endswith("= 25"), text)
+    for bad in ("__import__('os').system('x')", "().__class__", "open('a')", "[1]*99", "9**9**9", "1/0", "x+1",
+                "sqrt(-1)", "'a'*3", "1 if 1 else 2", "1;2", "-" * 400 + "1"):
+        text, _image, failed = run("calculate", {"formulas": [bad]})
+        check("is not arithmetic: " + bad[:30], failed and text, text)
+
+    text, _image, failed = run("add_object", {
+        "shape": "CUBE", "name": "Table", "size": ["1.2", "0.6", "3/100"], "location": [0.5, 0.25, "0.75-0.015"]})
+    table = bpy.context.scene.objects.get("Table")
+    bpy.context.view_layer.update()
+    check("a size may be a formula", not failed and table is not None and
+          all(abs(a - b) < 1e-6 for a, b in zip(table.dimensions, (1.2, 0.6, 0.03))), text)
+
+    text, _image, failed = run("create_surface", {
+        "name": "Cup", "profile": [[0, 0], [0.04, 0], [0.04, 0.1], [0, 0.1]], "segments": 256})
+    text = run("measure", {"name": "Cup"})[0]
+    volume = float(text.split("volume ")[1].split()[0])
+    check("a turned profile has the right volume", abs(volume / (math.pi * 0.04 ** 2 * 0.1) - 1) < 2e-4, text)
+    text = run("check_scene", {"name": "Cup"})[0]
+    check("and is closed, with nothing doubled", "holes or borders): 0;" in text and "each other: 0" in text, text)
+
+    text, _image, failed = run("place", {
+        "name": "Cup", "against": "Table", "x": {}, "y": {}, "z": {"mine": "MIN", "theirs": "MAX"}})
+    cup = bpy.context.scene.objects["Cup"]
+    low, high = precision.bounds(cup)
+    check("stands it exactly on the table", not failed and abs(low.z - 0.75) < 1e-6 and
+          abs((low.x + high.x) / 2 - 0.5) < 1e-6 and abs((low.y + high.y) / 2 - 0.25) < 1e-6, text)
+    text = run("measure", {"name": "Table", "other": "Cup"})[0]
+    check("measures no gap when touching", "z 0" in text.split("each axis")[1].split("\n")[0], text)
+    text = run("measure", {"points": [[3, 0, 0], [0, 0, 0], [0, 4, 0]]})[0]
+    check("measures distances and angles", "from [3.0, 0.0, 0.0] to [0.0, 0.0, 0.0]: 3 m" in text and
+          "90 degrees" in text, text)
+
+    ring = {"name": "Ring", "x": "(1+0.25*cos(v))*cos(u)", "y": "(1+0.25*cos(v))*sin(u)", "z": "0.25*sin(v)",
+            "u": [0, math.tau], "v": [0, math.tau], "u_steps": 48, "v_steps": 24, "close_u": True, "close_v": True}
+    text, _image, failed = run("create_surface", ring)
+    mesh = bpy.data.objects["Ring"].data
+    error = max(abs(math.hypot(math.hypot(v.co.x, v.co.y) - 1, v.co.z) - 0.25) for v in mesh.vertices)
+    check("a surface from formulas follows them", not failed and len(mesh.vertices) == 48 * 24 and
+          error < 1e-6 and "closed" in text, "{!s} {!r}".format(text, error))
+    text, _image, failed = run("create_surface", {"name": "Seam", "x": "cos(u)", "y": "sin(u)", "z": "v",
+                                                  "u": [0, math.tau], "u_steps": 16, "v_steps": 2})
+    check("ends that meet are joined", "48 points" in text, text)
+    count = len(bpy.data.objects)
+    for arguments in ({"name": "n"}, {"name": "n", "x": "u", "y": "v", "z": "9**9**u"},
+                      {"name": "n", "profile": [[-1, 0], [1, 1]]},
+                      {"name": "n", "x": "u", "y": "v", "z": "0", "u_steps": 9999, "v_steps": 9999}):
+        text, _image, failed = run("create_surface", arguments)
+        check("refuses the surface " + str(sorted(arguments)), failed and len(bpy.data.objects) == count, text)
+
+
+def subtle_changes():
+    common.new_file()
+    run = tools.run
+    cube = bpy.context.scene.objects["Cube"]
+    text = run("update_object", {"name": "Cube", "scale_by": [1.05, 1, 1], "move_by": [0, 0, 0.002]})[0]
+    bpy.context.view_layer.update()
+    check("a little wider and higher, and nothing else",
+          abs(cube.dimensions.x - 2.1) < 1e-5 and abs(cube.dimensions.y - 2) < 1e-6 and
+          abs(cube.location.z - 0.002) < 1e-7 and "[2.0, 2.0, 2.0] -> [2.1, 2.0, 2.0]" in text, text)
+    text = run("update_object", {"name": "Cube", "rotate_by": [0, 0, 1.5]})[0]
+    text = run("update_object", {"name": "Cube", "rotate_by": [0, 0, 1.5]})[0]
+    check("turns add up", abs(math.degrees(cube.rotation_euler.z) - 3) < 1e-4, text)
+
+    run("add_object", {"shape": "CYLINDER", "name": "Cup", "size": [0.08, 0.08, 0.1], "location": [3, 0, 1.05]})
+    cup = bpy.context.scene.objects["Cup"]
+
+    def stands():
+        bpy.context.view_layer.update()
+        return precision.bounds(cup)
+
+    text = run("update_object", {"name": "Cup", "scale_by": [1, 1, 1.1]})[0]
+    low, high = stands()
+    check("taller, still standing where it was", abs(low.z - 1) < 1e-6 and abs(high.z - 1.11) < 1e-6, text)
+    text = run("update_object", {"name": "Cup", "size": [0.09, 0.09, 0.11], "keep": "TOP"})[0]
+    low, high = stands()
+    check("or held by its top", abs(high.z - 1.11) < 1e-6 and abs((low.x + high.x) / 2 - 3) < 1e-6, text)
+
+    common.new_file()
+    run("add_object", {"shape": "ICOSPHERE", "name": "Ball", "size": [2, 2, 2], "location": [3, 0, 0]})
+    mesh = bpy.data.objects["Ball"].data
+    centre = Vector((3, 0, 0))
+
+    def places():
+        bpy.context.view_layer.update()
+        matrix = bpy.data.objects["Ball"].matrix_world
+        return [matrix @ v.co for v in mesh.vertices]
+
+    before = places()
+    text, _image, failed = run("move_vertices", {
+        "name": "Ball", "indices": list(range(len(mesh.vertices))), "along_normals": 0.003})
+    check("grows a shape by exactly 3 mm", not failed and
+          all(abs((b - centre).length - (a - centre).length - 0.003) < 2e-5 for a, b in zip(before, places())), text)
+
+    before = places()
+    run("select_mesh", {"name": "Ball", "element": "VERT", "box_min": [-9, -9, 0.7]})
+    text, _image, failed = run("move_vertices", {"name": "Ball", "scale": [1.1, 1.1, 1], "pivot": [3, 0, 0]})
+    bpy.ops.object.mode_set(mode='OBJECT')
+    after = places()
+    changed = [(a, b) for a, b in zip(before, after) if (a - b).length > 1e-6]
+    check("reshapes only what is selected", not failed and changed and all(a.z >= 0.7 - 1e-5 for a, _ in changed) and
+          all((a - b).length < 1e-6 for a, b in zip(before, after) if a.z < 0.7 - 1e-5), text)
+    check("by the factor asked", all(abs((b.x - 3) - (a.x - 3) * 1.1) < 1e-5 and abs(a.z - b.z) < 1e-6
+                                     for a, b in changed), text)
+
+    top = max(range(len(after)), key=lambda i: after[i].z)
+    text, _image, failed = run("move_vertices", {"name": "Ball", "indices": [top], "by": [0, 0, 0.1], "falloff": 0.5})
+    softened = places()
+    moved = [(softened[i] - after[i]).length for i in range(len(after))]
+    check("with a soft edge", not failed and abs(moved[top] - 0.1) < 1e-5 and
+          all(m <= moved[top] + 1e-6 for m in moved) and
+          all(m < 1e-6 for i, m in enumerate(moved) if (after[i] - after[top]).length > 0.5) and
+          sum(m > 1e-6 for m in moved) > 1, text)
+    for arguments in ({"name": "Ball"}, {"name": "Ball", "to": [[0, 0, 0]], "by": [0, 0, 1], "indices": [0]}):
+        text, _image, failed = run("move_vertices", arguments)
+        check("refuses " + str(sorted(arguments)), failed, text)
+
+    text = run("set_settings", {"changes": [{"path": "scene.render.fps", "value": "48/2"}]})[0]
+    check("a setting says what it was", bpy.context.scene.render.fps == 24 and "was 24" in text, text)
+    text, _image, failed = run("look", {"view": "TOP", "around": [3, 0, 1], "width": 0.2})
+    check("looks closely at a detail", not failed and len(bpy.data.cameras) == 1, text)
+
+
 def asked_in_the_conversation():
     common.new_file()
     target = os.path.join(bpy.app.tempdir, "not_this.blend")
@@ -735,7 +880,7 @@ for function in (open_by_default, key_storage, conversation, refusing_a_script, 
                  approval_shows_what_will_run, long_scripts_are_whole, going_back, no_copy_no_change,
                  waits_for_the_person, script_that_opens_a_file, preview_leaves_the_scene,
                  heavy_or_destructive, the_network, every_command, what_asks_first, every_setting, precise_modelling,
-                 nodes_and_views, asked_in_the_conversation):
+                 nodes_and_views, asked_in_the_conversation, mathematical_precision, subtle_changes):
     common.section(function)
 server.shutdown()
 common.finish()

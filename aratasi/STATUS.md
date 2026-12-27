@@ -30,6 +30,20 @@ Type what you want and press **Send**. **Add reference picture** gives it someth
 - Exact modelling: it reads coordinates, picks faces by description ("the top ones"), moves points.
 - Sculpting with 25 of the real brushes, aimed at points on the surface.
 - Looking from the front, side, top or as a wireframe, checking a mesh for holes and overlaps, undoing its steps.
+- Close-up views of a detail, at a width you could measure.
+
+### Precision and small changes
+
+Ask for "a bit taller" or "3 mm wider at the rim" and it has the tools to do exactly that: it measures, changes
+only the part meant, keeps the object standing where it was, and tells you the old and new numbers. Say "less" and
+it works from those numbers.
+
+- Numbers are kept to a hundredth of a millimetre. Sums are worked out by the program, not by the AI.
+- Round things and mathematical shapes are built from their profile or formulas, not by eye.
+- **What the tools cannot fix:** which part you meant, and how much "a bit" is, are still the AI's judgment. Say the
+  number when it matters.
+- Checked with the local `gemma4`: "make the cup slightly taller" made it 10% taller (0.10 to 0.11 m), still
+  standing on the table. My first try found it sinking 5 mm into the table, which is now fixed.
 
 ### What it still asks you about
 
@@ -55,8 +69,8 @@ those are compiled: they change with the next build. Changes are listed in `arat
 - The cloud build succeeded (1 hour 40 minutes): https://github.com/Esodi/aratasi/actions/runs/51953739067
 - It was built from what GitHub had (the rename and the build workflow). I added the new interface and the
   graphics card kernels (from the official Blender 5.2.6) to the copy on your PC.
-- On that copy, with the changes above: load check passed, actions 117, assistant 245, screens 17, sculpting
-  and undo 51, all passed. A local model (gemma4) did a real request correctly. A small CUDA render ran on the
+- On that copy, with the changes above: load check passed, actions 117, assistant 287, screens 17, sculpting
+  and undo 51, all passed (load, assistant and sculpting again after the precision work). A local model (gemma4) did a real request correctly. A small CUDA render ran on the
   RTX 3060.
 - All later work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me
   not to.

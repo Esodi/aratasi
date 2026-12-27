@@ -65,7 +65,7 @@ def _facing(obj, brush, points, radius):
         on_surface, normal = _surface(obj, point)
         if (on_surface - point).length > radius * 2:
             raise ToolError("{!s} is {:.3f} m from the surface; take points from read_mesh with points".format(
-                [round(v, 3) for v in point], (on_surface - point).length))
+                [round(v, 5) for v in point], (on_surface - point).length))
         snapped.append(on_surface)
         total += normal
     if total.length < 0.3 * len(points):

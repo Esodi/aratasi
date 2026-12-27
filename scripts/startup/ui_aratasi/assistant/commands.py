@@ -20,6 +20,7 @@ import bmesh
 import bpy
 
 from .. import materials, stages
+from . import maths
 from .base import ToolError, find, in_viewport, one_line
 
 # Commands of these groups work on the open scene. Any other group asks first.
@@ -202,6 +203,7 @@ def _single(prop, value, label):
         if isinstance(value, bool):
             return value
     elif kind in {'INT', 'FLOAT'}:
+        value = maths.value(value)  # May be a formula, such as "radians(15)".
         if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
             if kind == 'FLOAT':
                 return float(value)
@@ -292,8 +294,10 @@ def _editor_for(group, operator, command):
         window = bpy.context.window
         area = next((a for a in window.screen.areas if a.type == _EDITORS[group]), None)
         if area is None:
-            # Borrow the list of objects for a moment.
-            area = next((a for a in window.screen.areas if a.type == 'OUTLINER'), None)
+            # Borrow a panel for a moment: the list of objects, or whatever is largest where there is none.
+            areas = window.screen.areas
+            area = next((a for a in areas if a.type == 'OUTLINER'), None) or \
+                max(areas, key=lambda a: a.width * a.height, default=None)
             if area is not None:
                 borrowed = area, area.type
                 area.type = _EDITORS[group]
@@ -400,7 +404,7 @@ def _show(value):
     if value is None:
         return "none"
     if isinstance(value, float):
-        return str(round(value, 4))
+        return str(round(value, 6))
     if isinstance(value, (bool, int, str)):
         return repr(value)
     if isinstance(value, set):
@@ -492,6 +496,7 @@ def set_settings(changes):
     if not changes:
         raise ToolError("give at least one change")
     setters = [_setter(change["path"], change.get("value")) for change in changes]  # All, before any is made.
+    before = [_show(_walk(_steps(change["path"]))) for change in changes]
     done = []
     for change, apply in zip(changes, setters):
         try:
@@ -501,4 +506,5 @@ def set_settings(changes):
                 change["path"], ex, ", ".join(done) or "no settings")) from None
         done.append(change["path"])
     bpy.context.view_layer.update()
-    return "set " + ", ".join("{:s} = {:s}".format(p, _show(_walk(_steps(p)))) for p in done)[:3000]
+    return "set " + ", ".join("{:s} = {:s} (was {:s})".format(p, _show(_walk(_steps(p))), old)
+                              for p, old in zip(done, before))[:3000]

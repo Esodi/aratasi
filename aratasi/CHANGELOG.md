@@ -10,6 +10,10 @@
 - It asks first before anything that reaches outside your scene: files, scripts, add-ons, preferences,
   quitting, the clipboard.
 - A ticked box's label was dark on a dark panel.
+- Precision: the assistant measures, has sums worked out for it, places one object exactly against another, builds
+  surfaces from profiles and formulas, and reshapes chosen points by exact distances, factors and angles. Numbers
+  are read to a hundredth of a millimetre, and each change reports the values before and after.
+- A resized object stays standing where it was instead of growing from its middle.
 
 ## 1.0.0 (2026-12-27)
 

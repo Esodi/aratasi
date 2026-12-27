@@ -20,7 +20,7 @@ import bpy
 from mathutils import Vector
 
 from .. import doctor, guide, lighting, materials, motion, quality, stages
-from . import commands, meshes, nodes, sculpting, views
+from . import commands, maths, meshes, nodes, precision, sculpting, views
 from .base import ToolError, find as _find, one_line, rounded as _rounded, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -73,10 +73,44 @@ TOOLS = [
          "vertices": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
          "faces": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}}},
          ["name", "vertices", "faces"])},
-    {"name": "update_object", "description": "Move, turn, resize, rename or hide one object.",
+    {"name": "update_object", "description": (
+        "Move, turn, resize, rename or hide one object. location, rotation and size set new values; move_by, "
+        "rotate_by and scale_by change the present ones, which is what a request like 'a bit taller' needs. A "
+        "resized object keeps standing where it is: keep says whether its BOTTOM (default), CENTER or TOP stays. The "
+        "result gives each value before and after."),
      "parameters": _object({
          "name": _TEXT, "new_name": _TEXT, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR,
-         "visible": {"type": "boolean"}}, ["name"])},
+         "move_by": {**_THREE, "description": "[x, y, z] metres to move by"},
+         "rotate_by": {**_THREE, "description": "[x, y, z] degrees to turn by"},
+         "scale_by": {**_THREE, "description": "[x, y, z] factors, 1 keeps that direction as it is"},
+         "keep": _choice('BOTTOM', 'CENTER', 'TOP'), "visible": {"type": "boolean"}}, ["name"])},
+    {"name": "measure", "description": (
+        "Exact measurements. name: size, corners, centre, area and volume. With other as well: the gap or overlap "
+        "between the two along each axis and between their surfaces. points: distances along them, and the angle "
+        "if there are three."),
+     "parameters": _object({"name": _TEXT, "other": _TEXT, "points": _POINTS})},
+    {"name": "calculate", "description": (
+        "Work out sums exactly, such as '0.45/2 - 0.012' or 'radians(15)*0.3'. values names numbers the formulas "
+        "may use. Use it instead of doing arithmetic yourself."),
+     "parameters": _object({"formulas": _list(_TEXT), "values": _FREE}, ["formulas"])},
+    {"name": "place", "description": (
+        "Put an object exactly: for each of x, y and z given, its MIN, CENTER or MAX side (mine) goes to the MIN, "
+        "CENTER or MAX side of the object in against (theirs), plus offset. Without against, to the coordinate in "
+        "offset. Standing a cup on a table: z mine MIN theirs MAX; x and y CENTER on CENTER."),
+     "parameters": _object({
+         "name": _TEXT, "against": _TEXT,
+         **{axis: _object({"mine": _choice('MIN', 'CENTER', 'MAX'), "theirs": _choice('MIN', 'CENTER', 'MAX'),
+                           "offset": _NUMBER}) for axis in "xyz"}}, ["name"])},
+    {"name": "create_surface", "description": (
+        "Build a mathematically exact surface. Either profile, [radius, height] pairs turned around the Z axis "
+        "(cups, vases, legs, wheels, anything round), with segments and optionally angle; or x, y and z as formulas "
+        "in u and v with their ranges and steps (spirals, shells, waves, terrain); close_u and close_v join an edge "
+        "to the opposite one."),
+     "parameters": _object({
+         "name": _TEXT, "location": _VECTOR, "smooth": {"type": "boolean"},
+         "profile": _list(_list(_NUMBER)), "segments": _INTEGER, "angle": _NUMBER,
+         "x": _TEXT, "y": _TEXT, "z": _TEXT, "u": _list(_NUMBER), "v": _list(_NUMBER), "u_steps": _INTEGER,
+         "v_steps": _INTEGER, "close_u": {"type": "boolean"}, "close_v": {"type": "boolean"}}, ["name"])},
     {"name": "add_modifier", "description": (
         "BEVEL (amount in metres, segments), SUBSURF (levels 1-3), MIRROR (axis), ARRAY (count, offset), "
         "SOLIDIFY (amount)."),
@@ -116,9 +150,11 @@ TOOLS = [
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
         "are straight-on views without perspective; REFERENCE is the picture the person attached. style SOLID shows "
-        "form, RENDERED shows materials and light, WIREFRAME shows the mesh. focus frames one object."),
+        "form, RENDERED shows materials and light, WIREFRAME shows the mesh. focus frames one object; around (a "
+        "point) and width (metres across the picture) zoom in on a detail."),
      "parameters": _object({
-         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT})},
+         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
+         "around": _THREE, "width": _NUMBER})},
     {"name": "check_scene", "description": (
         "Without name: what is wrong or slow in the scene. With the name of a mesh: its faults (holes, overlaps, "
         "many-sided faces, doubled points, normals) and how symmetrical it is."),
@@ -165,11 +201,14 @@ TOOLS = [
          "box_min": _THREE, "box_max": _THREE, "near": _THREE, "radius": _NUMBER, "boundary": {"type": "boolean"},
          "non_manifold": {"type": "boolean"}, "grow": _INTEGER}, ["name"])},
     {"name": "move_vertices", "description": (
-        "Move exact points of a mesh: all by one offset (by), or each to its own new position (to, same order as "
-        "indices). falloff (metres) pulls the surrounding points along smoothly."),
+        "Reshape part of a mesh by exact amounts. The points are indices, or else those now selected. Move them "
+        "(by), stretch or shrink them (scale) or turn them (rotate) about pivot, which is their middle if not given, "
+        "push them out along their normals (along_normals, metres; below 0 pulls in), or give each its new position "
+        "(to, same order as indices). falloff (metres) carries the surface around them along smoothly."),
      "parameters": _object({
-         "name": _TEXT, "indices": _list(_INTEGER), "by": _THREE, "to": _POINTS, "falloff": _NUMBER},
-         ["name", "indices"])},
+         "name": _TEXT, "indices": _list(_INTEGER), "by": _THREE, "scale": _THREE,
+         "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "along_normals": _NUMBER, "pivot": _THREE,
+         "to": _POINTS, "falloff": _NUMBER}, ["name"])},
     {"name": "sculpt", "description": (
         "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
         "travels through them. radius is in metres, strength 0 to 1, invert carves instead of building. Grab, Snake "
@@ -208,7 +247,7 @@ _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
 READ_ONLY = {"get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
-             "select_mesh"}
+             "select_mesh", "measure", "calculate"}
 
 
 def needs_approval(name, ask_first, arguments=None):
@@ -253,7 +292,7 @@ def _coerce(value, schema):
         try:
             value = json.loads(value)
         except ValueError:
-            return value
+            return maths.value(value) if kind in {"number", "integer"} else value
     if kind == "object" and isinstance(value, dict):
         properties = schema.get("properties", {})
         return {key: _coerce(item, properties.get(key, {})) for key, item in value.items()}
@@ -301,9 +340,9 @@ def _get_scene(_args):
         if obj.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}:
             # Said outright: working it out from the centre and the size is where small models slip.
             heights = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
-            line += ", bottom z {:g}, top z {:g}".format(round(min(heights), 3), round(max(heights), 3))
+            line += ", bottom z {:g}, top z {:g}".format(round(min(heights), 5), round(max(heights), 5))
         if any(abs(a) > 1e-4 for a in obj.rotation_euler):
-            line += " rotation {!s}".format([round(math.degrees(a), 1) for a in obj.rotation_euler])
+            line += " rotation {!s}".format([round(math.degrees(a), 3) for a in obj.rotation_euler])
         if obj.type == 'MESH':
             line += ", {:d} points".format(len(obj.data.vertices))
             mats = [s.material.name for s in obj.material_slots if s.material]
@@ -398,22 +437,59 @@ def _create_mesh(args):
     return "added {:s} with {:d} points and {:d} faces".format(obj.name, len(mesh.vertices), len(mesh.polygons))
 
 
+def _standing(obj):
+    """Where an object is, how it is turned and how big it is, as the eye would have it."""
+    bpy.context.view_layer.update()
+    return {
+        "location": _rounded(obj.matrix_world.translation),
+        "rotation": [round(math.degrees(a), 3) for a in obj.matrix_world.to_euler()],
+        "size": _rounded(obj.dimensions)}
+
+
+def _held_point(obj, keep):
+    """The middle of an object's bottom, or its centre or top: what stays put when it is resized."""
+    bpy.context.view_layer.update()
+    low, high = precision.bounds(obj)
+    point = (low + high) / 2
+    if keep != 'CENTER':
+        point.z = low.z if keep == 'BOTTOM' else high.z
+    return point
+
+
 def _update_object(args):
     obj = _find(args["name"])
     stages.set_mode('OBJECT')
+    before = _standing(obj)
     if "location" in args:
         obj.location = _vector(args["location"], "location")
     if "rotation" in args:
         obj.rotation_mode = 'XYZ'
         obj.rotation_euler = [math.radians(a) for a in _vector(args["rotation"], "rotation")]
-    if "size" in args:
-        _resize(obj, args["size"])
+    if "rotate_by" in args:
+        obj.rotation_mode = 'XYZ'
+        obj.rotation_euler = [a + math.radians(d) for a, d in
+                              zip(obj.rotation_euler, _vector(args["rotate_by"], "rotate_by"))]
+    if "size" in args or "scale_by" in args:
+        keep = args.get("keep", 'BOTTOM')
+        held = None if "location" in args else _held_point(obj, keep)
+        if "size" in args:
+            _resize(obj, args["size"])
+        if "scale_by" in args:
+            obj.scale = [s * f for s, f in zip(obj.scale, _vector(args["scale_by"], "scale_by"))]
+        if held is not None:
+            precision.shift(obj, held - _held_point(obj, keep))
+    if "move_by" in args:
+        bpy.context.view_layer.update()
+        precision.shift(obj, _vector(args["move_by"], "move_by"))
     if "visible" in args:
         obj.hide_set(not args["visible"])
         obj.hide_render = not args["visible"]
     if args.get("new_name"):
         obj.name = args["new_name"]
-    return "updated {:s}".format(obj.name)
+    after = _standing(obj)
+    changed = "; ".join("{:s} {!s} -> {!s}".format(key, before[key], after[key])
+                        for key in before if before[key] != after[key])
+    return "updated {:s}: {:s}".format(obj.name, changed or "position, turn and size are as they were")
 
 
 def _points_after_modifiers(obj):
@@ -617,6 +693,8 @@ _RUN = {
     "set_settings": lambda args: commands.set_settings(args["changes"]),
     "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
     "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes,
+    "measure": precision.measure, "calculate": precision.calculate, "place": precision.place,
+    "create_surface": precision.create_surface,
     # The conversation counts its own steps and takes them back: see agent.Session.
     "undo": lambda _args: "nothing to take back",
 }
@@ -704,7 +782,8 @@ def describe(name, arguments):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
         "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Moving points of",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "measure": "Measuring",
+        "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
     }[name]
     if name in {"delete_objects", "set_material"}:

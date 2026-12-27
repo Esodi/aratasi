@@ -14,7 +14,7 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
@@ -79,7 +79,7 @@ def _span(points):
     if not points:
         return "nothing"
     return ", ".join("{:s} {:g} to {:g}".format(
-        axis, round(min(p[i] for p in points), 3), round(max(p[i] for p in points), 3)) for i, axis in enumerate("xyz"))
+        axis, round(min(p[i] for p in points), 5), round(max(p[i] for p in points), 5)) for i, axis in enumerate("xyz"))
 
 
 def read_mesh(args):
@@ -186,28 +186,67 @@ def select_mesh(args):
         len(chosen), len(selected), element.lower().replace("vert", "point"), obj.name, span)
 
 
+def _extent(points):
+    low = Vector(min(p[i] for p in points) for i in range(3))
+    high = Vector(max(p[i] for p in points) for i in range(3))
+    return low, high
+
+
 def move_vertices(args):
     obj = find_mesh(args["name"])
-    indices = [int(i) for i in args["indices"]]
     by = vector(args["by"], "by") if "by" in args else None
+    scale = vector(args["scale"], "scale") if "scale" in args else None
+    turn = None
+    if "rotate" in args:
+        turn = Euler([math.radians(a) for a in vector(args["rotate"], "rotate")]).to_matrix()
+    push = args.get("along_normals")
     targets = args.get("to")
-    if (by is None) == (targets is None):
-        raise ToolError("give either by (one offset) or to (a new position for each point)")
-    if targets is not None and len(targets) != len(indices):
-        raise ToolError("to needs one position for each of the {:d} points".format(len(indices)))
+    steps = [step for step in (by, scale, turn, push) if step is not None]
+    if targets is not None and steps:
+        raise ToolError("to gives the new places outright; leave by, scale, rotate and along_normals out")
+    if targets is None and not steps:
+        raise ToolError("say what to do: by, to, scale, rotate or along_normals")
     if obj.data.shape_keys is not None and obj.mode != 'EDIT':
         raise ToolError("{:s} has shape keys; move its points in edit mode (select_mesh first)".format(obj.name))
     bpy.context.view_layer.update()
     matrix = obj.matrix_world
     inverse = matrix.inverted_safe()
+    normal_matrix = matrix.to_3x3().inverted_safe().transposed()
     falloff = max(args.get("falloff", 0.0), 0.0)
     with _open(obj, write=True) as mesh:
-        if not indices or any(not 0 <= i < len(mesh.verts) for i in indices):
-            raise ToolError("points are numbered 0 to {:d}".format(len(mesh.verts) - 1))
+        if "indices" in args:
+            indices = [int(i) for i in args["indices"]]
+            if not indices or any(not 0 <= i < len(mesh.verts) for i in indices):
+                raise ToolError("points are numbered 0 to {:d}".format(len(mesh.verts) - 1))
+        else:
+            indices = [v.index for v in mesh.verts if v.select]
+            if not indices:
+                raise ToolError("no points of {:s} are selected; give indices or use select_mesh".format(obj.name))
+        if targets is not None and len(targets) != len(indices):
+            raise ToolError("to needs one position for each of the {:d} points".format(len(indices)))
         positions = [matrix @ v.co for v in mesh.verts]
-        offsets = {}
-        for order, index in enumerate(indices):
-            offsets[index] = by if by is not None else vector(targets[order], "to") - positions[index]
+        normals = [(normal_matrix @ v.normal).normalized() for v in mesh.verts] if push is not None else None
+        low, high = _extent([positions[i] for i in indices])
+        pivot = vector(args["pivot"], "pivot") if "pivot" in args else (low + high) / 2
+
+        def offset(index):
+            """How far the operations carry one point."""
+            point = positions[index].copy()
+            if push is not None:
+                point += normals[index] * push
+            if scale is not None:
+                point = pivot + Vector(a * b for a, b in zip(point - pivot, scale))
+            if turn is not None:
+                point = pivot + turn @ (point - pivot)
+            if by is not None:
+                point += by
+            return point - positions[index]
+
+        if targets is None:
+            offsets = {index: offset(index) for index in indices}
+        else:
+            offsets = {index: vector(target, "to") - positions[index] for index, target in zip(indices, targets)}
+        others = {}
         if falloff:
             tree = KDTree(len(offsets))
             for index in offsets:
@@ -219,11 +258,19 @@ def move_vertices(args):
                 _co, nearest, distance = tree.find(positions[vert.index])
                 if distance < falloff:
                     weight = 1 - distance / falloff
-                    vert.co = inverse @ (positions[vert.index] + offsets[nearest] * weight * weight * (3 - 2 * weight))
-        for index, offset in offsets.items():
-            mesh.verts[index].co = inverse @ (positions[index] + offset)
-        span = _span([matrix @ mesh.verts[i].co for i in offsets])
-    return "moved {:d} points of {:s}; they now span {:s}".format(len(offsets), obj.name, span)
+                    full = offset(vert.index) if targets is None else offsets[nearest]
+                    others[vert.index] = full * weight * weight * (3 - 2 * weight)
+        before = _extent(positions)
+        for index, change in (*offsets.items(), *others.items()):
+            mesh.verts[index].co = inverse @ (positions[index] + change)
+        after = [matrix @ v.co for v in mesh.verts]
+        furthest = max(change.length for change in (*offsets.values(), *others.values()))
+        low, high = _extent(after)
+        chosen = _span([after[i] for i in offsets])
+    around = " and {:d} around them by less".format(len(others)) if others else ""
+    return ("moved {:d} points of {:s}{:s}; the furthest went {:.5f} m. They now span {:s}. The size of its points "
+            "went from {!s} to {!s}".format(len(offsets), obj.name, around, furthest, chosen,
+                                            rounded(before[1] - before[0]), rounded(high - low)))
 
 
 def analyse(obj):

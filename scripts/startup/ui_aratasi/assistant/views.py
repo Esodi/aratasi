@@ -16,7 +16,7 @@ import bpy
 from mathutils import Vector
 
 from .. import quality, stages
-from .base import ToolError, find
+from .base import ToolError, find, vector
 
 _DIRECTIONS = {
     "FRONT": (0, -1, 0), "BACK": (0, 1, 0), "LEFT": (-1, 0, 0), "RIGHT": (1, 0, 0), "TOP": (0, 0, 1),
@@ -102,6 +102,12 @@ def look(args):
         return _reference()
     style = args.get("style") or ("RENDERED" if view == "CAMERA" else "SOLID")
     focus = find(args["focus"]) if args.get("focus") else None
+    # A close look: around a point, or so many metres across.
+    around = vector(args["around"], "around") if "around" in args else None
+    width = args.get("width")
+    if width is not None and width <= 0:
+        raise ToolError("width must be more than zero")
+    close = around is not None or width is not None
     context = bpy.context
     scene = context.scene
     render = scene.render
@@ -122,24 +128,32 @@ def look(args):
         output.file_format = 'PNG'
         render.filepath = path
         direction = Vector(_DIRECTIONS.get(view, (0.7, -1, 0.6))).normalized()
-        if view == "CAMERA" and scene.camera is not None and focus is None:
+        centre, size = _bounds(focus)
+        span = size * 1.15  # Metres across the picture.
+        if around is not None:
+            centre = around
+        if width is not None:
+            span = width
+        elif around is not None:
+            span = size * 0.25
+        if view == "CAMERA" and scene.camera is not None and focus is None and not close:
             render.resolution_percentage = max(1, min(100, round(100 * _WIDTH / max(render.resolution_x, 1))))
         else:
-            centre, size = _bounds(focus)
+            reach = max(_bounds(None)[1], size) * 4  # Outside everything, however close the look.
             render.resolution_x, render.resolution_y, render.resolution_percentage = _WIDTH, _HEIGHT, 100
             data = bpy.data.cameras.new("Assistant view")
             temporary = bpy.data.objects.new("Assistant view", data)
             scene.collection.objects.link(temporary)
             data.type = 'ORTHO'
-            data.ortho_scale = size * 1.15
-            data.clip_end = size * 20 + 100
-            temporary.location = centre + direction * size * 4
+            data.ortho_scale = span
+            data.clip_start = min(0.1, reach / 1000)
+            data.clip_end = reach * 4 + 100
+            temporary.location = centre + direction * reach
             temporary.rotation_euler = direction.to_track_quat('Z', 'Y').to_euler()
             scene.camera = temporary
         if style == "WIREFRAME":
-            centre, size = _bounds(focus)
             render.resolution_x, render.resolution_y, render.resolution_percentage = _WIDTH, _HEIGHT, 100
-            _wireframe(path, direction, centre, size)
+            _wireframe(path, direction, centre, span / 1.15)
         else:
             render.engine = 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH'
             bpy.ops.render.render(write_still=True)

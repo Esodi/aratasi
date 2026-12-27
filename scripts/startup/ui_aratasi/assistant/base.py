@@ -41,7 +41,7 @@ def vector(value, path):
 
 
 def rounded(values):
-    return [round(v, 3) for v in values]
+    return [round(v, 5) for v in values]  # A hundredth of a millimetre.
 
 
 def one_line(value):
