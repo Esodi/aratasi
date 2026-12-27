@@ -23,6 +23,9 @@
   the air, sink into each other or lie at the feet of what should carry them, for broken shapes, for movement that
   cannot be seen and for changes nobody asked for. What it finds goes back to the assistant to put right, then the result
   is compared with the request. It ends after a few rounds, and says what is left.
+- Five places for the assistant to run: your own Claude account (through Claude Code, signed in by you), a Claude API
+  key, OpenRouter, Kilo, or a model on this computer. The top of the assistant says which one is in use; a press on it
+  changes it.
 - aratasi is made by Xplosion Studio, and says so.
 - A click beside the box you type in no longer sends what was typed.
 - Things can be made to bounce, hop, spin, swing, float, shake or grow by asking. The movement fits the size of the

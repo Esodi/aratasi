@@ -18,6 +18,19 @@ ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2026-10-21"
 OLLAMA_URL = "http://127.0.0.1:11434"
 
+# Services that offer many models behind one key: (name, address, where to get a key).
+SERVICES = {
+    'openrouter': ("OpenRouter", "https://openrouter.ai/api/v1", "openrouter.ai"),
+    'kilo': ("Kilo", "https://ai-gateway.kilo.ai/api/v1", "kilo.ai"),
+}
+
+# Offered first behind those services; the whole list is a search away.
+SERVICE_MODELS = (
+    ('anthropic/claude-opus-5.6', "Claude Opus 5.6", "Best results"),
+    ('anthropic/claude-sonnet-5.6', "Claude Sonnet 5.6", "Half the price of Opus"),
+    ('anthropic/claude-haiku-5.5', "Claude Haiku 5.5", "Fastest and cheapest"),
+)
+
 # Models offered in the settings. The first is the default.
 ANTHROPIC_MODELS = (
     ('claude-opus-5-6', "Claude Opus 5.6", "Best results"),
@@ -90,7 +103,8 @@ def _post(url, body, headers, timeout, opener=_ONLINE):
         except (ValueError, OSError):
             pass
         raise ProviderError("{:s} ({:d}){:s}".format(
-            {401: "The API key was not accepted", 403: "This key may not do that",
+            {401: "The API key was not accepted", 402: "Your account has no credit left for this",
+             403: "This key may not do that",
              404: "No such model", 429: "Too many requests, wait a moment",
              301: _REDIRECTED, 302: _REDIRECTED, 303: _REDIRECTED, 307: _REDIRECTED, 308: _REDIRECTED,
              529: "The service is busy, try again"}.get(ex.code, "The service returned an error"),
@@ -237,6 +251,158 @@ class Ollama:
             calls.append(Call("call_{:d}".format(self._count), function.get("name", ""), arguments or {}))
         text = (message.get("content") or "").strip()
         return Reply(text, calls, stop="tools" if calls else "done")
+
+
+class Gateway:
+    """OpenRouter and Kilo, in the chat completions format both offer for every model."""
+
+    def __init__(self, service, api_key, model, system, tools, *, url=None):
+        self.service = service
+        self.name = SERVICES[service][0]
+        self.api_key = api_key
+        self.model = model
+        self.url = (url or SERVICES[service][1]) + "/chat/completions"
+        self.sees_images = True  # Until the model says otherwise.
+        self.tools = [
+            {"type": "function", "function": {
+                "name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
+            for t in tools]
+        self.messages = [{"role": "system", "content": system}]
+        self._count = 0
+
+    def add_user(self, text):
+        self.messages.append({"role": "user", "content": text})
+
+    def add_results(self, results):
+        pictures = []
+        for result in results:
+            text = result.text or "done"
+            if result.is_error:
+                text = "ERROR: " + text
+            self.messages.append({"role": "tool", "tool_call_id": result.call.id, "content": text})
+            if result.image_png:
+                pictures.append({"type": "image_url",
+                                 "image_url": {"url": "data:image/png;base64," + result.image_png}})
+        if pictures:
+            # A tool's result is text only here, so pictures follow in a turn of their own.
+            self.messages.append({"role": "user", "content": [
+                {"type": "text", "text": "The pictures the tools above made:"}, *pictures]})
+
+    def _drop_pictures(self):
+        """Take the pictures out of the conversation. Returns whether there were any."""
+        found = False
+        for message in self.messages:
+            if isinstance(message.get("content"), list):
+                message["content"] = "(a picture was here, which this model cannot look at)"
+                found = True
+        return found
+
+    def request_body(self):
+        body = {"model": self.model, "messages": self.messages, "tools": self.tools}
+        if self.model.startswith("anthropic/"):
+            # Others have limits of their own, and refuse a request above them.
+            body["max_tokens"] = 16000
+            if self.service == 'openrouter':
+                body["cache_control"] = {"type": "ephemeral"}  # What was sent before is then far cheaper.
+        return body
+
+    def _send(self):
+        headers = {"authorization": "Bearer " + self.api_key}
+        data = _post(self.url, self.request_body(), headers, timeout=600)
+        error = data.get("error")
+        if error and not data.get("choices"):
+            message = error.get("message", "") if isinstance(error, dict) else str(error)
+            code = error.get("code") if isinstance(error, dict) else 0
+            raise ProviderError("{:s}: {:s}".format(self.name, message or "no reply"),
+                                code if isinstance(code, int) else 0)
+        return data
+
+    def step(self):
+        if not self.api_key:
+            raise ProviderError("Add your {:s} key in the Assistant settings first".format(self.name))
+        if not all("!" <= c <= "~" for c in self.api_key):
+            raise ProviderError("The API key has characters a key cannot have, paste it again")
+        try:
+            data = self._send()
+        except ProviderError as ex:
+            if not ("image" in str(ex).lower() and self._drop_pictures()):
+                raise
+            self.sees_images = False
+            data = self._send()
+
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise ProviderError("{:s} sent no reply".format(self.name))
+        reason = choice.get("finish_reason")
+        content = message.get("content")
+        if isinstance(content, list):
+            content = "\n".join(part.get("text", "") for part in content if isinstance(part, dict))
+        text = (content or "").strip()
+        if reason == "content_filter" or message.get("refusal"):
+            return Reply(text, stop="failed", note="The model declined this request.")
+
+        items = message.get("tool_calls") or []
+        if items and reason == "length":
+            return Reply(text, stop="failed", note="The reply was cut off, ask for a smaller step.")
+        calls = []
+        for item in items:
+            function = item.get("function") or {}
+            try:
+                arguments = json.loads(function.get("arguments") or "{}")
+            except (ValueError, TypeError):
+                arguments = None
+            if not isinstance(arguments, dict):
+                return Reply(text, stop="failed", note="The model sent a garbled request. Ask again.")
+            if not item.get("id"):
+                self._count += 1
+                item["id"] = "call_{:d}".format(self._count)
+            calls.append(Call(item["id"], function.get("name", ""), arguments))
+
+        # Some models need their reasoning back exactly as it came.
+        kept = {key: message[key] for key in ("content", "tool_calls", "reasoning_details") if message.get(key)}
+        if kept:
+            self.messages.append({"role": "assistant", "content": None, **kept})
+        if calls:
+            return Reply(text, calls, stop="tools")
+        note = "The reply was cut off at its length limit." if reason == "length" else ""
+        return Reply(text, note=note)
+
+
+def list_models(service, *, url=None, timeout=10.0):
+    """
+    The service's models that can use tools, as ``[(id, name, note)]``, Claude first.
+    The list is public: nothing about the person is sent.
+    """
+    request = urllib.request.Request((url or SERVICES[service][1]) + "/models", headers={"user-agent": "aratasi"})
+    try:
+        with _ONLINE.open(request, timeout=timeout) as response:
+            entries = json.load(response)["data"]
+        found = []
+        for entry in entries:
+            key = entry["id"]
+            if "tools" not in (entry.get("supported_parameters") or ()) or key.endswith(":batch"):
+                continue
+            notes = []
+            if key.endswith(":free") or entry.get("isFree"):
+                notes.append("Free")
+            else:
+                price = entry.get("pricing") or {}
+                try:
+                    cost = float(price["prompt"]) * 1e6, float(price["completion"]) * 1e6
+                    if min(cost) >= 0:
+                        notes.append("${:g} in, ${:g} out per million".format(*(round(c, 2) for c in cost)))
+                except (KeyError, TypeError, ValueError):
+                    pass
+            if "image" not in ((entry.get("architecture") or {}).get("input_modalities") or ()):
+                notes.append("cannot see pictures")
+            if entry.get("mayTrainOnYourPrompts"):
+                notes.append("may train on what you type")
+            found.append((key, entry.get("name") or key, ", ".join(notes)))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as ex:
+        raise ProviderError("Could not read the list of models: {!s}".format(getattr(ex, "reason", ex))) from None
+    found.sort(key=lambda item: (not item[0].startswith("anthropic/"), item[1].lower()))
+    return found
 
 
 def _is_online_model(name):

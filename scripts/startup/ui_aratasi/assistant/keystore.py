@@ -17,6 +17,13 @@ from .. import state
 
 _PREFIX = "dpapi:"
 
+# Service: (where its key is kept, the environment variable that wins over it).
+_KEYS = {
+    "anthropic": ("assistant_key", "ANTHROPIC_API_KEY"),
+    "openrouter": ("assistant_key_openrouter", "OPENROUTER_API_KEY"),
+    "kilo": ("assistant_key_kilo", "KILO_API_KEY"),
+}
+
 
 def _dpapi(data, protect):
     import ctypes
@@ -38,19 +45,20 @@ def _dpapi(data, protect):
         ctypes.windll.kernel32.LocalFree(result.data)
 
 
-def store(key):
+def store(key, service="anthropic"):
+    name = _KEYS[service][0]
     key = key.strip()
     if not key:
-        state.put("assistant_key", "")
+        state.put(name, "")
         return
     if sys.platform == "win32":
-        state.put("assistant_key", _PREFIX + base64.b64encode(_dpapi(key.encode("utf-8"), True)).decode("ascii"))
+        state.put(name, _PREFIX + base64.b64encode(_dpapi(key.encode("utf-8"), True)).decode("ascii"))
     else:
-        state.put("assistant_key", key)  # The settings file is readable by its owner only.
+        state.put(name, key)  # The settings file is readable by its owner only.
 
 
-def stored():
-    value = state.data["assistant_key"]
+def stored(service="anthropic"):
+    value = state.data[_KEYS[service][0]]
     if value.startswith(_PREFIX):
         try:
             return _dpapi(base64.b64decode(value[len(_PREFIX):]), False).decode("utf-8")
@@ -59,6 +67,6 @@ def stored():
     return value
 
 
-def api_key():
+def api_key(service="anthropic"):
     """The key to use: the environment wins over the saved one."""
-    return os.environ.get("ANTHROPIC_API_KEY", "").strip() or stored()
+    return os.environ.get(_KEYS[service][1], "").strip() or stored(service)

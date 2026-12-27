@@ -29,9 +29,14 @@ DEFAULTS = {
     "assistant_provider": "anthropic",
     "assistant_model_anthropic": "claude-opus-5-6",
     "assistant_model_ollama": "",
+    "assistant_model_claude_code": "",  # '' leaves it to Claude Code.
+    "assistant_model_openrouter": "anthropic/claude-opus-5.6",
+    "assistant_model_kilo": "anthropic/claude-opus-5.6",
     "assistant_ask_first": False,
     "assistant_check": True,  # Test the work and let the assistant put right what is found, before it is finished.
-    "assistant_key": "",  # Encrypted on Windows, see assistant/secrets.py.
+    "assistant_key": "",  # Encrypted on Windows, see assistant/keystore.py.
+    "assistant_key_openrouter": "",
+    "assistant_key_kilo": "",
     "render_history": [],  # [{"quality", "device", "megapixels", "seconds"}]
 }
 

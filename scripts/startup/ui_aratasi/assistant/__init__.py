@@ -16,11 +16,139 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from .. import column, hooks, state
-from . import agent, checkpoints, files, keystore, providers, skills, tools, views
+from . import agent, checkpoints, claude_code, files, keystore, providers, skills, tools, views
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
 _session = {"value": None, "local_models": None}
+_lists = {}  # Service: its models, once asked for.
+_found = []  # The search box's entries: it needs them kept.
+_login = {"process": None}
+
+# Where the assistant's model can run: (key, name, what to know).
+CHOICES = (
+    ('claude_code', "My Claude account", "Runs Claude Code on this computer, signed in by you"),
+    ('anthropic', "Claude with an API key", "Best results. Billed per use"),
+    ('openrouter', "OpenRouter", "Many models with one key, some of them free"),
+    ('kilo', "Kilo", "Many models with one key, some of them free"),
+    ('ollama', "On this computer", "Free and private, much less capable. Needs Ollama"),
+)
+
+_SENT = ("What you type, details of your scene, names of files in your project folder and pictures it takes "
+         "of the scene ")
+_NOTES = {
+    'claude_code': _SENT + "go to Anthropic through Claude Code, under your own sign-in and its limits. "
+    "Claude Code keeps its own record of the conversation on this computer.",
+    'anthropic': _SENT + "go to Anthropic, billed to your account there.",
+    'openrouter': _SENT + "go to OpenRouter and on to the company that runs the model you choose.",
+    'kilo': _SENT + "go to Kilo and on to the company that runs the model you choose.",
+    'ollama': "Stays on this computer. Free, but small models make more mistakes.",
+}
+
+
+def chosen():
+    """The key of where the model runs."""
+    choice = state.data["assistant_provider"]
+    return choice if choice in _NOTES else 'anthropic'
+
+
+def chosen_model():
+    return state.data["assistant_model_" + chosen()]
+
+
+def model_choices():
+    """The models to offer for where it runs now, as ``[(id, name, note)]``."""
+    choice = chosen()
+    if choice == 'ollama':
+        if _session["local_models"] is None:
+            _session["local_models"] = providers.local_models(timeout=0.5)
+        return [(name, name, "") for name in _session["local_models"]]
+    if choice == 'claude_code':
+        return list(claude_code.MODELS)
+    if choice == 'anthropic':
+        return list(providers.ANTHROPIC_MODELS)
+    offered = list(providers.SERVICE_MODELS)
+    current = chosen_model()
+    if current and current not in [key for key, _name, _note in offered]:
+        offered.append(next((m for m in _lists.get(choice, ()) if m[0] == current), (current, current, "")))
+    return offered
+
+
+def model_name():
+    current = chosen_model()
+    name = next((name for key, name, _note in model_choices() if key == current), current)
+    return name or "Choose a model"
+
+
+# The same, in the few words shown while it is in use.
+_SHORT = {'claude_code': "Claude Code", 'anthropic': "Claude API key", 'openrouter': "OpenRouter",
+          'kilo': "Kilo", 'ollama': "This computer"}
+
+
+def running_on():
+    """Which connection is in use and with which model, for the top of the assistant."""
+    choice = chosen()
+    model = "usual model" if choice == 'claude_code' and not chosen_model() else model_name()
+    return "{:s} \u00b7 {:s}".format(_SHORT[choice], model)
+
+
+def privacy_note():
+    """What leaves this computer, and who receives it."""
+    choice = chosen()
+    note = _NOTES[choice]
+    if choice in providers.SERVICES:
+        current = chosen_model()
+        entry = next((m for m in _lists.get(choice, ()) if m[0] == current), None)
+        if current.endswith(":free") or (entry and ("Free" in entry[2] or "train" in entry[2])):
+            note += " Free models may keep what is sent and learn from it."
+    return note
+
+
+def _status_tick():
+    if claude_code.asking():
+        return 0.3
+    state.redraw()
+    return None
+
+
+def claude_status(*, again=False):
+    """What is known about Claude Code, asking when nothing is. ``None`` until it answers."""
+    if again or (claude_code.known_status() is None and not claude_code.asking()):
+        claude_code.refresh_status()
+        if not bpy.app.background and not bpy.app.timers.is_registered(_status_tick):
+            bpy.app.timers.register(_status_tick, first_interval=0.3)
+    return claude_code.known_status()
+
+
+def claude_summary():
+    """One line about the sign-in, and whether there is anything left to do about it."""
+    known = claude_status()
+    if known is None or (claude_code.asking() and not known["signed_in"]):
+        return "Looking for Claude Code\u2026", ""
+    if not known["installed"]:
+        return "Claude Code is not installed on this computer.", "install"
+    if known["signed_in"] is False:
+        return "Not signed in yet.", "sign_in"
+    if known["signed_in"] is None:
+        return "Claude Code did not say whether you are signed in.", "sign_in"
+    return "Signed in: use counts against {:s}.".format(known["account"]), ""
+
+
+def _login_tick():
+    process = _login["process"]
+    if process is None:
+        return None
+    if process.poll() is None:
+        return 2.0
+    _login["process"] = None
+    claude_status(again=True)
+    return None
+
+
+def _close(provider):
+    close = getattr(provider, "close", None)
+    if close is not None:
+        close()
 
 
 def session():
@@ -32,6 +160,7 @@ def reset():
     if current is not None:
         current.stop()
         current._remove_script_text()
+        _close(current.provider)
     _session["value"] = None
 
 
@@ -40,18 +169,36 @@ def _system_prompt():
 
 
 def make_provider():
-    if state.data["assistant_provider"] == 'ollama':
-        return providers.Ollama(state.data["assistant_model_ollama"], _system_prompt(), tools.TOOLS)
-    return providers.Anthropic(
-        keystore.api_key(), state.data["assistant_model_anthropic"], _system_prompt(), tools.TOOLS)
+    choice, model = chosen(), chosen_model()
+    if choice == 'ollama':
+        return providers.Ollama(model, _system_prompt(), tools.TOOLS)
+    if choice == 'claude_code':
+        folder = os.path.join(bpy.utils.user_resource('CONFIG'), "claude_code")
+        return claude_code.ClaudeCode(model, _system_prompt(), tools.TOOLS, folder=folder)
+    if choice in providers.SERVICES:
+        return providers.Gateway(choice, keystore.api_key(choice), model, _system_prompt(), tools.TOOLS)
+    return providers.Anthropic(keystore.api_key(), model, _system_prompt(), tools.TOOLS)
 
 
 def problem_before_sending():
     """Why a request cannot be sent yet, or an empty string."""
-    if state.data["assistant_provider"] == 'ollama':
-        return "" if state.data["assistant_model_ollama"] else "Choose a local model below."
+    choice = chosen()
+    if choice == 'ollama':
+        return "" if chosen_model() else "Choose a local model below."
     if not bpy.app.online_access:
         return "Online access is off."
+    if choice == 'claude_code':
+        # Not yet heard from: Claude Code says so itself if something is missing.
+        known = claude_status()
+        if known is not None and not known["installed"]:
+            return "Claude Code is not installed on this computer."
+        if known is not None and known["signed_in"] is False:
+            return "Sign in to Claude below."
+        return ""
+    if choice in providers.SERVICES:
+        if not keystore.api_key(choice):
+            return "Add your {:s} key below.".format(providers.SERVICES[choice][0])
+        return "" if chosen_model() else "Choose a model below."
     if not keystore.api_key():
         return "Add your API key below."
     return ""
@@ -105,7 +252,8 @@ def send(text):
         notes.append(pointing)
     if views.reference["path"]:
         notes.append("(A reference picture is attached: look with view REFERENCE.)")
-    if state.data["assistant_provider"] == 'ollama':
+    choice = chosen()
+    if choice == 'ollama' or (choice in providers.SERVICES and not chosen_model().startswith("anthropic/")):
         # Small models tend to begin without looking, and then add what is there already.
         notes.append("(The scene right now, so use these names:\n{:s})".format(tools.run("get_scene", {})[0][:6000]))
     # Last, and marked off: a guide is about how to work, not about what is wanted.
@@ -280,6 +428,9 @@ class ARATASI_OT_assistant_key(bpy.types.Operator):
     bl_label = "API key"
 
     key: StringProperty(name="API key", subtype='PASSWORD', options={'SKIP_SAVE'})
+    service: EnumProperty(items=(
+        ('anthropic', "Claude", ""), ('openrouter', "OpenRouter", ""), ('kilo', "Kilo", ""),
+    ), options={'SKIP_SAVE', 'HIDDEN'})
 
     def invoke(self, context, _event):
         return context.window_manager.invoke_props_dialog(self, width=460, confirm_text="Save")
@@ -287,11 +438,12 @@ class ARATASI_OT_assistant_key(bpy.types.Operator):
     def draw(self, _context):
         col = self.layout.column()
         col.prop(self, "key", text="")
-        col.label(text="Create a key at platform.claude.com. Use is billed to that account.")
+        where = providers.SERVICES[self.service][2] if self.service in providers.SERVICES else "platform.claude.com"
+        col.label(text="Create a key at {:s}. Use is billed to that account.".format(where), translate=False)
         col.label(text="Saved encrypted on this computer. Leave empty to remove it.")
 
     def execute(self, _context):
-        keystore.store(self.key)
+        keystore.store(self.key, self.service)
         self.key = ""
         reset()
         state.redraw()
@@ -303,14 +455,14 @@ class ARATASI_OT_assistant_provider(bpy.types.Operator):
     bl_idname = "aratasi.assistant_provider"
     bl_label = "Runs on"
 
-    provider: EnumProperty(items=(
-        ('anthropic', "Claude (online)", "Best results. Needs an API key, billed per use"),
-        ('ollama', "On this computer", "Free and private, much less capable. Needs Ollama"),
-    ))
+    provider: EnumProperty(items=CHOICES)
 
     def execute(self, _context):
         changed = state.data["assistant_provider"] != self.provider
         state.put("assistant_provider", self.provider)
+        _session["local_models"] = None
+        if self.provider == 'claude_code':
+            claude_status(again=True)
         if self.provider == 'ollama':
             _session["local_models"] = providers.local_models()
             models = _session["local_models"]
@@ -330,7 +482,7 @@ class ARATASI_OT_assistant_model(bpy.types.Operator):
     model: StringProperty()
 
     def execute(self, _context):
-        key = "assistant_model_ollama" if state.data["assistant_provider"] == 'ollama' else "assistant_model_anthropic"
+        key = "assistant_model_" + chosen()
         if state.data[key] != self.model:
             state.put(key, self.model)
             reset()
@@ -343,15 +495,91 @@ class ARATASI_MT_assistant_models(bpy.types.Menu):
 
     def draw(self, _context):
         layout = self.layout
-        if state.data["assistant_provider"] == 'ollama':
-            models = providers.local_models(timeout=0.5)
-            if not models:
-                layout.label(text="Ollama is not running, or has no models")
-            for name in models:
-                layout.operator("aratasi.assistant_model", text=name).model = name
-        else:
-            for key, label, description in providers.ANTHROPIC_MODELS:
-                layout.operator("aratasi.assistant_model", text="{:s}: {:s}".format(label, description)).model = key
+        if chosen() == 'ollama':
+            _session["local_models"] = providers.local_models(timeout=0.5)
+        models = model_choices()
+        if not models:
+            layout.label(text="Ollama is not running, or has no models")
+        for key, name, note in models:
+            text = "{:s}: {:s}".format(name, note) if note else name
+            layout.operator("aratasi.assistant_model", text=text, translate=False).model = key
+        if chosen() in providers.SERVICES:
+            layout.separator()
+            layout.operator("aratasi.assistant_find_model", icon='VIEWZOOM')
+
+
+def _found_models(_self, _context):
+    return _found
+
+
+class ARATASI_OT_assistant_find_model(bpy.types.Operator):
+    """Search every model of the service that can use the assistant's tools"""
+    bl_idname = "aratasi.assistant_find_model"
+    bl_label = "All models…"
+    bl_property = "model"
+
+    model: EnumProperty(name="Model", items=_found_models)
+
+    def invoke(self, context, _event):
+        service = chosen()
+        if service not in providers.SERVICES:
+            return {'CANCELLED'}
+        if not bpy.app.online_access:
+            self.report({'WARNING'}, "Online access is off")
+            return {'CANCELLED'}
+        if service not in _lists:
+            context.window.cursor_set('WAIT')
+            try:
+                _lists[service] = providers.list_models(service)
+            except providers.ProviderError as ex:
+                self.report({'WARNING'}, str(ex))
+                return {'CANCELLED'}
+            finally:
+                context.window.cursor_set('DEFAULT')
+        _found[:] = [
+            (key, "{:s}  ({:s})".format(name, note) if note else name, note)
+            for key, name, note in _lists[service]]
+        context.window_manager.invoke_search_popup(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, _context):
+        if chosen() not in providers.SERVICES or not self.model:
+            return {'CANCELLED'}
+        return bpy.ops.aratasi.assistant_model(model=self.model)
+
+
+class ARATASI_OT_assistant_sign_in(bpy.types.Operator):
+    """Sign in on Claude's own page in your browser, through Claude Code. aratasi never sees your password"""
+    bl_idname = "aratasi.assistant_sign_in"
+    bl_label = "Sign in to Claude"
+
+    def execute(self, _context):
+        if not bpy.app.online_access:
+            self.report({'WARNING'}, "Online access is off")
+            return {'CANCELLED'}
+        current = _login["process"]
+        if current is not None and current.poll() is None:
+            self.report({'INFO'}, "The sign-in is already open")
+            return {'CANCELLED'}
+        try:
+            _login["process"] = claude_code.sign_in()
+        except providers.ProviderError as ex:
+            self.report({'WARNING'}, str(ex))
+            return {'CANCELLED'}
+        if not bpy.app.timers.is_registered(_login_tick):
+            bpy.app.timers.register(_login_tick, first_interval=2.0)
+        return {'FINISHED'}
+
+
+class ARATASI_OT_assistant_check_sign_in(bpy.types.Operator):
+    """Ask Claude Code again whether you are signed in"""
+    bl_idname = "aratasi.assistant_check_sign_in"
+    bl_label = "Check again"
+
+    def execute(self, _context):
+        claude_status(again=True)
+        state.redraw()
+        return {'FINISHED'}
 
 
 # -----------------------------------------------------------------------------
@@ -368,28 +596,30 @@ def _paragraph(layout, width, text, icon='NONE'):
 
 def _draw_settings(context, layout, width):
     box = layout.box()
-    online = state.data["assistant_provider"] != 'ollama'
-    row = box.row(align=True)
-    row.operator("aratasi.assistant_provider", text="Claude (online)", depress=online).provider = 'anthropic'
-    row.operator("aratasi.assistant_provider", text="This computer", depress=not online).provider = 'ollama'
-    if online:
-        model = state.data["assistant_model_anthropic"]
-        label = next((m[1] for m in providers.ANTHROPIC_MODELS if m[0] == model), model)
-    else:
-        label = state.data["assistant_model_ollama"] or "Choose a model"
-    box.menu("ARATASI_MT_assistant_models", text=label)
-    if online:
-        if not bpy.app.online_access:
-            box.prop(context.preferences.system, "use_online_access", text="Allow online access")
-        have = bool(keystore.api_key())
+    choice = chosen()
+    column = box.column(align=True)
+    for key, name, _description in CHOICES:
+        column.operator("aratasi.assistant_provider", text=name, depress=key == choice).provider = key
+    box.menu("ARATASI_MT_assistant_models", text=model_name())
+    if choice != 'ollama' and not bpy.app.online_access:
+        box.prop(context.preferences.system, "use_online_access", text="Allow online access")
+    if choice == 'claude_code':
+        line, todo = claude_summary()
+        _paragraph(box, width - 2, line, 'CHECKMARK' if line.startswith("Signed in") else 'INFO')
+        if todo == "install":
+            box.operator("wm.url_open", text="Get Claude Code", icon='URL').url = claude_code.INSTALL_URL
+        elif todo == "sign_in":
+            box.operator("aratasi.assistant_sign_in", icon='LOCKED')
+        if todo:
+            box.operator("aratasi.assistant_check_sign_in")
+    elif choice != 'ollama':
+        have = bool(keystore.api_key(choice))
         box.operator("aratasi.assistant_key", text="API key saved, change" if have else "Add API key",
-                     icon='CHECKMARK' if have else 'LOCKED')
-        note = "What you type and details of your scene are sent to Anthropic."
-    else:
-        note = "Stays on this computer. Small models make more mistakes."
+                     icon='CHECKMARK' if have else 'LOCKED').service = choice
     box.prop(context.window_manager, "aratasi_ask_first", text="Ask before every change")
+    box.prop(context.window_manager, "aratasi_check", text="Check its own work")
     box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
-    _paragraph(box, width - 2, note)
+    _paragraph(box, width - 2, privacy_note())
 
 
 def _fitting(line, max_width):
@@ -469,6 +699,7 @@ def draw_panel(layout, context):
     head = layout.row()
     head.label(text="Assistant")
     head.operator("aratasi.assistant_toggle", text="", icon='X', emboss=False)
+    layout.label(text=running_on(), icon='ERROR' if problem_before_sending() else 'CHECKMARK', translate=False)
     width = max(int(context.region.width / context.preferences.system.ui_scale / 7.0) - 6, 18)
     current = session()
 
@@ -612,6 +843,14 @@ def _set_ask_first(_self, value):
     state.put("assistant_ask_first", value)
 
 
+def _get_check(_self):
+    return state.data["assistant_check"]
+
+
+def _set_check(_self, value):
+    state.put("assistant_check", value)
+
+
 def _get_at_start(_self):
     return state.data["assistant_at_start"]
 
@@ -636,6 +875,9 @@ classes = (
     ARATASI_OT_assistant_key,
     ARATASI_OT_assistant_provider,
     ARATASI_OT_assistant_model,
+    ARATASI_OT_assistant_find_model,
+    ARATASI_OT_assistant_sign_in,
+    ARATASI_OT_assistant_check_sign_in,
     ARATASI_OT_assistant_show_code,
     ARATASI_OT_assistant_reference,
     ARATASI_OT_assistant_reference_clear,
@@ -652,6 +894,9 @@ def register():
         name="Assistant settings", options={'SKIP_SAVE'})
     bpy.types.WindowManager.aratasi_ask_first = BoolProperty(
         name="Ask before every change", get=_get_ask_first, set=_set_ask_first)
+    bpy.types.WindowManager.aratasi_check = BoolProperty(
+        name="Check its own work", get=_get_check, set=_set_check,
+        description="Tests what it made and lets it put right what is wrong. Uses a few more requests")
     bpy.types.WindowManager.aratasi_at_start = BoolProperty(
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
     bpy.app.handlers.load_pre.append(_file_opened)
@@ -663,6 +908,7 @@ def unregister():
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
     del bpy.types.WindowManager.aratasi_at_start
+    del bpy.types.WindowManager.aratasi_check
     del bpy.types.WindowManager.aratasi_assistant_settings
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

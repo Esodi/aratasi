@@ -15,12 +15,25 @@ are not switched on either.
 ## The assistant
 
 It opens by itself in its own column on the right. Close it with its **×**; the **Assistant** button at the top
-brings it back. Press **Set up** (or the gear) and choose one:
+brings it back. Press **Set up**, the gear, or the name at the top of the column (it says what is in use) and choose
+one. The online ones need *Allow aratasi to go online*.
 
+- **My Claude account:** runs Claude Code, which must be installed. Press **Sign in to Claude** and sign in on the
+  page that opens; aratasi never sees your password. Use counts against your plan's limits.
+- **Claude with an API key:** press *Add it* beside *Key* and paste a key from platform.claude.com. Billed to that
+  account.
+- **OpenRouter** or **Kilo:** add that service's key the same way. Claude models are offered first; **All models**
+  searches the rest, with prices. Free models are weaker, and some keep what you send and learn from it.
 - **On this computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
   minute and a half while the model loaded; later ones about 10 seconds.
-- **Claude, online:** switch on *Allow aratasi to go online*, press *Add it* beside *Key*, and paste a key from
-  platform.claude.com. Use is billed to that account.
+
+With *My Claude account*, Claude Code is started with its own tools (command line, files, web) switched off and only
+aratasi's tools, so the same questions are asked as with the others. **Before giving aratasi to other people with this
+choice, ask Anthropic:** their terms let a person sign in to Claude Code with their own plan, but do not say plainly
+whether a program may put its own screen over it.
+
+What has been tried: *My Claude account* with the real Claude Code on this computer. OpenRouter and Kilo only against
+a stand-in service, not yet with a real key.
 
 Type what you want and press Enter. The camera button gives it a picture to model from.
 
