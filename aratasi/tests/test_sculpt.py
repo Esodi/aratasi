@@ -277,8 +277,11 @@ def tour():
     session.ask("then the person does something")
     yield from drive(session, until=lambda: session.steps == 2 and session.status == "thinking")
     # A click on nothing in the 3D view, as a person would.
+    from ui_aratasi.studio import home
+    home.hide()  # The first page lies over the 3D view.
+    yield 0.3
     area = stages.view3d_area(window().screen)
-    x, y = area.x + 60, area.y + 60
+    x, y = area.x + int(area.width * 0.3), area.y + int(area.height * 0.86)  # Clear of the studio's controls.
     event('MOUSEMOVE', 'NOTHING', x, y)
     yield 0.2
     event('LEFTMOUSE', 'PRESS', x, y)

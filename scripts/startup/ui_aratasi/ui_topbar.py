@@ -62,6 +62,14 @@ def _draw_right(self, context):
 
 
 def _upper_bar(self, context, _original):
+    from .studio import shell
+    if shell.enabled() and shell.is_studio(context.workspace) and not context.screen.show_fullscreen:
+        # Beside the settings the view has its own controls: only say what this is.
+        if context.region.alignment != 'RIGHT':
+            self.layout.label(text="Every setting", icon_value=brand.logo_icon())
+        else:
+            self.layout.template_running_jobs()
+        return
     if context.region.alignment == 'RIGHT':
         _draw_right(self, context)
     else:

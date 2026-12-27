@@ -149,7 +149,7 @@ def _choices(col):
     control.operator("aratasi.guide_toggle", text="On" if on else "Off", depress=on)
 
     on = state.data["assistant_enabled"]
-    control = _setting(col, "Assistant", "On, at the top of the column on the right." if on else
+    control = _setting(col, "Assistant", "On, in a column of its own on the right." if on else
                        "Off. Turn it on for help in your own words.")
     control.operator("aratasi.assistant_toggle", text="On" if on else "Turn on", depress=on)
 

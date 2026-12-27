@@ -228,8 +228,17 @@ def prepare_editors(screen):
             space.show_region_header = False
 
 
+def in_studio():
+    from .studio import shell  # It builds on this module.
+    return not bpy.app.background and shell.shown_anywhere()
+
+
 def switch(window, stage):
     """Show ``stage`` in ``window``. The mode follows once the screen has changed."""
+    if in_studio():
+        from .studio import shell, work
+        shell.later(lambda: work.go(bpy.context, stage))
+        return
     # Each screen remembers its own viewpoint: carry the current one over, so the work stays in sight.
     view = None if stage == 'RENDER' else get_view(window)
     workspace = ensure_workspace(stage)

@@ -19,6 +19,13 @@ def rescan(context):
 
 def set_interface(context, mode):
     state.put("interface", mode)
+    if state.data["studio"] and not bpy.app.background:
+        from .studio import shell
+        if mode == 'SIMPLE':
+            shell.enter()
+            return
+        shell.leave()
+        return
     screen = context.screen
     if screen is not None:
         for area in screen.areas:

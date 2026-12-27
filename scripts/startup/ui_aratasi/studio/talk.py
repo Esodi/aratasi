@@ -1,0 +1,393 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+The assistant's column. It has the right side of the window to itself.
+
+Everything here goes through the assistant's own functions and operators, so what it may do and
+what has to be asked first is decided in one place.
+"""
+
+import os
+
+import bpy
+
+from .. import assistant, state
+from ..assistant import checkpoints, keystore, providers, views
+from . import look, paint, parts, shell, ui
+from .ui import io
+
+_read = {"call": ""}  # The question whose script was scrolled through to its end.
+_local = {"models": None}
+_problem = {"text": ""}
+
+_IDEAS = {
+    'HOME': ("Make a wooden stool with three legs", "Build a small lighthouse on a rock", "Make a coffee mug with my name on it"),
+    'MODEL': ("Make a simple wooden chair", "Round the edges a little more", "Put four of these in a circle"),
+    'SCULPT': ("Shape this into a friendly face", "Make the surface look like stone", "Smooth out the lumps"),
+    'PAINT': ("Paint it like old copper", "Give it red and white stripes", "Make it look worn at the edges"),
+    'LIGHT': ("Light it like a rainy evening", "Make the shadows softer", "Put a warm lamp on the left"),
+    'ANIMATE': ("Let it spin once around in three seconds", "Make it hop twice", "Move the camera slowly around it"),
+    'RENDER': ("Find a better angle for the picture", "Put it on a wooden table by a window", "Blur the background"),
+}
+
+
+def ask(context, text):
+    """Send ``text``. What stands in the way is shown in the column."""
+    if not state.data["assistant_enabled"]:
+        state.put("assistant_enabled", True)
+    problem = assistant.send(text.strip())
+    _problem["text"] = problem
+    if problem:
+        context.window_manager.aratasi_prompt = text  # Not lost.
+    else:
+        context.window_manager.aratasi_prompt = ""
+        from . import home
+        if home.shown():
+            home._empty(context)
+            home.hide()
+    io.scrolls.pop("talk", None)
+    io.scrolls["talk:end"] = True
+
+
+def _code_lines(code, size, width):
+    """A script cut into lines that fit. Spaces are kept and nothing is left out."""
+    lines = []
+    for line in code.expandtabs(4).split("\n"):
+        indent = ""
+        while True:
+            rest = indent + line
+            if paint.text_width(rest, size) <= width or len(rest) <= len(indent) + 1:
+                lines.append(rest)
+                break
+            low, high = len(indent) + 1, min(len(rest), 400)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if paint.text_width(rest[:middle], size) <= width:
+                    low = middle
+                else:
+                    high = middle - 1
+            lines.append(rest[:low])
+            line, indent = rest[low:], "      "
+    return lines
+
+
+def column(drawn):
+    if not parts.assistant_shown() or io.open == "picture":
+        return
+    p, s, context = drawn.p, drawn.s, drawn.context
+    w = parts.ASSISTANT * s
+    x = p.width - w - parts.MARGIN * s / 2
+    bottom, top = parts.MARGIN * s / 2, p.height - parts.MARGIN * s / 2
+    p.sheet(x, bottom, w, top - bottom, 20 * s)
+    drawn.block("talk", x, bottom, w, top - bottom)
+    inner, width = x + 18 * s, w - 36 * s
+    current = assistant.session()
+
+    p.icon("spark", inner - 2 * s, top - 42 * s, 22 * s)
+    p.text(inner + 28 * s, top - 37 * s, "Assistant", 17, "ink", bold=True)
+    right = x + w - 14 * s
+    # The very corner of the window belongs to the program, see shell.watch().
+    drawn.sign("talk.close", right - 66 * s, top - 46 * s, 30 * s, "close", parts._toggle_assistant, tip="Close the assistant")
+    drawn.sign("talk.setup", right - 98 * s, top - 46 * s, 30 * s, "gear", lambda c: io.toggle("talk"), on=io.open == "talk",
+               tip="Where it runs, which model, when it asks")
+    if current is not None and not current.busy:
+        drawn.sign("talk.new", right - 130 * s, top - 46 * s, 30 * s, "plus", lambda c: bpy.ops.aratasi.assistant_new(),
+                   tip="Start a new conversation")
+
+    floor = _prompt(drawn, inner - 6 * s, bottom + 12 * s, width + 12 * s, current)
+    if current is not None and current.status == "approval" and current.pending:
+        floor = _question(drawn, inner - 6 * s, floor + 10 * s, width + 12 * s, top - 130 * s, current)
+    elif current is not None and current.busy:
+        floor = _working(drawn, inner, floor + 6 * s, width, current)
+    _messages(drawn, x + 6 * s, floor + 8 * s, w - 12 * s, top - 58 * s - floor - 8 * s, inner, width, current)
+
+
+def _working(drawn, x, y, w, current):
+    import math
+    import time
+    p, s = drawn.p, drawn.s
+    for index in range(3):
+        beat = 0.5 if look.reduced_motion() else 0.5 + 0.5 * math.sin(time.monotonic() * 5 - index * 0.9)
+        p.rect(x + index * 11 * s, y + 11 * s, 7 * s, 7 * s, "accent", 4 * s, alpha=0.3 + 0.7 * beat)
+    words = "Waits until you are done…" if current.held else "Working, step {:d}".format(max(current.steps, 1))
+    p.text(x + 42 * s, y + 10 * s, words, 13, "quiet")
+    drawn.button("talk.stop", x + w - 74 * s, y + 1 * s, 76 * s, 28 * s, "Stop", lambda c: bpy.ops.aratasi.assistant_stop(),
+                 icon="stop", size=13, kind='SOFT')
+    io.restless = not look.reduced_motion() or io.restless
+    return y + 32 * s
+
+
+def _messages(drawn, x, y, w, h, inner, width, current):
+    p, s, context = drawn.p, drawn.s, drawn.context
+    if h < 40 * s:
+        return
+    log = current.log[-40:] if current is not None else []
+    if not log:
+        _start(drawn, inner, y, width, h)
+        return
+    gap = 12 * s
+    heights = []
+    for kind, text in log:
+        if kind == "you":
+            heights.append(p.paragraph_height(text, width - 52 * s, 14) + 20 * s + gap)
+        elif kind == "assistant":
+            heights.append(p.paragraph_height(text, width, 14) + gap)
+        elif kind == "action":
+            heights.append(p.paragraph_height(text, width - 26 * s, 12.5) + gap * 0.55)
+        else:
+            heights.append(p.paragraph_height(text, width - 28 * s, 13) + 16 * s + gap)
+    content = sum(heights) + 8 * s
+    at = drawn.scrolled("talk", x, y, w, h, content, stick=True)
+    if content < h:
+        at = y + h
+    for (kind, text), height in zip(log, heights):
+        if at - height < y + h and at > y:  # Only what can be seen.
+            if kind == "you":
+                block = height - gap
+                lines = paint.wrap(text, round(14 * s, 1), width - 52 * s)
+                wide = max(paint.text_width(line, round(14 * s, 1)) for line in lines) + 26 * s
+                p.rect(inner + width - wide, at - block, wide, block, "tint", 14 * s)
+                p.paragraph(inner + width - wide + 13 * s, at - 10 * s, text, width - 52 * s, 14, "ink")
+            elif kind == "assistant":
+                p.paragraph(inner, at, text, width, 14, "ink")
+            elif kind == "action":
+                p.icon("check", inner + 1 * s, at - 15 * s, 13 * s, 'QUIET')
+                p.paragraph(inner + 24 * s, at, text, width - 26 * s, 12.5, "quiet")
+            else:
+                block = height - gap
+                p.rect(inner - 6 * s, at - block, width + 12 * s, block, "well", 11 * s)
+                p.icon("alert", inner + 2 * s, at - 24 * s, 15 * s, 'BAD')
+                p.paragraph(inner + 24 * s, at - 8 * s, text, width - 28 * s, 13, "ink")
+        at -= height
+    drawn.scrolled_end()
+
+
+def _start(drawn, x, y, w, h):
+    """An empty column says what it is for."""
+    p, s, context = drawn.p, drawn.s, drawn.context
+    top = y + h - 6 * s
+    top -= p.paragraph(x, top, "Say what you want in your own words. It works on the same table as you, and Undo takes back "
+                       "whatever it does.", w, 14, "quiet") + 18 * s
+    from . import home
+    ideas = _IDEAS['HOME' if home.shown() else shell.stage(context)]
+    for index, idea in enumerate(ideas):
+        high = p.paragraph_height(idea, w - 28 * s, 13.5) + 20 * s
+        if top - high < y:
+            break
+        hover = drawn.zone("talk.idea{:d}".format(index), x - 4 * s, top - high, w + 8 * s, high,
+                           click=lambda c, idea=idea: ui.begin_typing("talk.prompt", idea), tip="Puts it in the box below. Nothing is sent yet")
+        p.rect(x - 4 * s, top - high, w + 8 * s, high, "hover" if hover else "well", 12 * s)
+        p.paragraph(x + 10 * s, top - 10 * s, idea, w - 28 * s, 13.5, "ink")
+        top -= high + 8 * s
+    copies = checkpoints.recent()
+    if copies and top - 34 * s > y:
+        drawn.button("talk.copies", x - 8 * s, y, 190 * s, 30 * s, "Go back to before", _copies, icon="undo", size=12.5, align='LEFT',
+                     tip="Copies kept from before the assistant changed something")
+
+
+def _copies(_context):
+    shell.later(lambda: bpy.ops.wm.call_menu(name="ARATASI_MT_assistant_checkpoints"), 0.02)
+
+
+def _prompt(drawn, x, y, w, current):
+    """The box to type in, growing with its words. Returns the y above it."""
+    p, s, context = drawn.p, drawn.s, drawn.context
+    busy = current is not None and current.busy
+    typing = io.focus == "talk.prompt"
+    size, line = round(14 * s, 1), 19 * s
+    room = w - 62 * s
+    text = io.text if typing else context.window_manager.aratasi_prompt
+    lines = paint.wrap(text, size, room) if text else ("",)
+    visible = min(max(len(lines), 1), 6)
+    problem = assistant.problem_before_sending()
+    picture = views.reference["path"]
+    foot = 0
+    if problem or _problem["text"]:
+        words = problem or _problem["text"]
+        high = p.paragraph_height(words, w - 116 * s, 12.5)
+        foot = max(high + 14 * s, 40 * s)
+        p.rect(x, y, w, foot, "well", 12 * s)
+        p.paragraph(x + 12 * s, y + foot / 2 + high / 2, words.replace(" below", ""), w - 116 * s, 12.5, "ink")
+        drawn.button("talk.fix", x + w - 90 * s, y + foot / 2 - 14 * s, 82 * s, 28 * s, "Set up", lambda c: io.toggle("talk"), kind='MAIN',
+                     size=12.5)
+        foot += 8 * s
+    h = visible * line + 24 * s
+    y += foot
+
+    def commit(context, words):
+        if words.strip() and not problem:
+            ask(context, words)
+        else:
+            context.window_manager.aratasi_prompt = words
+
+    def keep():
+        context.window_manager.aratasi_prompt = ""
+    hover = drawn.zone("talk.prompt", x, y, w, h, click=lambda c: ui.begin_typing("talk.prompt", c.window_manager.aratasi_prompt))
+    drawn.fields["talk.prompt"] = ui.Field("talk.prompt", commit, keep, lambda t: setattr(context.window_manager, "aratasi_prompt", t))
+    p.rect(x, y, w, h, "paper" if typing else ("hover" if hover else "well"), 16 * s, edge="accent" if typing else "line",
+           edge_width=(2 if typing else 1) * s)
+    base = y + h - 12 * s - size
+    left = x + 38 * s
+    if not text:
+        p.text(left, base + 2 * s, "What would you like?", 14, "quiet", width=room)
+    first = max(len(lines) - visible, 0)
+    if typing:
+        # Which line the caret is on.
+        count, row, before = 0, 0, ""
+        for row, words in enumerate(lines):
+            if io.caret <= count + len(words) or row == len(lines) - 1:
+                before = words[:max(io.caret - count, 0)]
+                break
+            count += len(words)
+            while count < len(io.text) and io.text[count] in " \n":
+                count += 1
+                break
+        first = min(max(row - visible + 1, 0), first)
+        if io.selected_all and text:
+            for index, words in enumerate(lines[first:first + visible]):
+                p.rect(left - 2 * s, base - index * line - 4 * s, paint.text_width(words, size) + 4 * s, line, "tint", 3 * s)
+        p.rect(left + paint.text_width(before, size), base - (row - first) * line - 3 * s, max(1.6 * s, 1), size + 3 * s, "accent")
+    for index, words in enumerate(lines[first:first + visible]):
+        p.text(left, base - index * line + 2 * s, words, 14, "ink")
+    drawn.sign("talk.picture", x + 5 * s, y + h - 36 * s, 28 * s, "photo", _picture, on=bool(picture),
+               tip="Picture to work from: {:s}. Click to take it away".format(os.path.basename(picture)) if picture else
+               "Give it a picture to work from")
+    ready = bool(text.strip()) and not problem and not busy
+
+    def send(context):
+        words = io.text if io.focus == "talk.prompt" else context.window_manager.aratasi_prompt
+        ui.stop_typing()
+        commit(context, words)
+    if ready:
+        p.rect(x + w - 35 * s, y + 6 * s, 29 * s, 29 * s, "accent", 15 * s)
+    drawn.sign("talk.send", x + w - 35 * s, y + 6 * s, 29 * s, "up", send, style='PAPER' if ready else 'QUIET', enabled=ready, on=ready,
+               tip="Send (Enter)")
+    return y + h
+
+
+def _picture(_context):
+    if views.reference["path"]:
+        bpy.ops.aratasi.assistant_reference_clear()
+    else:
+        shell.later(lambda: bpy.ops.aratasi.assistant_reference('INVOKE_DEFAULT'), 0.02)
+
+
+def _question(drawn, x, y, w, ceiling, current):
+    """What it wants to do that needs a yes. A script can only be allowed once all of it could be read."""
+    p, s = drawn.p, drawn.s
+    call = current.pending[0]
+    sentence, code = current.question_text
+    size = round(11.5 * s, 1)
+    words = p.paragraph_height(sentence, w - 32 * s, 13.5)
+    lines = _code_lines(code, size, w - 48 * s) if code else []
+    step = 15 * s
+    content = len(lines) * step + 12 * s if lines else 0
+    room = max(ceiling - y - words - 132 * s, 60 * s)
+    box = min(content, room)
+    h = words + 104 * s + (box + (38 * s if code else 0))
+    p.rect(x, y, w, h, "paper", 16 * s, edge="accent", edge_width=2 * s)
+    drawn.block("question", x, y, w, h)
+    top = y + h - 28 * s
+    p.text(x + 16 * s, top, "May it do this?", 15, "ink", bold=True)
+    p.paragraph(x + 16 * s, top - 10 * s, sentence, w - 32 * s, 13.5, "ink")
+    top -= 18 * s + words
+    readable = True
+    if code:
+        bottom = top - box
+        p.rect(x + 10 * s, bottom, w - 20 * s, box, "well", 10 * s)
+        at = drawn.scrolled("question.code", x + 10 * s, bottom, w - 20 * s, box, content) - 6 * s
+        for index, line in enumerate(lines):
+            base = at - (index + 1) * step + 4 * s
+            if bottom - step < base < top + step:
+                p.text(x + 18 * s, base, line, 11.5, "ink")
+        drawn.scrolled_end()
+        if content <= box + 1 or io.scrolls.get("question.code", 0.0) >= content - box - 1:
+            _read["call"] = call.id
+        readable = _read["call"] == call.id or current.script_opened == call.id
+        drawn.button("question.open", x + 8 * s, bottom - 34 * s, 170 * s, 28 * s, "Read in a window",
+                     lambda c: bpy.ops.aratasi.assistant_show_code(), icon="script", size=12.5, align='LEFT')
+        if not readable:
+            p.text(x + w - 16 * s, bottom - 24 * s, "Scroll to the end", 12, "warn", bold=True, align='RIGHT')
+
+    def answer(allow):
+        def click(_context):
+            io.scrolls.pop("question.code", None)
+            bpy.ops.aratasi.assistant_answer(allow=allow, call_id=call.id)
+        return click
+    half = (w - 40 * s) / 2
+    drawn.button("question.yes", x + 14 * s, y + 13 * s, half, 38 * s, "Allow", answer(True), kind='MAIN', enabled=readable)
+    drawn.button("question.no", x + 26 * s + half, y + 13 * s, half, 38 * s, "No", answer(False), kind='SOFT')
+    return y + h
+
+
+def setup_sheet(drawn):
+    """Where the assistant runs and when it asks."""
+    if io.open != "talk":
+        return
+    p, s, context = drawn.p, drawn.s, drawn.context
+    online = state.data["assistant_provider"] != 'ollama'
+    models = [(key, label, text) for key, label, text in providers.ANTHROPIC_MODELS] if online else \
+        [(name, name, "") for name in _local_models()]
+    note = "What you type, details of your scene and pictures it takes of it go to Anthropic, billed to your account there." if online else \
+        "Stays on this computer. Free, but small models make more mistakes."
+    w = 380 * s
+    line = 44 * s
+    access = online and not bpy.app.online_access
+    words = p.paragraph_height(note, w - 36 * s, 12.5)
+    h = 116 * s + len(models) * line + (40 * s if online else 0) + (40 * s if access else 0) + 2 * 38 * s + words + 28 * s + \
+        (0 if models else 48 * s)
+    right = p.width - (parts.ASSISTANT + parts.MARGIN + 4) * s
+    x, top, inner = parts._sheet(drawn, right - w, p.height - h - 40 * s, w, h, title="Assistant")
+    drawn.choice("talk.where", x + 2 * s, top - 34 * s, inner - 4 * s, 34 * s, (
+        ('anthropic', "Claude, online", "Best results. Needs a key, billed per use"),
+        ('ollama', "On this computer", "Free and private, much less capable. Needs Ollama")), state.data["assistant_provider"], _provider)
+    top -= 46 * s
+    chosen = state.data["assistant_model_anthropic" if online else "assistant_model_ollama"]
+    for index, (key, label, text) in enumerate(models[:8]):
+        y = top - (index + 1) * line
+        hover = drawn.zone("talk.model{:d}".format(index), x, y, inner, line - 2 * s,
+                           click=lambda c, key=key: bpy.ops.aratasi.assistant_model(model=key))
+        if hover:
+            p.rect(x, y, inner, line - 2 * s, "hover", 10 * s)
+        dot = 16 * s
+        p.rect(x + 10 * s, y + line / 2 - 9 * s, dot, dot, "paper", dot / 2, edge="accent" if key == chosen else "quiet", edge_width=(5 if key == chosen else 1.5) * s)
+        p.text(x + 38 * s, y + (24 if text else 16) * s, label, 14, "ink", bold=key == chosen, width=inner - 50 * s)
+        if text:
+            p.text(x + 38 * s, y + 8 * s, text, 12, "quiet", width=inner - 50 * s)
+    top -= len(models) * line
+    if not models:
+        p.paragraph(x + 6 * s, top - 4 * s, "Ollama is not running here, or has no models yet.", inner - 12 * s, 13, "quiet")
+        top -= 48 * s
+    if access:
+        top -= 40 * s
+        drawn.switch("talk.online", x + 8 * s, top, inner - 16 * s, 38 * s, "Allow aratasi to go online", False,
+                     lambda c: setattr(c.preferences.system, "use_online_access", True))
+    if online:
+        top -= 40 * s
+        have = bool(keystore.api_key())
+        drawn.row("talk.key", x + 8 * s, top, inner - 16 * s, 38 * s, "Key", "Saved" if have else "Add it", _key, arrow=True,
+                  tip="Create one at platform.claude.com. It is kept encrypted on this computer")
+    for id, label, key in (("talk.ask", "Ask me before every change", "assistant_ask_first"),
+                           ("talk.start", "Open when aratasi starts", "assistant_at_start")):
+        top -= 38 * s
+        drawn.switch(id, x + 8 * s, top, inner - 16 * s, 38 * s, label, state.data[key],
+                     lambda c, key=key: state.put(key, not state.data[key]))
+    p.paragraph(x + 8 * s, top - 10 * s, note, w - 36 * s, 12.5, "quiet")
+
+
+def _key(_context):
+    shell.later(lambda: bpy.ops.aratasi.assistant_key('INVOKE_DEFAULT'), 0.02)
+
+
+def _provider(key):
+    _local["models"] = None
+    _problem["text"] = ""
+    bpy.ops.aratasi.assistant_provider(provider=key)
+
+
+def _local_models():
+    if _local["models"] is None:
+        _local["models"] = providers.local_models(timeout=0.5) or []
+    return _local["models"]

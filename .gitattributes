@@ -118,3 +118,4 @@ aratasi/branding/**/*.png -filter -diff -merge -text
 
 # aratasi interface assets stay in Git itself: GitHub refuses new LFS uploads to a public fork.
 scripts/startup/ui_aratasi/assets/** -filter -diff -merge -text
+scripts/startup/ui_aratasi/studio/fonts/*.ttf -filter -diff -merge -text

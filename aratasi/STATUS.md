@@ -14,15 +14,15 @@ are not switched on either.
 
 ## The assistant
 
-It now opens by itself in a column down the left. Close it with its **×**; the **Assistant** button at the top
-brings it back. **Restart aratasi to get these changes.** Then choose one:
+It opens by itself in its own column on the right. Close it with its **×**; the **Assistant** button at the top
+brings it back. Press **Set up** (or the gear) and choose one:
 
-- **This computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
+- **On this computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
   minute and a half while the model loaded; later ones about 10 seconds.
-- **Claude (online):** tick *Allow online access*, press *Add API key*, and paste a key from
+- **Claude, online:** switch on *Allow aratasi to go online*, press *Add it* beside *Key*, and paste a key from
   platform.claude.com. Use is billed to that account.
 
-Type what you want and press **Send**. **Add reference picture** gives it something to model from.
+Type what you want and press Enter. The camera button gives it a picture to model from.
 
 ### What it can do now
 
@@ -48,8 +48,8 @@ it works from those numbers.
 ### What it still asks you about
 
 Anything that reaches outside the scene: saving, opening or exporting files, running a script, add-ons,
-preferences, quitting, the clipboard. It cannot press its own **Allow** button. Tick *Ask before every change*
-if you want to approve everything.
+preferences, quitting, the clipboard. It cannot press its own **Allow** button. Switch on *Ask me before every
+change* if you want to approve everything.
 
 ### Limits
 
@@ -90,18 +90,28 @@ those are compiled: they change with the next build. Changes are listed in `arat
 - The cloud build succeeded (1 hour 40 minutes): https://github.com/Esodi/aratasi/actions/runs/51953739067
 - It was built from what GitHub had (the rename and the build workflow). I added the new interface and the
   graphics card kernels (from the official Blender 5.2.6) to the copy on your PC.
-- On that copy, with the changes above: load check passed, actions 117, assistant 287, screens 17, sculpting
-  and undo 51, all passed (load, assistant and sculpting again after the precision work). A local model (gemma4) did a real request correctly. A small CUDA render ran on the
-  RTX 3060.
+- On a test copy with everything above: load check passed, actions 117, assistant 287, wording 13, plain screens 17,
+  sculpting and undo 51, and the new studio 178 in four parts, all passed. The studio's tests use a simulated mouse
+  and keyboard in a real window, also at 1100 by 700.
+- Earlier, a local model (gemma4) did a real request correctly, and a small CUDA render ran on the RTX 3060.
+- **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last
+  Session*, which Blender and aratasi share. It held a test scene afterwards. Tests now use a folder of their own.
 - All later work is committed on your PC only, on branch `aratasi`. Nothing has been pushed since you asked me
   not to.
 - The copy takes 0.8 GB. Your C: drive is nearly full (about 3.4 GB free).
 
 ## What you get
 
-- **Six stages** along the top: Model, Sculpt, Paint, Animate, Light, Render, each with a short labelled tool rail.
-- **One column on the right** with only what the stage needs. "All settings" brings back every control.
-- **The assistant's own column** on the left.
+- **The studio**: one round table that fills the window, with your things on it. No bars, no tabs along the top, no
+  tiled editors, no object tree.
+- **Six stages on the left**: Build, Sculpt, Paint, Light, Animate, Finish. Each puts its own tools on the bench at
+  the bottom.
+- **A card beside the thing you click**, with its size, material and a few switches. *More* makes it longer.
+- **Direct handling**: drag a thing over the table, turn it by its ring, stretch it by its dots, lift it by its arrow.
+- **Space** finds anything, and the **right mouse button** shows what can be done with the thing under the pointer.
+- **Day and night**, switched on the first page or under the eye at the bottom right.
+- **The Workshop** (menu at the top left) opens the expert editors one at a time, the full settings, or the
+  **classic layout**. A button there brings you back.
 - **A guided first project**: chair, head, room or bouncing ball, each step by hand or with "Do it for me".
 - **Render quality in three choices** (Draft, Good, Best), with time estimates learned from your own renders.
 - **Health checks**, such as a missing camera, no light, a lamp hidden inside an object, or rendering on the
@@ -149,7 +159,11 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 - **No request has been sent to Claude.** That needs your key and costs money. The assistant was tested
   against a stand-in server.
 - **Small local models are weak at this.** `llama3.2` (3B) calls the tools, but often with wrong details.
-- **"Every control" is still laid out as before.** It is the original interface under our names and colours.
+- **The expert editors, file dialogs and preferences keep their old shapes**, in our colours and type. Changing
+  those needs a build.
+- **Esc is the only way to stop a picture or film.** A script cannot stop the program's own render, so there is a
+  note instead of a button.
+- **The studio needs the 3D view.** If it cannot start, the plain screens of 1.0.0 appear instead.
 
 ## Decisions I made for you
 
@@ -158,6 +172,8 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
   retention on the account. It may take up to 150 steps for one request, which costs more than before on Claude.
 - Built-in screens are replaced while the program runs, instead of editing Blender's files. If one of ours
   fails, the built-in one is shown.
+- Light by default, an empty table instead of the grey cube, and new films of 5 seconds instead of 10.
+- The shapes, lamps and picture settings are my pick of what beginners need. Anything left out is in the Workshop.
 
 ## Waiting for you
 
@@ -173,9 +189,13 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_load.py
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_actions.py
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_assistant.py
-.\run.ps1 -Exe <blender or aratasi exe> -Test test_screens.py -Window   # saves a picture of every screen
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_stages.py -Window   # clay to a finished picture
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_places.py -Window   # workshop, files, assistant
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_more.py -Window -Width 1100 -Height 700
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_screens.py -Window   # the plain screens without the studio
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sculpt.py -Window    # brush strokes and undo
 ```
 
 `aratasi/tools/try.ps1 -Exe <Blender 5.2 program>` opens the repository's current scripts with their own settings.
-`aratasi/tools/build_layout.py` rebuilds the six workspaces.
+`aratasi/tools/build_layout.py` rebuilds the six plain workspaces, `build_studio.py` the studio's.

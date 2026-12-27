@@ -1,0 +1,209 @@
+"""
+The studio, first part: home, building, the card beside a thing, its handles, and finding things.
+Needs ``run.ps1 ... -Window``.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bpy
+
+from common import check
+from studio_driver import (
+    center, click, click_at, close, drag, event, has, io, key, point, region, run, shot, window, write)
+
+
+def active():
+    return bpy.context.view_layer.objects.active
+
+
+def steps():
+    from ui_aratasi import state
+    from ui_aratasi.studio import home, work
+
+    screen = window().screen
+    check("the studio fills the window", screen.show_fullscreen and len(screen.areas) == 1)
+    check("no region of the program's own is left", [r.type for r in screen.areas[0].regions if r.width > 1] == ['WINDOW'],
+          [(r.type, r.width) for r in screen.areas[0].regions])
+    check("home greets a new project", home.shown())
+    check("the assistant is open at the start", has("talk.prompt"))
+    shot("studio_home")
+
+    yield from click("home.empty")
+    yield 0.6
+    check("home is gone", not home.shown() and has("bench.box"))
+    check("the table is empty", not [o for o in bpy.data.objects if o.type == 'MESH'], list(bpy.data.objects))
+
+    yield from click("bench.box")
+    yield 0.5
+    box = active()
+    check("a box stands on the table", box is not None and box.name == "Box" and abs(work.world_bounds(box)[0].z) < 1e-5)
+    check("its card is beside it", has("card.size0") and has("handle.turn"))
+    shot("studio_box")
+
+    # Typing a size.
+    yield from click("card.size0")
+    check("a click on a number types", io().focus == "card.size0")
+    yield from write("50 cm")
+    yield from key('RET')
+    check("50 cm was understood", abs(box.dimensions.x - 0.5) < 1e-4, box.dimensions)
+    yield from click("card.size2")
+    yield from write("2")
+    yield from key('RET')
+    check("a bare number means the unit that shows", abs(box.dimensions.z - 2.0) < 1e-4, box.dimensions)
+    check("it still stands on the table", abs(work.world_bounds(box)[0].z) < 1e-4)
+
+    # Dragging a number, and taking that back.
+    start = center("card.size1")
+    before = box.dimensions.y
+    yield from drag(start, (start[0] + 60, start[1]))
+    after = active().dimensions.y
+    check("dragging a number changes it", after > before * 1.1, (before, after))
+    from ui_aratasi.assistant import agent
+    known = agent._person_history()
+    start = center("card.size1")
+    yield from drag(start, (start[0] + 20, start[1]))
+    check("the assistant can tell that the person did something", agent._person_history() != known)
+    yield from click("undo")
+    yield 0.4
+    yield from click("undo")
+    yield 0.4
+    check("undo takes one drag back", abs(active().dimensions.y - before) < 1e-4, active().dimensions.y)
+
+    # Handles.
+    yield from click("view.fit")
+    yield 0.5
+    turn = center("handle.turn")
+    yield from drag(turn, (turn[0] + 90, turn[1] + 6))
+    box = active()
+    check("the ring turns it", abs(box.matrix_world.to_euler().z) > 0.05, box.matrix_world.to_euler())
+    check("a turn keeps its size", abs(box.dimensions.z - 2.0) < 1e-3, box.dimensions)
+    lift = center("handle.lift")
+    yield from drag(lift, (lift[0], lift[1] + 60))
+    check("the arrow lifts it", work.world_bounds(active())[0].z > 0.05)
+    yield from click("card.drop")
+    check("and it can be put down again", abs(work.world_bounds(active())[0].z) < 1e-4)
+    size = center("handle.size")
+    before = active().dimensions.z
+    yield from drag(size, (size[0] + 40, size[1] + 40))
+    check("the corner resizes it", active().dimensions.z > before * 1.05)
+    stretch = center("handle.stretch2")
+    before = active().dimensions.copy()
+    yield from drag(stretch, (stretch[0], stretch[1] - 50))
+    after = active().dimensions
+    check("a dot stretches one side only", after.z < before.z * 0.97 and abs(after.x - before.x) < 1e-3, (before, after))
+
+    # The thing itself, moved over the table.
+    yield from click("bench.ball")
+    yield 0.6
+    ball = active()
+    before = ball.matrix_world.translation.copy()
+    at = point(ball)
+    yield from drag(at, (at[0] - 120, at[1] - 60), 8)
+    yield 0.2
+    moved = active().matrix_world.translation - before
+    check("dragging a thing moves it", moved.xy.length > 0.05, moved)
+    check("and keeps it on the table", abs(moved.z) < 1e-5, moved)
+
+    # Empty air.
+    view = work.view().region_3d
+    before = view.view_rotation.copy()
+    free = region().x + region().width * 0.3, region().y + region().height * 0.86
+    yield from drag(free, (free[0] + 80, free[1] + 10))
+    check("dragging beside things looks around", (view.view_rotation - before).magnitude > 0.01)
+    yield from click_at(*free)
+    check("a click beside things chooses nothing", work.selected(bpy.context) is None)
+    check("and the card is gone", not has("card.size0"))
+    yield from click_at(*point(active()))
+    check("a click on a thing chooses it", work.selected(bpy.context) is not None)
+
+    # Materials.
+    yield from click("card.material")
+    yield 0.4
+    shot("studio_materials")
+    yield from click("material.OAK")
+    check("oak was put on", active().active_material is not None and "ak" in active().active_material.name)
+
+    # The longer card.
+    yield from click("card.more")
+    yield 0.4
+    shot("studio_more")
+    yield from click("card.soft")
+    check("softer adds a smoothing step", any(m.type == 'SUBSURF' for m in active().modifiers))
+    yield from click("card.more")
+
+    # Copy, delete by key, objects.
+    count = len(bpy.data.objects)
+    yield from click("card.copy")
+    check("copy makes one more", len(bpy.data.objects) == count + 1)
+    yield from key('DEL')
+    check("Delete removes it without asking", len(bpy.context.scene.objects) == count, len(bpy.context.scene.objects))
+    yield from click("objects")
+    yield 0.6
+    shot("studio_objects")
+    x, y = center("thing.Box")
+    event('MOUSEMOVE', 'NOTHING', x, y)
+    yield 0.3
+    yield from click("hide.Box")
+    check("the eye in the list hides a thing", bpy.data.objects["Box"].hide_get())
+    yield from click("hide.Box")
+    check("and shows it", not bpy.data.objects["Box"].hide_get())
+    yield from click("thing.Box")
+    check("a picture in the list chooses its thing", active().name == "Box" and active().select_get())
+    yield from close()
+
+    # Find.
+    yield from key('SPACE')
+    yield 0.2
+    check("Space opens the search", io().open == "find" and io().focus == "find")
+    yield from write("ring")
+    yield 0.2
+    shot("studio_find")
+    yield from key('RET')
+    yield 0.4
+    check("typing ring and Enter adds a ring", active().name == "Ring", active().name)
+
+    # Reshape.
+    yield from click("bench.points")
+    yield 0.6
+    check("reshape opens the shape", bpy.context.mode == 'EDIT_MESH' and has("bench.done"))
+    yield from click("pick.FACE")
+    check("sides can be chosen", bpy.context.tool_settings.mesh_select_mode[2])
+    yield from click("pick.all")
+    yield 0.2
+    check("arrows appear at the choice", has("handle.point2"))
+    before = sum((active().matrix_world @ v.co).z for v in active().data.vertices)
+    up = center("handle.point2")
+    yield from drag(up, (up[0], up[1] + 60), 8)
+    shot("studio_reshape")
+    yield from click("bench.done")
+    yield 0.3
+    after = sum((active().matrix_world @ v.co).z for v in active().data.vertices)
+    check("an arrow moves the points up", after > before, (before, after))
+    check("done goes back to things", bpy.context.mode == 'OBJECT')
+
+    # The colour sheet and night.
+    yield from click("card.material")
+    yield 0.3
+    yield from click("material.PLASTIC") if has("material.PLASTIC") else click("material.OAK")
+    yield from click("view.open")
+    yield 0.2
+    yield from click("view.night")
+    yield 0.6
+    yield from close()
+    check("night is kept", state.data["studio_look"] == 'NIGHT')
+    shot("studio_night")
+
+    # The assistant's column.
+    yield from click("talk.close")
+    yield 0.3
+    check("the assistant can be closed", not has("talk.prompt") and has("assistant.open"))
+    shot("studio_wide")
+    yield from click("assistant.open")
+    yield 0.3
+    check("and opened again", has("talk.prompt"))
+
+
+run(steps)

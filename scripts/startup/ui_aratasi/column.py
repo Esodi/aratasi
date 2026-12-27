@@ -23,6 +23,9 @@ def find(screen):
 
 
 def wanted():
+    from .studio import shell  # The studio draws a column of its own.
+    if shell.shown_anywhere():
+        return False
     # An application template brings its own screens, which are left as they are.
     return state.data["assistant_enabled"] and state.is_simple() and not bpy.context.preferences.app_template
 

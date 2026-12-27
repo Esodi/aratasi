@@ -18,6 +18,8 @@ from ui_aratasi import assistant, doctor, guide, hooks, stages, state
 from ui_aratasi.assistant import agent, checkpoints, providers
 
 OUT = common.out_folder()
+# These are the plain screens, used where the studio cannot be. The studio has tests of its own.
+state.data["studio"] = False
 prefs = bpy.context.preferences
 prefs.use_preferences_save = False
 prefs.view.use_save_prompt = False
@@ -245,7 +247,8 @@ def tour():
         bpy.ops.aratasi.assistant_restore('EXEC_DEFAULT', filepath=copy)
     yield 2.0
     check("an earlier copy opens in the window, beside the file it came from",
-          bpy.data.filepath == os.path.join(OUT, "elsewhere (before assistant).blend"), bpy.data.filepath)
+          os.path.normpath(bpy.data.filepath) == os.path.normpath(os.path.join(OUT, "elsewhere (before assistant).blend")),
+          bpy.data.filepath)
     shot("29_restored")
 
     window().scene.render.resolution_x = 640

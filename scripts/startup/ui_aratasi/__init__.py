@@ -14,12 +14,12 @@ import bpy
 from bpy.app.handlers import persistent
 
 from . import assistant, brand, column, doctor, guide, hardware, hooks, icons, ops, quality, stages, state
-from . import ui_inspector, ui_splash, ui_statusbar, ui_topbar, ui_viewport
+from . import studio, ui_inspector, ui_splash, ui_statusbar, ui_topbar, ui_viewport
 
 _modules = (
     brand, quality, stages, guide, ops,
     ui_topbar, ui_statusbar, ui_viewport, ui_inspector, ui_splash,
-    assistant, icons)
+    assistant, icons, studio)
 
 _session = {"started": False}
 
@@ -27,7 +27,7 @@ _session = {"started": False}
 def apply_preferences():
     """Look, graphics card and memory limits. Safe to call more than once."""
     if state.data["theme_version"] < brand.THEME_VERSION or brand.theme_is_upstream_default():
-        brand.apply_theme()
+        studio.skin.apply()
         state.put("theme_version", brand.THEME_VERSION)
     brand.apply_font()
     if state.data["use_gpu"] and not hardware.gpu_enabled():
@@ -50,7 +50,7 @@ def prepare_new_file(window):
     hardware.apply_profile_scene(scene)
     quality.apply(scene, state.data["quality"])
     # A template such as 2D Animation brings its own screens.
-    if state.is_simple() and not bpy.context.preferences.app_template:
+    if state.is_simple() and not bpy.context.preferences.app_template and not studio.shell.enabled():
         with bpy.context.temp_override(window=window):
             stages.switch(window, 'MODEL')
 
@@ -64,7 +64,16 @@ def _after_load():
         starting = not _session["started"]
         if starting:
             _session["started"] = True
-            apply_preferences()
+            _restore_splash()
+            try:
+                apply_preferences()
+            except Exception:
+                hooks.record_error("preferences")  # Colours are no reason to leave the window empty.
+        if studio.shell.enabled() and not bpy.context.preferences.app_template:
+            if not bpy.data.filepath:
+                prepare_new_file(window)
+            studio.start(greet=not bpy.data.filepath)
+            return None
         if not bpy.data.filepath:
             prepare_new_file(window)
             # Changing screens closes the welcome screen the program opened with, show it again.
@@ -78,6 +87,23 @@ def _after_load():
     except Exception:
         hooks.record_error("after load")
     return None
+
+
+def _hold_splash():
+    """The studio greets with its home page, so the program's own welcome screen stays closed at the start."""
+    view = bpy.context.preferences.view
+    if view.show_splash and studio.shell.enabled() and not bpy.context.preferences.app_template:
+        dirty = bpy.context.preferences.is_dirty
+        view.show_splash = False
+        bpy.context.preferences.is_dirty = dirty
+        _session["splash"] = True
+
+
+def _restore_splash():
+    if _session.pop("splash", False):
+        dirty = bpy.context.preferences.is_dirty
+        bpy.context.preferences.view.show_splash = True
+        bpy.context.preferences.is_dirty = dirty
 
 
 def _show_welcome():
@@ -103,6 +129,7 @@ def _watch():
     """Keep the health bar current."""
     try:
         manager = bpy.context.window_manager
+        studio.shell.watch()
         if manager is not None and manager.windows:
             # A workspace can be changed in other ways than the stage buttons.
             window = manager.windows[0]
@@ -126,6 +153,7 @@ def register():
         module.register()
     bpy.app.handlers.load_post.append(_load_post)
     if not bpy.app.background:
+        _hold_splash()
         bpy.app.timers.register(_after_load, first_interval=0.1, persistent=True)
         bpy.app.timers.register(_watch, first_interval=1.0, persistent=True)
 

@@ -145,6 +145,10 @@ def _add_floor(context, *, keep_active=False):
 
 
 def _take_picture(context):
+    if stages.in_studio():
+        from .studio import finish
+        finish.take(context)
+        return
     quality.apply(context.scene, state.data["quality"])
     camera = context.scene.camera
     if camera is None or lighting.is_starting_camera(camera):
@@ -188,7 +192,7 @@ def _room_camera(context):
 
 def _add_head(context):
     remove_starting_cube(context)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=6, radius=1.0)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=6, radius=1.0, location=(0.0, 0.0, 1.0))
     context.active_object.name = "Head"
     bpy.ops.object.shade_smooth()
 
@@ -284,68 +288,68 @@ def _rendered(_context):
 TRACKS = {
     'FURNITURE': (
         Step("Block out the shape", "Start with simple boxes for the seat, the legs and the back.",
-             "Press Add and choose Cube. Scale it flat for the seat (S), then add a box for each leg.",
+             "Press Box and drag its dots until it is a flat seat. Add a thin box for each leg, and two for the back.",
              _make_chair, lambda c: any(len(o.data.vertices) >= 24 for o in _meshes(c))),
         Step("Round the edges",
              "Sharp edges look fake. Rounding them a little lets them catch the light.",
-             "Select the chair. In the panel on the right, turn Rounded edges on and set the amount.",
+             "Click the chair. On the card beside it, switch Rounded edges on.",
              _round_edges, lambda c: any(m.type == 'BEVEL' for o in _meshes(c) for m in o.modifiers)),
         Step("Give it a material", "A material says what the surface is made of.",
-             "With the chair selected, press the material box on the right and pick one.",
+             "Click the chair, press Material on the card beside it and pick one.",
              _give_material, lambda c: any(o.active_material for o in _meshes(c) if o.name != "Cube")),
         Step("Light it", "Without light there is no picture. Soft lamps flatter most things.",
-             "Go to Light at the top and choose Soft studio.",
+             "Go to Light on the left and choose Soft studio below.",
              _light_it, _has_light),
         Step("Take the picture", "The render works out how the light really falls.",
-             "Press Render picture at the top right.",
+             "Go to Finish on the left, drag the picture until you like it and press Take it.",
              _take_picture, _rendered),
     ),
     'CHARACTER': (
         Step("Start from a ball", "Sculpting works best on a round shape with many points.",
-             "Press Add, choose Ico Sphere and raise its subdivisions to 6.",
+             "Go to Sculpt on an empty table and take the ball of clay it offers.",
              _add_head, lambda c: any(len(o.data.vertices) > 2000 for o in _meshes(c))),
         Step("Pull out the big shapes", "Get the silhouette right before any detail.",
-             "Choose Grab on the left and drag the surface to make a chin and a brow. F changes the brush size.",
+             "Choose Pull below and drag the clay into a chin and a brow. The Size slider changes the brush.",
              _go_sculpt, None, "Open Sculpt"),
-        Step("Carve eyes, nose and mouth", "Draw raises the surface, Ctrl while drawing digs into it.",
-             "Choose Draw on the left. Hold Shift to smooth what looks lumpy.",
+        Step("Carve eyes, nose and mouth", "Raise lifts the clay. With Ctrl held it digs in instead.",
+             "Choose Raise below and draw on the face. Hold Shift to smooth what looks lumpy.",
              _go_sculpt, None, "Open Sculpt"),
         Step("Colour it", "One clay colour shows the form clearly. Paint stage adds more.",
-             "With the head selected, pick a material on the right, or go to Paint.",
+             "Go to Build, click the head and pick a Material on its card. Or go to Paint.",
              _colour_head, lambda c: any(o.active_material for o in _meshes(c) if o.name != "Cube")),
         Step("Light it", "Light from one side shows the shape of a face.",
-             "Go to Light at the top and choose a setup.", _light_it, _has_light),
+             "Go to Light on the left and choose a mood below.", _light_it, _has_light),
         Step("Take the picture", "The render works out how the light really falls.",
-             "Press Render picture at the top right.", _take_picture, _rendered),
+             "Go to Finish on the left, drag the picture until you like it and press Take it.", _take_picture, _rendered),
     ),
     'ROOM': (
         Step("Floor and walls", "Two walls are enough: the camera looks in from the open side.",
-             "Press Add, choose Cube and scale it into a floor. Copy it with Shift D for the walls.",
+             "Press Plate for the floor. For each wall, press Box and drag its dots until it is tall and thin.",
              _build_room, lambda c: any(o.name.startswith("Room") for o in _meshes(c))),
         Step("Add furniture", "A table and a chair give the room its size.",
              "Build each piece from boxes, as for a chair.",
              _furnish_room, lambda c: any(o.name.startswith("Table") for o in _meshes(c))),
         Step("Daylight from a window", "Light from one side makes a room feel real.",
-             "Go to Light at the top and choose By a window.", _window_light, _has_light),
+             "Go to Light on the left and choose By a window below.", _window_light, _has_light),
         Step("Place the camera", "Stand back in a corner and look across the room.",
-             "Press Numpad 0 to look through the camera. Press Add and choose Camera if there is none.",
+             "Go to Finish on the left and drag the picture until you see the whole room.",
              _room_camera, lambda c: c.scene.camera is not None and c.scene.camera.data.lens < 45),
         Step("Take the picture", "The render works out how the light really falls.",
-             "Press Render picture at the top right.", _take_picture, _rendered),
+             "Go to Finish on the left, drag the picture until you like it and press Take it.", _take_picture, _rendered),
     ),
     'ANIMATION': (
         Step("A ball and a floor", "Animators learn on a bouncing ball: it shows weight.",
-             "Press Add and choose UV Sphere, then add a flat box under it.",
+             "Press Ball, then lift it with the arrow above it.",
              _make_ball, lambda c: c.scene.objects.get("Ball") is not None),
         Step("Save the poses", "Say where the ball is at a few moments, the computer fills in the rest.",
-             "Go to Animate. Move to a frame, move the ball, press I. Repeat for each bounce.",
+             "Go to Animate and press Save pose. Then press Next, move the ball and save again, once for each bounce.",
              _bounce_poses, lambda c: (b := c.scene.objects.get("Ball")) is not None and len(motion.pose_frames(b)) > 2),
         Step("Give it weight", "A ball speeds up as it falls and slows as it rises.",
-             "In the panel on the right, try Bouncy under How it moves.", _make_bouncy, None),
+             "In Animate, choose Bouncy below.", _make_bouncy, None),
         Step("Watch it", "Play it back and move the poses until it feels right.",
-             "Press Space to play or stop.", _play, None, "Play"),
+             "In Animate, press Play or the Space key.", _play, None, "Play"),
         Step("Light it", "A light from above grounds the ball with a shadow.",
-             "Go to Light at the top and choose a setup.", _light_it, _has_light),
+             "Go to Light on the left and choose a mood below.", _light_it, _has_light),
     ),
 }
 
@@ -370,7 +374,7 @@ def current_step(context):
 
 def _frame_new(context, before):
     """Bring what a step has just made into view."""
-    if bpy.app.background:
+    if bpy.app.background or stages.in_studio():  # The studio does this in its own way.
         return
     view_layer = context.view_layer
     new = [o for o in view_layer.objects
