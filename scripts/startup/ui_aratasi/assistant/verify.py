@@ -22,6 +22,7 @@ import re
 
 import bpy
 import numpy
+from mathutils import Vector
 
 from .. import doctor, lighting, motion
 from . import meshes
@@ -114,86 +115,158 @@ def _touching(shapes):
     return gap <= numpy.maximum(slack[:, None], slack[None, :]), gap
 
 
+class _Item:
+    """A thing to be judged by where it is: an object, or one of the separate pieces joined into it."""
+
+    def __init__(self, label, owner, low, high, points, *, piece=False):
+        self.label, self.owner, self.low, self.high = label, owner, low, high
+        self.size = high - low
+        self.points = points  # In the world, or None if they were not read.
+        self.piece = piece
+
+    def flat_top(self, low, high):
+        """Whether its top is flat over the ground from ``low`` to ``high``, so that something can stand there."""
+        if self.points is None:
+            return False
+        top = self.points[self.points[:, 2] > self.high.z - 0.002 - 0.01 * self.size.z]
+        near = 0.02 * max(self.size.x, self.size.y)
+        return all(top[:, i].min() - near <= low[i] and high[i] <= top[:, i].max() + near for i in (0, 1))
+
+
+def _points(obj):
+    mesh = obj.data
+    points = numpy.empty(len(mesh.vertices) * 3, dtype=numpy.float32)
+    mesh.vertices.foreach_get("co", points)
+    matrix = numpy.array(obj.matrix_world)
+    return points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
+
+
+def _pieces(obj):
+    """The points of each separate piece of a mesh, or nothing if it is all one, or too much to tell."""
+    mesh = obj.data
+    count = len(mesh.vertices)
+    if not 6 <= count <= 20_000 or any(m.type in {'MIRROR', 'ARRAY', 'NODES', 'REMESH', 'SKIN'} for m in obj.modifiers):
+        return []
+    ends = numpy.empty(len(mesh.edges) * 2, dtype=numpy.int32)
+    mesh.edges.foreach_get("vertices", ends)
+    leader = list(range(count))
+
+    def lead(i):
+        while leader[i] != i:
+            leader[i] = leader[leader[i]]
+            i = leader[i]
+        return i
+
+    for a, b in ends.reshape(-1, 2).tolist():
+        leader[lead(a)] = lead(b)
+    leaders = numpy.array([lead(i) for i in range(count)])
+    apart = numpy.unique(leaders)
+    if not 2 <= len(apart) <= 40:
+        return []
+    points = _points(obj)
+    return [points[leaders == one] for one in apart if (leaders == one).sum() > 2]
+
+
+def _items(names, state, changed):
+    items = []
+    for name in names:
+        obj = bpy.context.scene.objects[name]
+        if obj.type != 'MESH' or not obj.data.polygons:
+            continue
+        pieces = _pieces(obj) if name in changed else []
+        for i, points in enumerate(pieces):
+            low, high = Vector(points.min(axis=0)), Vector(points.max(axis=0))
+            items.append(_Item("piece {:d} of {:s} ({:.3g} by {:.3g} by {:.3g} high)".format(
+                i + 1, one_line(name), *(high - low)), name, low, high, points, piece=True))
+        if not pieces:
+            items.append(_Item(one_line(name), name, state[name]["low"], state[name]["high"],
+                               _points(obj) if len(obj.data.vertices) <= _BIG_MESH else None))
+    return items
+
+
 def _standing(names, state, changed):
     """Things that hang in the air, reach under the floor, sink into what is below, or stand where they should be carried."""
     objects = bpy.context.scene.objects
-    solid = [n for n in names if objects[n].type == 'MESH' and len(objects[n].data.polygons)]
-    if not solid or len(solid) > _MOST:
+    items = _items(names, state, changed)
+    if not items or len(items) > _MOST:
         return {}
     found = {}
-    touching, gap = _touching([(state[n]["low"], state[n]["high"]) for n in solid])
-    number = {name: i for i, name in enumerate(solid)}
+    touching, gap = _touching([(item.low, item.high) for item in items])
+    numbers = range(len(items))
+    how = " To move a piece, choose its points with select_mesh and use move_vertices." if any(i.piece for i in items) else ""
 
     # A flat thing at the bottom of three or more taller ones is a seat or a top left lying on the floor.
     lying = set()
-    for name in solid:
-        low, size = state[name]["low"], state[name]["size"]
-        near = 0.002 + 0.02 * size.z
-        legs = [n for n in solid if n != name and touching[number[name], number[n]]
-                and abs(state[n]["low"].z - low.z) < near and state[n]["size"].z > size.z * 2
-                and state[n]["size"].x < size.x * 0.4 and state[n]["size"].y < size.y * 0.4]
-        if len(legs) >= 3 and (name in changed or any(n in changed for n in legs)):
-            top = min(state[n]["high"].z for n in legs)
-            lying.update([name, *legs])
-            found["lies", name] = (
+    for i in numbers:
+        flat = items[i]
+        near = 0.002 + 0.02 * flat.size.z
+        legs = [j for j in numbers if j != i and touching[i, j] and abs(items[j].low.z - flat.low.z) < near
+                and items[j].size.z > flat.size.z * 2 and items[j].size.x < flat.size.x * 0.4 and items[j].size.y < flat.size.y * 0.4]
+        if len(legs) >= 3 and any(items[n].owner in changed for n in (i, *legs)):
+            top = min(items[j].high.z for j in legs)
+            lying.update([i, *legs])
+            found["lies", flat.label] = (
                 "{:s} lies at the feet of {:s}, with its bottom at z {:.3g}. If they carry it, as legs carry a seat or a table top, "
-                "its bottom belongs at z {:.3g}: move it up by {:.3g}, and with it whatever stands on it.".format(
-                    one_line(name), _listed(legs), low.z, top, top - low.z))
+                "its bottom belongs at z {:.3g}: move it up by {:.3g}, and with it whatever stands on it.{:s}".format(
+                    flat.label, _listed([items[j].label for j in legs]), flat.low.z, top, top - flat.low.z, how))
 
-    for name in solid:
-        if name not in changed or name in lying or _carried(objects[name]):
+    for i in numbers:
+        item = items[i]
+        if item.owner not in changed or i in lying or _carried(objects[item.owner]):
             continue
-        low, high, size = state[name]["low"], state[name]["high"], state[name]["size"]
-        if low.z < -max(0.002, 0.02 * size.z) and size.z > 1e-4:
-            found["under", name] = ("{:s} reaches {:s} under the floor (z 0). Move it up by {:.3g}, unless that is wanted.".format(
-                one_line(name), _length(-low.z), -low.z))
+        if item.low.z < -max(0.002, 0.02 * item.size.z) and item.size.z > 1e-4:
+            found["under", item.label] = "{:s} reaches {:s} under the floor (z 0). Move it up by {:.3g}, unless that is wanted.{:s}".format(
+                item.label, _length(-item.low.z), -item.low.z, how)
             continue
-        for other in solid:
-            if other == name or other in lying or not touching[number[name], number[other]]:
+        for j in numbers:
+            other = items[j]
+            # Pieces of one shape may run into each other: that is how they are held together.
+            if i == j or j in lying or not touching[i, j] or other.owner == item.owner:
                 continue
-            under, over = state[other]["low"], state[other]["high"]
-            depth = over.z - low.z
-            within = all(under[i] <= low[i] + 1e-4 and high[i] <= over[i] + 1e-4 for i in (0, 1))
-            # Its bottom in the upper part of something: not a stick pushed deep into it, which may be meant.
-            if within and under.z + 1e-3 < low.z and max(0.003, 0.03 * size.z) < depth < size.z * 0.5:
-                found["sunk", name] = ("{:s} is sunk {:s} into {:s}, whose top is z {:.4g}. If it stands on it, move it up by {:.3g}.".format(
-                    one_line(name), _length(depth), one_line(other), over.z, depth))
+            depth = other.high.z - item.low.z
+            within = all(other.low[k] <= item.low[k] + 1e-4 and item.high[k] <= other.high[k] + 1e-4 for k in (0, 1))
+            # Its bottom in the upper part of something: not a stick pushed deep into it, which may be meant. And only
+            # where the top is flat: a head has to sink into its body a little.
+            if within and other.low.z + 1e-3 < item.low.z and max(0.003, 0.03 * item.size.z) < depth < item.size.z * 0.5 \
+                    and other.flat_top(item.low, item.high):
+                found["sunk", item.label] = (
+                    "{:s} is sunk {:s} into {:s}, whose top is z {:.4g}. If it stands on it, move it up by {:.3g}.{:s}".format(
+                        item.label, _length(depth), other.label, other.high.z, depth, how if item.piece else ""))
                 break
 
     # Whatever hangs together with the floor, or with something that was there before, is held.
-    held = {i for i, n in enumerate(solid) if state[n]["low"].z <= 0.002 + 0.01 * state[n]["size"].z or
-            n not in changed or _carried(objects[n])}
-    front = list(held)
-    while front:
-        for j in numpy.nonzero(touching[front.pop()])[0]:
-            if int(j) not in held:
-                held.add(int(j))
-                front.append(int(j))
-    loose = [i for i in range(len(solid)) if i not in held]
-    while loose:
-        group, front = {loose[0]}, [loose[0]]
+    held = {i for i in numbers if items[i].low.z <= 0.002 + 0.01 * items[i].size.z or
+            items[i].owner not in changed or _carried(objects[items[i].owner])}
+
+    def spread(group, allowed):
+        front = list(group)
         while front:
-            for j in numpy.nonzero(touching[front.pop()])[0]:
-                if int(j) in loose and int(j) not in group:
-                    group.add(int(j))
-                    front.append(int(j))
-        loose = [i for i in loose if i not in group]
-        names_in = [solid[i] for i in sorted(group)]
+            for j in numpy.nonzero(touching[front.pop()])[0].tolist():
+                if j not in group and j in allowed:
+                    group.add(j)
+                    front.append(j)
+        return group
+
+    loose = set(numbers) - spread(held, set(numbers))
+    while loose:
+        group = spread({min(loose)}, loose)
+        loose -= group
+        own_names = [items[i].label for i in sorted(group)]
         text = "{:s} {:s} in the air, touching nothing: the lowest point is z {:.3g}".format(
-            _listed(names_in), "hangs" if len(group) == 1 else "hang", min(state[n]["low"].z for n in names_in))
-        others = [i for i in range(len(solid)) if i not in group]
+            _listed(own_names), "hangs" if len(group) == 1 else "hang", min(items[i].low.z for i in group))
+        others = [i for i in numbers if i not in group]
         if others:
             own, nearest = min(((i, j) for i in group for j in others), key=lambda pair: gap[pair])
-            a, b = state[solid[own]], state[solid[nearest]]
+            a, b = items[own], items[nearest]
             steps = []
-            for i, axis in enumerate("xyz"):
-                if b["low"][i] > a["high"][i]:
-                    steps.append("{:+.3g} in {:s}".format(b["low"][i] - a["high"][i], axis))
-                elif a["low"][i] > b["high"][i]:
-                    steps.append("{:+.3g} in {:s}".format(b["high"][i] - a["low"][i], axis))
-            text += ". The nearest thing is {:s}; moving by {:s} would make them touch".format(
-                one_line(solid[nearest]), " and ".join(steps))
-        found["air", names_in[0]] = (text + ". Put right what should be held up, unless it is meant to float.")
+            for k, axis in enumerate("xyz"):
+                if b.low[k] > a.high[k]:
+                    steps.append("{:+.3g} in {:s}".format(b.low[k] - a.high[k], axis))
+                elif a.low[k] > b.high[k]:
+                    steps.append("{:+.3g} in {:s}".format(b.high[k] - a.low[k], axis))
+            text += ". The nearest thing is {:s}; moving by {:s} would make them touch".format(b.label, " and ".join(steps))
+        found["air", own_names[0]] = text + ". Put right what should be held up, unless it is meant to float.{:s}".format(
+            how if any(items[i].piece for i in group) else "")
     return found
 
 
@@ -406,6 +479,7 @@ class Check:
         for name in (new + altered)[:40]:
             item, obj = now[name], objects[name]
             line = "- {:s}{:s}: ".format(one_line(name), " (new)" if name in new else "")
+            pieces = _pieces(obj) if name in number else []
             if name in number:
                 x, y, z = item["size"]
                 line += "{:.3g} wide in x, {:.3g} deep in y, {:.3g} high; ".format(x, y, z)
@@ -427,6 +501,12 @@ class Check:
                     [round(v, 4) for v in one] for one in (
                         old["size"], (old["low"] + old["high"]) / 2, item["size"], (item["low"] + item["high"]) / 2)))
             lines.append(line)
+            for i, points in enumerate(pieces[:20]):
+                low, high = points.min(axis=0), points.max(axis=0)
+                size = Vector(high - low)
+                posture = _posture(size)
+                lines.append("  - piece {:d}: {:.3g} by {:.3g} by {:.3g} high; {:s}from z {:.3g} up to z {:.3g}, centre at x {:.3g}, y {:.3g}".format(
+                    i + 1, *size, posture + "; " if posture else "", low[2], high[2], *((low + high) / 2)[:2]))
         if len(new) + len(altered) > 40:
             lines.append("- and {:d} more".format(len(new) + len(altered) - 40))
         if gone:
@@ -490,8 +570,14 @@ class Check:
         return message + (
             "Ask yourself: Is everything there that was asked for, in the number asked for? Is each part where it is in the real thing, the "
             "right way up, and of a believable size beside the others? Was anything changed that should have stayed?\n"
-            "If something is wrong, put it right with the tools. Do not add or embellish anything that was not asked for. If all is right, "
-            "change nothing. Either way, end with the account of the whole work for the person, in at most three sentences.")
+            "If something is wrong, put it right with the tools, then give the account of the whole work for the person in at most three "
+            "sentences. Do not add or embellish anything that was not asked for. If all is right, change nothing and answer with only "
+            "these two words: ALL RIGHT")
+
+    @staticmethod
+    def agrees(said):
+        """Whether these words only confirm the work, so that the person need not read them."""
+        return len(said) < 60 and re.match(r"\W*all (is )?right\b", said, re.I) is not None
 
     def _verdict(self, faults):
         right = len(self._ever.difference(faults))

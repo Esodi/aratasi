@@ -96,6 +96,32 @@ def bad_work():
     check("the same thing twice in one place is found", "twice" in kinds(faults), faults)
 
 
+def joined(*names):
+    for name in names:
+        bpy.data.objects[name].select_set(True)
+    bpy.context.view_layer.objects.active = bpy.data.objects[names[0]]
+    bpy.ops.object.join()
+
+
+def pieces():
+    parts = ("Seat", "Back", "Leg 1", "Leg 2", "Leg 3", "Leg 4")
+    empty()
+    work = verify.Check("make a chair")
+    do(work, *chair())
+    joined(*parts)
+    check("a right chair joined into one passes", not work.faults(), work.faults())
+    check("its pieces are in the facts", work.facts().count("  - piece") == 6, work.facts())
+    empty()
+    work = verify.Check("make a chair")
+    do(work, *chair(seat=0.02, back=(0, 0.21, 0.9)))
+    joined(*parts)
+    check("joining does not hide what is wrong", kinds(work.faults()) == ["air", "lies"], work.faults())
+    empty()
+    faults, _ = after("make a snowman", box("Body", [1, 1, 1], [0, 0, 0.5], "SPHERE"), box("Head", [0.6, 0.6, 0.6], [0, 0, 1.2], "SPHERE"),
+                      box("Nose", [0.05, 0.05, 0.2], [0, -0.35, 1.2], "CONE"))
+    check("round shapes may sink into each other", not faults, faults)
+
+
 def stray_changes():
     empty()
     things = [box("Table", [1, 1, 0.7], [0, 0, 0.35]), box("Vase", [0.1, 0.1, 0.3], [3, 0, 0.15])]
@@ -249,6 +275,6 @@ def it_waits():
         agent.person_is_busy = real
 
 
-for part in (good_work, bad_work, stray_changes, movement, broken_shapes, the_loop, it_waits):
+for part in (good_work, bad_work, pieces, stray_changes, movement, broken_shapes, the_loop, it_waits):
     common.section(part)
 common.finish()

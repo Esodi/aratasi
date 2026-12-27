@@ -40,6 +40,22 @@ and pictures, and 3D printing. aratasi picks the one or two that fit your words 
 with the request, so a small model gets them without having to ask. The conversation says which guide it works by. To
 change how it works, edit the text. To add a skill, add a file that begins the same way.
 
+### It checks its own work
+
+Like tests for code. When the assistant says it has finished, aratasi does not take its word for it:
+
+1. **Tests.** The scene is measured. Does something hang in the air, sink into what carries it, or reach under the floor?
+   Is a shape inside out, or made twice? Does it move if movement was asked for? Did anything change that was not meant?
+   Did "a bit" become a lot? Did a step fail without being done another way?
+2. **Repair.** What is found goes back to the assistant with the numbers, and the tests run again. At most three times.
+3. **Comparing.** It gets a measured list of what it made and compares it with your request. A model that sees pictures
+   also looks at it from several sides. If it changes something, the tests run again.
+4. **Telling you.** The last line says that nothing was found wrong, or what is left for you to look at.
+
+The tests know shapes, places and movement. They do not know taste: whether a face looks like the person you had in mind
+is for you to say. Each round is one more request to the model, which costs time, or money with a paid one. The switch is
+*Check its own work* in the assistant's settings.
+
 ### What it can do now
 
 - Every command and every setting, so anything you can do by hand it can attempt.

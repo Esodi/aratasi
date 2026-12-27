@@ -19,6 +19,10 @@
 - Point the assistant at anything: type `@` and its name, press the `@` beside it in the list, or use the right button.
 - Skills: the assistant is sent a short guide on how to do that kind of work well, chosen by what you ask and by the
   stage you are on. It works with every model. They are text files in `ui_aratasi/assistant/skills`.
+- The assistant's work is tested before a request counts as finished. aratasi measures the scene for parts that hang in
+  the air, sink into each other or lie at the feet of what should carry them, for broken shapes, for movement that
+  cannot be seen and for changes nobody asked for. What it finds goes back to the assistant to put right, then the result
+  is compared with the request. It ends after a few rounds, and says what is left.
 - aratasi is made by Xplosion Studio, and says so.
 - A click beside the box you type in no longer sends what was typed.
 - Things can be made to bounce, hop, spin, swing, float, shake or grow by asking. The movement fits the size of the
