@@ -148,6 +148,7 @@ def steps():
     yield from click("objects")
     yield 0.6
     shot("studio_objects")
+    check("the project list is open beside the scene", has("project") and not has("objects"))
     x, y = center("thing.Box")
     event('MOUSEMOVE', 'NOTHING', x, y)
     yield 0.3
@@ -156,8 +157,9 @@ def steps():
     yield from click("hide.Box")
     check("and shows it", not bpy.data.objects["Box"].hide_get())
     yield from click("thing.Box")
-    check("a picture in the list chooses its thing", active().name == "Box" and active().select_get())
-    yield from close()
+    check("a name in the list chooses its thing", active().name == "Box" and active().select_get())
+    yield from click("project.close")
+    check("and the list can be closed", not has("project") and has("objects"))
 
     # Find.
     yield from key('SPACE')

@@ -8,11 +8,13 @@ import time
 
 _TOOLS = {
     "Modeling": ("add_object", "create_mesh", "create_surface", "update_object", "add_modifier", "select_mesh",
-                 "move_vertices", "place"),
+                 "move_vertices", "place", "name_part"),
     "Sculpting": ("sculpt",), "Animating": ("animate",), "Choosing materials": ("set_material", "edit_nodes"),
     "Lighting": ("set_lighting", "add_light"), "Placing the camera": ("set_camera",),
     "Preparing the picture": ("set_render",), "Looking at it": ("look", "get_scene"), "Checking": ("check_scene",),
-    "Measuring": ("measure", "calculate", "read_mesh"), "Looking things up": ("find_commands", "command_help", "get_settings"),
+    "Measuring": ("measure", "calculate", "read_mesh"), "Looking things up": ("find_commands", "command_help", "get_settings",
+                                                                                             "list_files", "read_skill"),
+    "Bringing in a file": ("bring_file",),
     "Adjusting": ("set_settings",), "Tidying up": ("delete_objects",), "Taking a step back": ("undo",),
     "Running a script": ("run_python",),
 }

@@ -3,8 +3,8 @@ Aratasi
 
 ![Aratasi](aratasi/branding/png/lockup_on_dark.png)
 
-**Make it new.** Aratasi is a free and open source 3D creation suite, forked from
-[Blender](https://www.blender.org) 5.2 LTS.
+**Make it new.** Aratasi is a free and open source 3D creation suite by
+**Xplosion Studio**, forked from [Blender](https://www.blender.org) 5.2 LTS.
 
 It opens and saves ordinary `.blend` files and keeps the `bpy` Python API, so
 scenes and add-ons carry over.

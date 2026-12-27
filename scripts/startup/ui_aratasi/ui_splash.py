@@ -219,6 +219,7 @@ def _about(self, _context, _original):
 
     col = split.column(align=True)
     col.label(text="aratasi {:s}".format(brand.VERSION), translate=False)
+    col.label(text="Made by {:s}".format(brand.COMPANY), translate=False)
     col.label(text="Core {:s}".format(bpy.app.version_string), translate=False)
     col.label(text="Built {:s}, commit {:s}".format(
         bpy.app.build_date.decode("utf-8", "replace"),

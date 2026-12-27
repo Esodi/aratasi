@@ -31,7 +31,7 @@ _EDITING_OPERATORS = (
     "GREASE_PENCIL_OT_", "UV_OT_", "ARMATURE_OT_", "POSE_OT_", "GIZMOGROUP_OT_",  # The last: a handle or slider is held.
 )
 
-SYSTEM = """You are the assistant inside aratasi, a 3D creation program. Its commands, settings and bpy module are \
+SYSTEM = """You are the assistant inside aratasi, a 3D creation program made by Xplosion Studio. Its commands, settings and bpy module are \
 those of Blender {version}; when you talk to the person, call the program aratasi. You work in it the way an expert \
 artist would, through tools that act on the person's open scene. You have the whole program: \
 every command (find_commands, command_help, run_command) and every setting (get_settings, set_settings), besides \
@@ -70,6 +70,14 @@ read_mesh points; a stroke stays on one side. To twist a part, select it and use
 skin and wax, transmission for glass. Soft key, fill and rim light; a 50 to 100 mm lens; Cycles for the final \
 picture.
 
+Names: @name in a request is something the person points at; a note after the request says what it is. Work on exactly \
+that. Use the names things have in the scene when you talk about them, and give what you make plain names, so that the \
+person can point at it.
+
+Skills are short guides on doing one kind of work well. The ones that fit are sent along with a request: follow them. \
+Others can be read with read_skill:
+{skills}
+
 Do what was asked without extending it. Every change can be undone, so act rather than asking permission, but ask \
 when the request could mean clearly different things. When the person only says yes, go on or continue, carry on \
 with your own last suggestion or whatever is unfinished, using the tools; do not ask again what they want. Anything that reaches outside the scene (files, scripts, \
@@ -104,6 +112,7 @@ class Session:
         self.steps = 0
         self.checkpoint = ""
         self.question = None  # Checked arguments of the call awaiting a yes or no.
+        self.skills = set()  # The guides this conversation has been given.
         self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken).
         self.mode_before = 'OBJECT'  # The mode the request found the work in.
         self._history = None  # The person's own actions, as last seen.
@@ -133,6 +142,7 @@ class Session:
         """Keep what is shown, but let the model begin a new conversation."""
         self.provider = provider
         self.restart = False
+        self.skills = set()
 
     def ask(self, text, *, note=""):
         """``note`` goes to the model with the request without showing in the conversation."""

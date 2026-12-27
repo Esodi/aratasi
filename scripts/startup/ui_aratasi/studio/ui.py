@@ -20,9 +20,9 @@ from . import look, paint
 
 class Zone:
     """A place that reacts to the pointer."""
-    __slots__ = ("id", "box", "click", "drag", "release", "scroll", "tip", "field")
+    __slots__ = ("id", "box", "click", "drag", "release", "scroll", "tip", "field", "menu")
 
-    def __init__(self, id, box, click=None, drag=None, release=None, scroll=None, tip="", field=None):
+    def __init__(self, id, box, click=None, drag=None, release=None, scroll=None, tip="", field=None, menu=None):
         self.id = id
         self.box = box
         self.click = click  # click(context)
@@ -31,6 +31,7 @@ class Zone:
         self.scroll = scroll  # scroll(steps), a part of a step from a touchpad
         self.tip = tip
         self.field = field
+        self.menu = menu  # menu(context, x, y) for the right button
 
     def contains(self, x, y):
         left, bottom, w, h = self.box
@@ -82,15 +83,19 @@ io = Io()
 
 class Field:
     """A place to type in."""
-    __slots__ = ("id", "commit", "cancel", "live", "keep", "list")
+    __slots__ = ("id", "commit", "cancel", "live", "keep", "list", "aside", "pick")
 
-    def __init__(self, id, commit, cancel=None, live=None, keep=False, list=False):
+    def __init__(self, id, commit, cancel=None, live=None, keep=False, list=False, aside=None, pick=None):
         self.id = id
         self.commit = commit  # commit(context, text)
         self.cancel = cancel
         self.live = live  # live(text) at every key
         self.keep = keep  # Stay in the field after Enter, as in a chat.
-        self.list = list  # Has buttons for what was typed: a click on one is not the same as Enter.
+        # Has buttons for what was typed: a click on one is not the same as Enter. Or list(id), which says whether
+        # the control of that name is one of them.
+        self.list = list
+        self.aside = aside  # aside(text) instead of commit when something else is clicked.
+        self.pick = pick  # pick() at Enter, which says whether there was something to pick.
 
 
 def ease(id, target, speed=14.0):

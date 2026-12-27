@@ -11,7 +11,7 @@ no panes, no bars and no rows of tabs. Everything around the scene is drawn here
 - :mod:`look` colours, :mod:`paint` drawing, :mod:`glyphs` icons, :mod:`thumbs` small pictures
 - :mod:`ui` controls, :mod:`canvas` pointer and keyboard, :mod:`shell` the window
 - :mod:`work` what the controls do, :mod:`hand` the one tool, :mod:`handles` on the chosen thing
-- :mod:`parts`, :mod:`floor`, :mod:`film`, :mod:`finish`, :mod:`home`, :mod:`talk` what is on screen
+- :mod:`parts`, :mod:`tree`, :mod:`floor`, :mod:`film`, :mod:`finish`, :mod:`home`, :mod:`talk` what is on screen
 
 It is built on what the program offers to scripts, so it needs no change of the program itself.
 If it cannot start, the plain screens of ``ui_aratasi`` are used.
@@ -20,7 +20,7 @@ If it cannot start, the plain screens of ``ui_aratasi`` are used.
 import bpy
 from bpy.app.handlers import persistent
 
-from . import canvas, film, finish, floor, hand, handles, home, look, menus, paint, parts, shell, skin, talk, thumbs, ui, work
+from . import canvas, film, finish, floor, hand, handles, home, look, menus, paint, parts, shell, skin, talk, thumbs, tree, ui, work
 
 
 @persistent
@@ -81,10 +81,10 @@ def start(*, greet):
 def register():
     canvas.scene_parts[:] = [floor.draw]
     canvas.parts[:] = [
-        _prepare, finish.mat, home.draw, handles.draw_lamps, handles.draw, handles.draw_points,
-        parts.stage_list, parts.header, parts.guide_note, parts.card, parts.bench, parts.strip, parts.health,
+        _prepare, finish.mat, home.draw, tree.names, handles.draw_lamps, handles.draw, handles.draw_points,
+        parts.stage_list, tree.panel, parts.header, parts.guide_note, parts.card, parts.bench, parts.strip, parts.health,
         parts.invitation, parts.objects_button, parts.view_pill, talk.column, parts.wait_note, parts.toast,
-        parts.objects_sheet, parts.view_sheet, parts.bring_sheet, parts.menu_sheet, parts.materials_sheet, parts.color_sheet,
+        tree.entry_sheet, parts.view_sheet, parts.bring_sheet, parts.menu_sheet, parts.materials_sheet, parts.color_sheet,
         parts.workshop_sheet, finish.send_sheet, talk.setup_sheet, finish.sheet, parts.context_sheet, parts.find_sheet,
     ]
     bpy.app.handlers.load_post.insert(0, _file_read)
@@ -94,6 +94,7 @@ def register():
     finish.register()
     hand.register()
     menus.register()
+    tree.register()
     bpy.utils.register_class(ui.ARATASI_OT_studio_step)
     bpy.utils.register_class(ARATASI_OT_studio_back)
     for name in _HEADERS:
@@ -109,6 +110,7 @@ def unregister():
             header.remove(_back_button)
     bpy.utils.unregister_class(ARATASI_OT_studio_back)
     bpy.utils.unregister_class(ui.ARATASI_OT_studio_step)
+    tree.unregister()
     menus.unregister()
     hand.unregister()
     finish.unregister()

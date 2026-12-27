@@ -7,10 +7,20 @@
   on a card beside it. It is light by day, with a night version.
 - Click a thing to choose it, drag it to move it over the floor, drag beside it to look around. A ring turns it, dots
   stretch it, an arrow lifts it. Sizes can be dragged or typed, with units.
-- A first page with four guided projects and your recent files, an object list made of pictures, materials shown
-  as balls, a film strip of poses, and a picture that is developed in front of you.
+- A first page with four guided projects and your recent files, materials shown as balls, a film strip of
+  poses, and a picture that is developed in front of you.
 - The assistant shows what it is doing while it works (Thinking, Modeling, Sculpting, Animating and so on), and says
   when it has finished, in how many steps and how long.
+- The project list (button **Project**): everything in the scene and every file of a folder you open, in one tree. Open
+  a folder you have, or make a new one with places for scenes, models, pictures and renders. Files are opened, put into
+  the scene, renamed or shown in their folder from there, and pictures are saved in the project.
+- Everything has a name, and every name can be changed: things, materials, effects, files, folders, and parts of a
+  shape (choose points in Reshape, right button, *Name these points*). The names can be written over the scene.
+- Point the assistant at anything: type `@` and its name, press the `@` beside it in the list, or use the right button.
+- Skills: the assistant is sent a short guide on how to do that kind of work well, chosen by what you ask and by the
+  stage you are on. It works with every model. They are text files in `ui_aratasi/assistant/skills`.
+- aratasi is made by Xplosion Studio, and says so.
+- A click beside the box you type in no longer sends what was typed.
 - Things can be made to bounce, hop, spin, swing, float, shake or grow by asking. The movement fits the size of the
   thing, and it plays as soon as it is made, with a button to stop it or watch it again.
 - The conversation scrolls with the wheel, with two fingers on a touchpad, or by its bar.

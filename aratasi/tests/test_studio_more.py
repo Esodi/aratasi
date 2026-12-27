@@ -35,7 +35,7 @@ def outside():
 def crossing():
     """Pairs of the fixed parts that cover each other."""
     boxes = [(z.id, z.box) for z in io().zones if z.id in {
-        "stages", "bench", "strip", "header", "objects", "view", "talk", "film", "guide", "take", "assistant.open", "invite"}]
+        "stages", "bench", "strip", "header", "objects", "project", "view", "talk", "film", "guide", "take", "assistant.open", "invite"}]
     found = []
     for index, (one, a) in enumerate(boxes):
         for two, b in boxes[index + 1:]:

@@ -9,7 +9,7 @@ import time
 
 import bpy
 
-from .. import guide, state
+from .. import brand, guide, state
 from . import look, parts, shell, thumbs, ui, work
 
 _state = {"shown": False, "recent": None, "then": None}
@@ -158,7 +158,8 @@ def draw(drawn):
     top = min(p.height / 2 + total / 2 + 10 * s, p.height - 66 * s) - (1 - arrive) * 14 * s
 
     p.icon("leaf", x, p.height - 52 * s, 30 * s)
-    p.text(x + 40 * s, p.height - 44 * s, "aratasi", 19, "ink", bold=True)
+    wide = p.text(x + 40 * s, p.height - 44 * s, "aratasi", 19, "ink", bold=True)
+    p.text(x + 50 * s + wide, p.height - 44 * s, "by " + brand.COMPANY, 13, "quiet")
     right = x + w
     night = look.is_night()
     drawn.sign("home.night", right - 34 * s, p.height - 54 * s, 34 * s, "sun" if night else "moon",
@@ -189,11 +190,15 @@ def draw(drawn):
     p.text(left + each / 2, y + 20 * s, "Start on your own", 13, "quiet", align='CENTER', width=each - 20 * s)
 
     if not files:
-        drawn.button("home.open", x - 12 * s, y - 60 * s, 170 * s, 38 * s, "Open a project", _dialog, icon="page", align='LEFT')
+        drawn.button("home.open", x - 12 * s, y - 60 * s, 170 * s, 38 * s, "Open a scene", _dialog, icon="page", align='LEFT')
+        drawn.button("home.folder", x + 158 * s, y - 60 * s, 170 * s, 38 * s, "Open a folder", _folder, icon="folder_sign", align='LEFT',
+                     tip="See everything in it beside your scene")
         return
     y -= 46 * s
     p.text(x, y, "Go on with", 17, "ink", bold=True)
-    drawn.button("home.open", x + w - 160 * s, y - 11 * s, 160 * s, 34 * s, "Open a project", _dialog, icon="page", size=13.5)
+    drawn.button("home.open", x + w - 146 * s, y - 11 * s, 146 * s, 34 * s, "Open a scene", _dialog, icon="page", size=13.5)
+    drawn.button("home.folder", x + w - 296 * s, y - 11 * s, 146 * s, 34 * s, "Open a folder", _folder, icon="folder_sign", size=13.5,
+                 tip="See everything in it beside your scene")
     columns = max(int((w + gap) / (190 * s)), 1)
     width = (w - gap * (columns - 1)) / columns
     y -= 18 * s + file_h
@@ -218,6 +223,11 @@ def draw(drawn):
 
 def _dialog(_context):
     parts._open_dialog(lambda: bpy.ops.wm.open_mainfile('INVOKE_DEFAULT'))
+
+
+def _folder(context):
+    from . import tree
+    tree._pick_folder(context)
 
 
 def _card(drawn, id, x, y, w, h, title, words, icon, click):

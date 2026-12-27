@@ -18,7 +18,7 @@ from mathutils import Euler, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-from .. import stages
+from .. import project, stages
 from .base import ToolError, find_mesh, in_viewport, rounded, vector
 
 _FACING = {
@@ -123,9 +123,11 @@ def read_mesh(args):
     return "\n".join(lines)
 
 
-def _matcher(args, element, matrix):
+def _matcher(args, element, matrix, part=None):
     """A test for one element, from everything the request says about which are meant."""
     tests = []
+    if part is not None:
+        tests.append(lambda item: item.index in part if element == 'VERT' else all(v.index in part for v in item.verts))
     if "indices" in args:
         wanted = {int(i) for i in args["indices"]}
         tests.append(lambda item: item.index in wanted)
@@ -148,7 +150,7 @@ def _matcher(args, element, matrix):
         tests.append(lambda item: not item.is_manifold if element != 'FACE' else
                      any(not e.is_manifold for e in item.edges))
     if not tests and not args.get("all"):
-        raise ToolError("say which: all, indices, facing, box_min, box_max, near, boundary or non_manifold")
+        raise ToolError("say which: all, part, indices, facing, box_min, box_max, near, boundary or non_manifold")
     return lambda item: all(test(item) for test in tests)
 
 
@@ -166,7 +168,13 @@ def select_mesh(args):
         matrix = obj.matrix_world
         mesh = bmesh.from_edit_mesh(obj.data)
         _index(mesh)
-        matches = _matcher(args, element, matrix)
+        part = None
+        if "part" in args:
+            if args["part"] not in obj.vertex_groups:
+                raise ToolError("{:s} has no part called {!r}; its parts: {:s}".format(
+                    obj.name, args["part"], ", ".join(project.parts_of(obj)) or "none"))
+            part = project.points_of(obj, args["part"])
+        matches = _matcher(args, element, matrix, part)
         chosen = [item for item in _sequence(mesh, element) if not item.hide and matches(item)]
         if action == 'SET':
             for sequence in (mesh.faces, mesh.edges, mesh.verts):

@@ -14,7 +14,7 @@ import os
 import bpy
 from mathutils import Vector
 
-from .. import doctor, guide, lighting, materials, stages, state
+from .. import doctor, guide, lighting, materials, project, stages, state
 from ..ui_viewport import _BRUSHES
 from . import canvas, glyphs, handles, look, paint, shell, ui, work
 from .ui import io
@@ -23,6 +23,7 @@ HEADER = 60
 BENCH = 92
 MARGIN = 16
 SIDE = 136
+PANEL = 288
 ASSISTANT = 348
 
 # What the card did last, so that it does not jump while something is dragged.
@@ -45,10 +46,22 @@ def _scale(width, height):
     return canvas.scale(region) if region else 1.0
 
 
+def panel_shown():
+    """Whether the project list is open and on screen."""
+    return state.data["project_panel"] and shell.place() == 'SCENE' and not io_home() and io.open != "picture"
+
+
+def edge(width, s):
+    """Where the scene begins: beside the project list, unless that would leave too little of it."""
+    taken = (PANEL + MARGIN * 0.5) * s
+    room = width - taken - ((ASSISTANT + MARGIN) * s if assistant_shown() else 0)
+    return taken if panel_shown() and room > 560 * s else 0.0
+
+
 def free_area(width, height, s=None):
     """The part of the view that nothing covers, as ``(x, y, width, height)``."""
     s = s or _scale(width, height)
-    left = SIDE * s
+    left = edge(width, s) + SIDE * s
     right = width - ((ASSISTANT + MARGIN) * s if assistant_shown() else MARGIN * s)
     bottom = (BENCH + MARGIN * 2 + _strip_height()) * s
     return left, bottom, max(right - left, 100.0), max(height - bottom - HEADER * s, 100.0)
@@ -57,7 +70,7 @@ def free_area(width, height, s=None):
 def middle(drawn):
     """The line the bench and the notes are centred on."""
     right = drawn.p.width - ((ASSISTANT + MARGIN) * drawn.s if assistant_shown() else 0)
-    return right / 2 + (30 * drawn.s if assistant_shown() else 0)
+    return (edge(drawn.p.width, drawn.s) + right) / 2 + (30 * drawn.s if assistant_shown() else 0)
 
 
 # -----------------------------------------------------------------------------
@@ -133,11 +146,20 @@ def _redo():
         bpy.ops.ed.redo()
 
 
+def _place_for(name):
+    """The project's folder of that name, or the project itself, or nothing without a project."""
+    root = project.root()
+    inner = os.path.join(root, name)
+    return inner if root and os.path.isdir(inner) else root
+
+
 def save(_context):
     if bpy.data.filepath:
         shell.later(lambda: bpy.ops.wm.save_mainfile())
     else:
-        shell.later(lambda: bpy.ops.wm.save_as_mainfile('INVOKE_DEFAULT'))
+        folder = _place_for("Scenes")
+        options = {"filepath": os.path.join(folder, "Untitled.blend")} if folder else {}
+        shell.later(lambda: bpy.ops.wm.save_as_mainfile('INVOKE_DEFAULT', **options))
 
 
 def take_picture(context):
@@ -158,7 +180,7 @@ def stage_list(drawn):
     # Words over the scene: out of the way while the hands are busy.
     busy = io.dragging or any(not o.bl_idname.startswith("ARATASI") for o in context.window.modal_operators)
     p.fade = ui.ease("stages.fade", 0.25 if busy else 1.0, 12.0)
-    left, bottom, tall = MARGIN * s, top - len(work.STAGES) * step - 8 * s, len(work.STAGES) * step + 16 * s
+    left, bottom, tall = edge(p.width, s) + MARGIN * s, top - len(work.STAGES) * step - 8 * s, len(work.STAGES) * step + 16 * s
     p.sheet(left, bottom, 108 * s, tall, 18 * s, lift=0.6)
     drawn.block("stages", left, bottom, 108 * s, tall)
     for index, (key, label, tip) in enumerate(work.STAGES):
@@ -309,7 +331,7 @@ def bench(drawn):
     left, _bottom, width, _height = free_area(p.width, p.height, s)
     # Beside the bench are the objects on its left and the views on its right.
     before, after = io.zone("objects"), io.zone("view")
-    start = before.box[0] + before.box[2] + 10 * s if before else MARGIN * s + 146 * s
+    start = before.box[0] + before.box[2] + 10 * s if before else edge(p.width, s) + MARGIN * s
     end = after.box[0] - 10 * s if after else p.width - MARGIN * s - 100 * s - (ASSISTANT * s if assistant_shown() else 0)
     room = max(min(end - start, p.width), 380 * s)
     tile = min(78 * s, (room - gaps - 20 * s) / max(count, 1))
@@ -366,7 +388,7 @@ def _strip_height():
 def strip_box(drawn, width):
     """Paper for the strip. Returns where its content goes: ``x, y, width, height``."""
     p, s = drawn.p, drawn.s
-    x = min(max(middle(drawn) - width / 2, MARGIN * s), p.width - width - MARGIN * s)
+    x = min(max(middle(drawn) - width / 2, edge(p.width, s) + MARGIN * s), p.width - width - MARGIN * s)
     arrive = ui.appear("strip")
     y = (MARGIN + BENCH + 10) * s - (1 - arrive) * 14 * s
     p.fade = arrive
@@ -558,14 +580,15 @@ def _strip_light(drawn):
 # Corners of the bench
 
 def objects_button(drawn):
-    if io_home() or shell.place() != 'SCENE' or io.open == "picture":
+    if io_home() or shell.place() != 'SCENE' or io.open == "picture" or panel_shown():
         return
     p, s, context = drawn.p, drawn.s, drawn.context
+    from . import tree
     things = [o for o in context.view_layer.objects if work.is_thing(o)]
     x, y, w, h = MARGIN * s, MARGIN * s, 128 * s, 44 * s
-    hover = drawn.zone("objects", x, y, w, h, click=lambda c: io.toggle("objects"), tip="Everything in this project")
+    hover = drawn.zone("objects", x, y, w, h, click=tree.toggle, tip="Everything in the scene, and the files of your project")
     p.sheet(x, y, w, h, 16 * s, lift=0.6, color="hover" if hover else "paper")
-    p.text(x + 14 * s, y + 16.5 * s, "Things", 14, "ink", bold=True)
+    p.text(x + 14 * s, y + 16.5 * s, "Project", 14, "ink", bold=True)
     count = str(len(things))
     width = paint.text_width(count, round(13 * s, 1), True) + 15 * s
     p.rect(x + w - width - 11 * s, y + 11 * s, width, 22 * s, "tint", 11 * s)
@@ -646,53 +669,6 @@ def forget_sheets():
         del io.moving[key]
 
 
-def objects_sheet(drawn):
-    if io.open != "objects":
-        return
-    p, s, context = drawn.p, drawn.s, drawn.context
-    everything = list(context.view_layer.objects)
-    groups = (("Things", [o for o in everything if work.is_thing(o)]),
-              ("Lamps", [o for o in everything if o.type == 'LIGHT']),
-              ("Cameras", [o for o in everything if o.type == 'CAMERA']),
-              ("Other", [o for o in everything if not work.is_thing(o) and o.type not in {'LIGHT', 'CAMERA'}]))
-    groups = [(title, found) for title, found in groups if found]
-    columns, tile, high = 4, 92 * s, 96 * s
-    content = sum(30 * s + -(-len(found) // columns) * high for _title, found in groups) + 8 * s
-    height = min(max(content, 40 * s) + 62 * s, p.height * 0.68)
-    x, top, w = _sheet(drawn, MARGIN * s, (MARGIN + BENCH + 10) * s, columns * tile + 36 * s, height,
-                       title="Everything here" if everything else "Nothing here yet")
-    if not everything:
-        p.text(x + 4 * s, top - 14 * s, "Add a shape from the bench below.", 13.5, "quiet")
-        return
-    view_h = height - 62 * s
-    start = drawn.scrolled("objects.list", x, top - view_h + 12 * s, w, view_h, content)
-    y = start
-    from . import thumbs
-    for title, found in groups:
-        y -= 22 * s
-        drawn.heading(x + 6 * s, y, w, title)
-        y -= 8 * s
-        for index, obj in enumerate(found):
-            column = index % columns
-            if column == 0:
-                y -= high
-            left = x + 2 * s + column * tile
-            if y > start + view_h or y + high < start - content - high:
-                continue
-            chosen = obj.select_get()
-            hidden = not obj.visible_get()
-            texture = thumbs.of(obj, int(56 * s)) if work.is_thing(obj) else None
-            icon = None if texture is not None else {'LIGHT': "lamp", 'CAMERA': "camera", 'FONT': "words"}.get(obj.type, "box")
-            hover = drawn.tile("thing." + obj.name, left, y + 2 * s, tile - 4 * s, high - 4 * s, obj.name,
-                               lambda c, obj=obj: _choose(c, obj), texture=texture, icon=icon, on=chosen,
-                               enabled=True, tip="")
-            if hover or hidden or io.hover == "hide." + obj.name:  # Also while the pointer is on the eye itself.
-                drawn.sign("hide." + obj.name, left + tile - 31 * s, y + high - 32 * s, 24 * s, "eye_off" if hidden else "eye",
-                           lambda c, obj=obj: _hide(obj), style='PAPER' if chosen else 'QUIET',
-                           tip="Show it" if hidden else "Hide it")
-    drawn.scrolled_end()
-
-
 def _choose(context, obj):
     if not obj.visible_get():
         obj.hide_set(False)
@@ -768,11 +744,13 @@ def _all_tools(context):
 
 def _here(context, on_thing):
     """What the right button offers: a title and rows of id, word, icon, action."""
+    from . import tree
     if context.mode == 'EDIT_MESH':
         return "Chosen points", [
             ("all", "Choose everything", "check", lambda c: ui.run("mesh.select_all", action='SELECT')),
             ("grow", "Choose what is connected", "points", lambda c: ui.run("mesh.select_linked")),
             None,
+            ("name", "Name these points", "tag", tree.name_points),
             ("fill", "Close with a side", "plus", lambda c: ui.run("mesh.edge_face_add")),
             ("merge", "Join into one point", "drop", lambda c: ui.run("mesh.merge", type='CENTER')),
             None,
@@ -789,6 +767,8 @@ def _here(context, on_thing):
                      ("sculpt", "Sculpt it", "ball", lambda c: work.go(c, 'SCULPT')),
                      ("paint", "Paint it", "ball", lambda c: work.go(c, 'PAINT'))]
         return obj.name, rows + [
+            None, ("point", "Point the assistant at it", "spark", lambda c: tree._point(tree.target_of(obj))),
+            ("rename", "Rename", "pen", tree.rename_chosen),
             None, ("hide", "Hide", "eye", _hide_chosen), ("delete", "Delete", "bin", work.delete_selection),
             ("every", "More…", "more", _every_command("VIEW3D_MT_object_context_menu"))]
     rows = [("find", "Add or find anything", "search", _find),

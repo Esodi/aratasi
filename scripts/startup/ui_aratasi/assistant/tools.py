@@ -19,8 +19,8 @@ import traceback
 import bpy
 from mathutils import Vector
 
-from .. import doctor, guide, lighting, materials, motion, quality, stages
-from . import commands, maths, meshes, nodes, precision, sculpting, views
+from .. import doctor, guide, lighting, materials, motion, project, quality, stages
+from . import commands, files, maths, meshes, nodes, precision, sculpting, skills, views
 from .base import ToolError, find as _find, one_line, rounded as _rounded, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -197,11 +197,11 @@ TOOLS = [
          "name": _TEXT, "element": _ELEMENT, "selected_only": {"type": "boolean"}, "offset": _INTEGER,
          "limit": _INTEGER, "points": _POINTS}, ["name"])},
     {"name": "select_mesh", "description": (
-        "Choose parts of a mesh by description, ready for mesh commands: facing (within angle degrees), inside a "
+        "Choose parts of a mesh by description, ready for mesh commands: by the name of a part, facing (within angle degrees), inside a "
         "box (box_min, box_max), near a point within radius, by indices, open boundary, non_manifold, or all. "
         "Conditions combine. grow widens the selection by that many steps."),
      "parameters": _object({
-         "name": _TEXT, "element": _ELEMENT, "action": _choice('SET', 'ADD', 'REMOVE'), "all": {"type": "boolean"},
+         "name": _TEXT, "element": _ELEMENT, "action": _choice('SET', 'ADD', 'REMOVE'), "all": {"type": "boolean"}, "part": _TEXT,
          "indices": _list(_INTEGER), "facing": _choice("+X", "-X", "+Y", "-Y", "+Z", "-Z"), "angle": _NUMBER,
          "box_min": _THREE, "box_max": _THREE, "near": _THREE, "radius": _NUMBER, "boundary": {"type": "boolean"},
          "non_manifold": {"type": "boolean"}, "grow": _INTEGER}, ["name"])},
@@ -237,6 +237,21 @@ TOOLS = [
              "from_node": _TEXT, "from_output": _TEXT, "to_node": _TEXT, "to_input": _TEXT},
              ["from_node", "from_output", "to_node", "to_input"])),
          "remove": _NAMES}, ["target"])},
+    {"name": "name_part", "description": (
+        "Give the points that are selected now (select_mesh) a name, such as 'handle' or 'left ear', so that you and the "
+        "person can point at that part of the object later."),
+     "parameters": _object({"name": _TEXT, "part": _TEXT}, ["name", "part"])},
+    {"name": "list_files", "description": (
+        "The names of the files and folders in the person's project folder: scenes, 3D models, pictures and finished "
+        "pictures. folder shows only what is in that one."),
+     "parameters": _object({"folder": _TEXT})},
+    {"name": "bring_file", "description": (
+        "Put a file of the project folder into the scene: the things of another scene, a 3D model, a drawing, or a picture as "
+        "an upright panel. file is its name as list_files gives it."),
+     "parameters": _object({"file": _TEXT}, ["file"])},
+    {"name": "read_skill", "description": (
+        "Read a short guide on doing one kind of work well. Do so before work of that kind if it was not sent to you."),
+     "parameters": _object({"skill": _choice(*skills.known())}, ["skill"])},
     {"name": "undo", "description": "Take back your own last changes in this request, one step per change.",
      "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
@@ -252,7 +267,7 @@ _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
 READ_ONLY = {"get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
-             "select_mesh", "measure", "calculate"}
+             "select_mesh", "measure", "calculate", "list_files", "read_skill"}
 
 
 def needs_approval(name, ask_first, arguments=None):
@@ -268,6 +283,8 @@ def needs_approval(name, ask_first, arguments=None):
     if name == "set_settings" and commands.points_at_files(arguments.get("changes")):
         return True
     if name == "edit_nodes" and nodes.reads_files(arguments):
+        return True
+    if name == "bring_file" and files.asks(arguments):
         return True
     return ask_first and name not in READ_ONLY
 
@@ -363,6 +380,9 @@ def _get_scene(_args):
             line += ", {:s} power {:.0f}".format(obj.data.type, obj.data.energy)
         if obj.modifiers:
             line += ", modifiers " + "/".join(m.type for m in obj.modifiers)
+        named = project.parts_of(obj)
+        if named:
+            line += ", parts " + "/".join(one_line(part) for part in named[:30])
         if motion.pose_frames(obj):
             line += ", poses at frames {!s}".format(motion.pose_frames(obj)[:40])
         lines.append(line)
@@ -390,6 +410,21 @@ def _resize(obj, size):
     bpy.context.view_layer.update()
     current = obj.dimensions
     obj.scale = [s * (t / c) if c > 1e-6 and t > 0 else s for s, t, c in zip(obj.scale, size, current)]
+
+
+def _sunk(obj):
+    """Said when something new stands a little way inside what is below it, which a model cannot see."""
+    low, high = motion._bounds(obj)
+    for other in bpy.context.scene.objects:
+        if other == obj or other.type != 'MESH' or lighting.FLOOR_TAG in other:
+            continue
+        under, over = motion._bounds(other)
+        depth = over.z - low.z
+        within = all(under[i] <= low[i] + 1e-4 and high[i] <= over[i] + 1e-4 for i in (0, 1))
+        if within and under.z - 1e-4 <= low.z and 1e-3 < depth < (high.z - low.z) * 0.5:
+            return ". NOTE: its bottom is {:.3g} m inside {:s}, whose top is z {:g}. If it should stand on that, set its z to {:g}".format(
+                depth, other.name, round(over.z, 4), round(obj.location.z + depth, 4))
+    return ""
 
 
 def _add_object(args):
@@ -425,10 +460,15 @@ def _add_object(args):
         _resize(obj, args["size"])
     if "rotation" in args:
         obj.rotation_euler = [math.radians(a) for a in _vector(args["rotation"], "rotation")]
+    where = ""
+    if obj.type == 'MESH':
+        bpy.context.view_layer.update()
+        heights = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
+        where = ", bottom z {:g}, top z {:g}".format(round(min(heights), 4), round(max(heights), 4)) + _sunk(obj)
     if obj.name != name and args.get("name"):
         return ("added {0:s}: there already was a {1:s}, so the new one has another name. If you meant the one that was "
                 "there, remove {0:s} with delete_objects and change {1:s}").format(obj.name, name)
-    return "added {:s}".format(obj.name)
+    return "added {:s}{:s}".format(obj.name, where)
 
 
 def _create_mesh(args):
@@ -732,11 +772,13 @@ _RUN = {
     "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes,
     "measure": precision.measure, "calculate": precision.calculate, "place": precision.place,
     "create_surface": precision.create_surface,
+    "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
+    "read_skill": lambda args: skills.read(args["skill"]),
     # The conversation counts its own steps and takes them back: see agent.Session.
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def prepare(name, arguments):
@@ -822,6 +864,9 @@ def describe(name, arguments):
         "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "measure": "Measuring",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
+        "name_part": "Naming a part of", "list_files": "Looking at the project's files",
+        "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
+        "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
     }[name]
     if name in {"delete_objects", "set_material"}:
         names = args.get("names", [])

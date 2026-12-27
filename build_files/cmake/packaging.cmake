@@ -4,10 +4,10 @@
 
 string(TIMESTAMP CURRENT_YEAR "%Y")
 
-set(PROJECT_DESCRIPTION  "Blender is the free and open source 3D creation suite software.")
+set(PROJECT_DESCRIPTION  "aratasi is a free and open source 3D creation suite by Xplosion Studio, based on Blender.")
 set(PROJECT_COPYRIGHT    "Copyright (C) 2001-${CURRENT_YEAR} Blender Authors")
 set(PROJECT_CONTACT      "https://github.com/Esodi/aratasi")
-set(PROJECT_VENDOR       "Aratasi")
+set(PROJECT_VENDOR       "Xplosion Studio")
 
 set(MAJOR_VERSION ${BLENDER_VERSION_MAJOR})
 set(MINOR_VERSION ${BLENDER_VERSION_MINOR})

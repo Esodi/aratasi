@@ -85,6 +85,12 @@ def steps():
     check("a good one is not", not failed and "WARNING" not in text, text)
     text, _image, failed = tools.run("animate", {"name": "Ball"})
     check("neither a motion nor poses is an error", failed and "BOUNCE" in text, text)
+    text, _image, failed = tools.run("add_object", {
+        "shape": "CYLINDER", "name": "Mug", "size": [0.1, 0.1, 0.1], "location": [5, 0.5, 1.03]})
+    check("a mug that sinks into the table is told where to stand", "inside Table" in text and "z to 1.05" in text, text)
+    text, _image, failed = tools.run("add_object", {
+        "shape": "CYLINDER", "name": "Glass", "size": [0.1, 0.1, 0.1], "location": [5, -0.5, 1.05]})
+    check("one that stands on it is not", "NOTE" not in text and "bottom z 1," in text, text)
     text, _image, failed = tools.run("add_object", {"shape": "SPHERE", "name": "Ball"})
     check("a second thing of the same name is told", "already was a Ball" in text, text)
 

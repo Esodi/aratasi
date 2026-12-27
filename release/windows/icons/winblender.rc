@@ -24,9 +24,9 @@ BEGIN
     BEGIN
       VALUE "FileVersion", BLEN_VER_RC_STR
       VALUE "ProductVersion", "1.0.0"
-      VALUE "CompanyName", "Aratasi"
+      VALUE "CompanyName", "Xplosion Studio"
       VALUE "FileDescription", "Aratasi"
-      VALUE "LegalCopyright", "GPLv3 (Blender Foundation)"
+      VALUE "LegalCopyright", "GPLv3 (Xplosion Studio, Blender Authors)"
       VALUE "OriginalFilename", "aratasi.exe"
       VALUE "ProductName", "Aratasi"
     END

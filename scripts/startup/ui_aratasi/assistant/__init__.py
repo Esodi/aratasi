@@ -16,7 +16,7 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from .. import column, hooks, state
-from . import agent, checkpoints, keystore, providers, tools, views
+from . import agent, checkpoints, files, keystore, providers, skills, tools, views
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
@@ -36,7 +36,7 @@ def reset():
 
 
 def _system_prompt():
-    return agent.SYSTEM.format(version="{:d}.{:d}".format(*bpy.app.version[:2]))
+    return agent.SYSTEM.format(version="{:d}.{:d}".format(*bpy.app.version[:2]), skills=skills.overview())
 
 
 def make_provider():
@@ -77,6 +77,15 @@ def _start_timer():
         bpy.app.timers.register(_tick, first_interval=0.25)
 
 
+def _stage():
+    """The stage of the work that is open, whichever interface shows it."""
+    try:
+        from ..studio import shell
+        return shell.stage(bpy.context)
+    except (AttributeError, RuntimeError):
+        return ""
+
+
 def send(text):
     """Start a request. Returns an error sentence, or an empty string."""
     problem = problem_before_sending()
@@ -90,12 +99,22 @@ def send(text):
     elif current.restart:
         current.start_over(make_provider())
     notes = []
+    fitting = skills.choose(text, _stage(), current.skills)
+    pointing = files.note(text)
+    if pointing:
+        notes.append(pointing)
     if views.reference["path"]:
         notes.append("(A reference picture is attached: look with view REFERENCE.)")
     if state.data["assistant_provider"] == 'ollama':
         # Small models tend to begin without looking, and then add what is there already.
         notes.append("(The scene right now, so use these names:\n{:s})".format(tools.run("get_scene", {})[0][:6000]))
-    current.ask(text, note="\n".join(notes))
+    # Last, and marked off: a guide is about how to work, not about what is wanted.
+    notes += ["<skill name=\"{:s}\">\n{:s}\n</skill>".format(skill.key, skill.text) for skill in fitting]
+    if current.ask(text, note="\n".join(notes)):
+        current.skills.update(skill.key for skill in fitting)
+        if fitting:
+            current.log.append(("action", "Working by the guide for {:s}".format(
+                " and ".join(skill.title.lower() for skill in fitting))))
     _start_timer()
     return ""
 

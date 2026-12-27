@@ -465,7 +465,7 @@ class ARATASI_OT_studio_save_picture(bpy.types.Operator):
 
 def _suggested(folder=None):
     name = os.path.basename(bpy.data.filepath).removesuffix(".blend") or "Picture"
-    folder = folder or os.path.dirname(bpy.data.filepath) or os.path.join(os.path.expanduser("~"), "Pictures")
+    folder = folder or parts._place_for("Renders") or os.path.dirname(bpy.data.filepath) or os.path.join(os.path.expanduser("~"), "Pictures")
     path = os.path.join(folder, name + ".png")
     number = 2
     while os.path.exists(path):

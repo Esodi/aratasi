@@ -13,6 +13,7 @@ from .materials import hex_color
 
 # Of aratasi itself; bpy.app.version is that of the core it is built on.
 VERSION = "1.0.0"
+COMPANY = "Xplosion Studio"  # Who makes aratasi. What it is built on keeps its own authors: see About.
 
 SUMI = "#111619"  # Ink: the darkest surfaces and text on green.
 PANEL = "#161D21"

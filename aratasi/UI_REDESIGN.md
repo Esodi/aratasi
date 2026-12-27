@@ -150,6 +150,8 @@ settings that matter.
 - It can be pinned to an edge for people who prefer a fixed place.
 
 ### 3.4 Objects drawer (bottom left)
+*Built differently: since 2026-12-27 this is the project list, a tree of the scene and of a folder of files.*
+
 Replaces the object tree. The button shows a count. It opens a sheet of picture tiles grouped as Things, Lights
 and Cameras, each with a name and an eye. Collections appear, as "Groups", only once the user has made one.
 

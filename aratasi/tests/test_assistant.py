@@ -294,10 +294,22 @@ def every_tool():
         ("calculate", {"formulas": ["1/3"]}),
         ("place", {"name": "Ball", "z": {"mine": "MIN", "offset": 0}}),
         ("create_surface", {"name": "Tube", "profile": [[0.1, 0], [0.1, 1]]}),
+        ("select_mesh", {"name": "Cube", "facing": "+Z"}),
+        ("name_part", {"name": "Cube", "part": "top"}),
+        ("list_files", {}),
+        ("bring_file", {"file": "cup.obj"}),
+        ("read_skill", {"skill": "modeling"}),
     )
+    from ui_aratasi import project, state
+    folder = os.path.join(common.out_folder(), "tool files")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "cup.obj"), "w", encoding="utf-8") as handle:
+        handle.write("o cup\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    project.open_folder(folder)
     for name, arguments in calls:
         text, _image, failed = tools.run(name, arguments)
         check("tool " + name, not failed, text)
+    state.data["project_folder"] = ""
     scene = bpy.context.scene
     check("every tool is covered",
           {name for name, _ in calls} | {"look", "sculpt"} == {t["name"] for t in tools.TOOLS})

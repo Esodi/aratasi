@@ -16,6 +16,9 @@ DEFAULTS = {
     "first_run_done": False,
     "project": "FURNITURE",  # What the person said they want to make first.
     "guide": True,
+    "project_folder": "",  # The folder whose files are listed beside the scene.
+    "project_panel": False,  # Whether that list is open.
+    "show_names": False,  # Whether everything in the scene has its name written over it.
     "use_gpu": True,
     "keys": "CLASSIC",
     "quality": "GOOD",

@@ -17,7 +17,7 @@ import time
 
 import bpy
 
-from .. import assistant, progress, state
+from .. import assistant, progress, project, state
 from ..assistant import checkpoints, keystore, providers, views
 from . import look, paint, parts, shell, ui
 from .ui import io
@@ -25,6 +25,7 @@ from .ui import io
 _read = {"call": ""}  # The question whose script was scrolled through to its end.
 _local = {"models": None}
 _problem = {"text": ""}
+_names = {"typed": None, "since": 0.0, "found": []}  # What the letters after an @ may mean.
 
 _IDEAS = {
     'HOME': ("Make a wooden stool with three legs", "Build a small lighthouse on a rock", "Make a coffee mug with my name on it"),
@@ -55,6 +56,79 @@ def ask(context, text):
             home.hide()
     io.scrolls.pop("talk", None)
     io.scrolls["talk:end"] = True
+
+
+def open_column():
+    if not state.data["assistant_enabled"]:
+        parts._toggle_assistant(None)
+
+
+def point_at(target):
+    """Put a name into the box, ready for the words about it."""
+    open_column()
+    manager = bpy.context.window_manager
+    words = manager.aratasi_prompt.rstrip()
+    ui.begin_typing("talk.prompt", (words + " " if words else "") + "@" + target.label + " ")
+    ui.io.selected_all = False
+
+
+def _pointing():
+    """What is being typed after an @, or None."""
+    if io.focus != "talk.prompt" or io.selected_all:
+        return None
+    match = re.search(r"(?:^|(?<=[\s(,]))@([^@\n]{0,60})$", io.text[:io.caret])
+    return match.group(1) if match else None
+
+
+def _suggested():
+    typed = _pointing()
+    if typed is None:
+        return []
+    if _names["typed"] != typed or time.monotonic() - _names["since"] > 2.0:
+        _names.update(typed=typed, since=time.monotonic(), found=project.suggestions(typed))
+    return _names["found"]
+
+
+def _take(target):
+    """Finish the name that is being typed."""
+    typed = _pointing()
+    if typed is None:
+        return
+    before = io.text[:io.caret - len(typed)] + target.label + " "
+    io.text, io.caret = before + io.text[io.caret:].lstrip(), len(before)
+    bpy.context.window_manager.aratasi_prompt = io.text
+
+
+def _pick_first():
+    found = _suggested()
+    if found:
+        _take(found[0])
+    return bool(found)
+
+
+def _suggestions(drawn, x, y, w):
+    """What the letters after an @ may mean, above the box."""
+    found = _suggested()
+    if not found:
+        return
+    p, s = drawn.p, drawn.s
+    line = 32 * s
+    h = len(found) * line + 34 * s
+    p.layer()
+    p.sheet(x, y + 6 * s, w, h, 14 * s)
+    drawn.block("talk.names", x, y + 6 * s, w, h)
+    at = y + h - 16 * s
+    p.text(x + 14 * s, at, "Point at (Enter takes the first)", 12, "quiet", bold=True)
+    for index, target in enumerate(found):
+        at -= line
+        hover = drawn.zone("talk.name{:d}".format(index), x + 5 * s, at - 5 * s, w - 10 * s, line - 2 * s,
+                           click=lambda c, target=target: _take(target))
+        if hover or index == 0:
+            p.rect(x + 5 * s, at - 5 * s, w - 10 * s, line - 2 * s, "hover" if hover else "well", 9 * s)
+        p.icon(target.icon, x + 13 * s, at + 2 * s, 16 * s)
+        kind = paint.text_width(target.words, round(11.5 * s, 1)) + 16 * s
+        p.text(x + 38 * s, at + 5 * s, target.label, 13.5, "ink", width=w - 50 * s - kind)
+        p.text(x + w - 14 * s, at + 5 * s, target.words, 11.5, "quiet", align='RIGHT')
 
 
 def _code_lines(code, size, width):
@@ -102,12 +176,13 @@ def column(drawn):
         drawn.sign("talk.new", right - 130 * s, top - 46 * s, 30 * s, "plus", lambda c: bpy.ops.aratasi.assistant_new(),
                    tip="Start a new conversation")
 
-    floor = _prompt(drawn, inner - 6 * s, bottom + 12 * s, width + 12 * s, current)
+    box = floor = _prompt(drawn, inner - 6 * s, bottom + 12 * s, width + 12 * s, current)
     if current is not None and current.status == "approval" and current.pending:
         floor = _question(drawn, inner - 6 * s, floor + 10 * s, width + 12 * s, top - 130 * s, current)
     elif current is not None and current.busy:
         floor = _working(drawn, inner, floor + 6 * s, width, current)
     _messages(drawn, x + 6 * s, floor + 8 * s, w - 12 * s, top - 58 * s - floor - 8 * s, inner, width, current)
+    _suggestions(drawn, inner - 6 * s, box, width + 12 * s)
 
 
 def _working(drawn, x, y, w, current):
@@ -283,13 +358,15 @@ def _prompt(drawn, x, y, w, current):
     def keep():
         context.window_manager.aratasi_prompt = ""
     hover = drawn.zone("talk.prompt", x, y, w, h, click=lambda c: ui.begin_typing("talk.prompt", c.window_manager.aratasi_prompt))
-    drawn.fields["talk.prompt"] = ui.Field("talk.prompt", commit, keep, lambda t: setattr(context.window_manager, "aratasi_prompt", t))
+    drawn.fields["talk.prompt"] = ui.Field("talk.prompt", commit, keep, lambda t: setattr(context.window_manager, "aratasi_prompt", t),
+                                           aside=lambda t: setattr(bpy.context.window_manager, "aratasi_prompt", t), pick=_pick_first,
+                                           list=lambda id: id.startswith("talk.name"))
     p.rect(x, y, w, h, "paper" if typing else ("hover" if hover else "well"), 16 * s, edge="accent" if typing else "line",
            edge_width=(2 if typing else 1) * s)
     base = y + h - 12 * s - size
     left = x + 38 * s
     if not text:
-        p.text(left, base + 2 * s, "What would you like?", 14, "quiet", width=room)
+        p.text(left, base + 2 * s, "What would you like? @ to point", 14, "quiet", width=room)
     first = max(len(lines) - visible, 0)
     if typing:
         # Which line the caret is on.
@@ -388,7 +465,8 @@ def setup_sheet(drawn):
     online = state.data["assistant_provider"] != 'ollama'
     models = [(key, label, text) for key, label, text in providers.ANTHROPIC_MODELS] if online else \
         [(name, name, "") for name in _local_models()]
-    note = "What you type, details of your scene and pictures it takes of it go to Anthropic, billed to your account there." if online else \
+    note = "What you type, details of your scene, names of files in your project folder and pictures it takes of the scene go to " \
+        "Anthropic, billed to your account there." if online else \
         "Stays on this computer. Free, but small models make more mistakes."
     w = 380 * s
     line = 44 * s

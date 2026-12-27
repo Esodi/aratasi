@@ -238,7 +238,13 @@ class ARATASI_OT_studio_shield(bpy.types.Operator):
     bl_options = {'INTERNAL'}
 
     def invoke(self, context, event):
-        return {'PASS_THROUGH'} if _over_control(context, event) is None else {'FINISHED'}
+        zone = _over_control(context, event)
+        if zone is None:
+            return {'PASS_THROUGH'}
+        if event.type == 'RIGHTMOUSE' and zone.menu is not None:
+            zone.menu(context, event.mouse_region_x, event.mouse_region_y)
+            redraw()
+        return {'FINISHED'}
 
 
 # -----------------------------------------------------------------------------
@@ -302,10 +308,16 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
                     redraw()
                     return {'RUNNING_MODAL'}
                 field = io.fields.get(io.focus)
-                if field is not None and field.list:
+                if field is not None and (field.list(zone.id if zone else "") if callable(field.list) else field.list):
                     if zone is not None and zone.id != "away":
                         return {'PASS_THROUGH'}  # The button does its own thing, and ends the typing.
                     self._end(context, commit=False)
+                    return {'FINISHED', 'PASS_THROUGH'}
+                if field is not None and field.aside is not None:
+                    field.aside(io.text)
+                    ui.stop_typing()
+                    ARATASI_OT_studio_type._running = False
+                    redraw()
                     return {'FINISHED', 'PASS_THROUGH'}
                 self._end(context, commit=True)
                 return {'FINISHED', 'PASS_THROUGH'}
@@ -320,6 +332,9 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
             return self._end(context, commit=False)
         if kind in {'RET', 'NUMPAD_ENTER', 'TAB'}:
             field = io.fields.get(io.focus)
+            if field is not None and field.pick is not None and field.pick():
+                redraw()
+                return {'RUNNING_MODAL'}
             if field is not None and field.keep and kind != 'TAB':
                 text = io.text
                 io.text, io.caret, io.selected_all = "", 0, False

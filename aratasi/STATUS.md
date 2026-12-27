@@ -24,6 +24,22 @@ brings it back. Press **Set up** (or the gear) and choose one:
 
 Type what you want and press Enter. The camera button gives it a picture to model from.
 
+### Pointing at things
+
+Type `@` in the box and a few letters: a list shows what they may mean, and Enter takes the first. The `@` beside a
+name in the **Project** list and *Point the assistant at it* under the right button do the same. Whatever is chosen in
+the scene is told to it as well, so "make this wider" works.
+
+It sees the names of files in the folder you opened, and nothing outside that folder. A file you point at is brought in
+without asking; any other file only after your yes. With Claude, those names go online with your request.
+
+### Skills
+
+`scripts/startup/ui_aratasi/assistant/skills` has a guide each for modeling, sculpting, animating, materials, lighting
+and pictures, and 3D printing. aratasi picks the one or two that fit your words and the stage you are on, and sends them
+with the request, so a small model gets them without having to ask. The conversation says which guide it works by. To
+change how it works, edit the text. To add a skill, add a file that begins the same way.
+
 ### What it can do now
 
 - Every command and every setting, so anything you can do by hand it can attempt.
@@ -90,8 +106,8 @@ those are compiled: they change with the next build. Changes are listed in `arat
 - The cloud build succeeded (1 hour 40 minutes): https://github.com/Esodi/aratasi/actions/runs/51953739067
 - It was built from what GitHub had (the rename and the build workflow). I added the new interface and the
   graphics card kernels (from the official Blender 5.2.6) to the copy on your PC.
-- On a test copy with everything above: load check passed, actions 117, assistant 287, wording 13, plain screens 17,
-  sculpting and undo 51, and the new studio 178 in four parts, all passed. The studio's tests use a simulated mouse
+- On a test copy with everything above: actions 117, assistant 296, project and skills 95, movements 24, wording 13,
+  plain screens 17, sculpting and undo 51, and the studio 240 in five parts, all passed. The studio's tests use a simulated mouse
   and keyboard in a real window, also at 1100 by 700.
 - Earlier, a local model (gemma4) did a real request correctly, and a small CUDA render ran on the RTX 3060.
 - **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last
@@ -103,7 +119,9 @@ those are compiled: they change with the next build. Changes are listed in `arat
 ## What you get
 
 - **The studio**: one scene that fills the window, with your things on a flat grid floor like Blender's. No bars, no tabs along the top, no
-  tiled editors, no object tree.
+  tiled editors.
+- **The project list** (button **Project**, bottom left): the scene and the files of your project folder in one tree,
+  much like the file list of a code editor.
 - **Six stages on the left**: Build, Sculpt, Paint, Light, Animate, Finish. Each puts its own tools on the bench at
   the bottom.
 - **A card beside the thing you click**, with its size, material and a few switches. *More* makes it longer.

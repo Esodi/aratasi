@@ -75,7 +75,7 @@ def strip(drawn):
     w = min(free[2] - 20 * s, 980 * s)
     h = HEIGHT * s
     arrive = ui.appear("strip")
-    x = min(max(parts.middle(drawn) - w / 2, parts.MARGIN * s), p.width - w - parts.MARGIN * s)
+    x = min(max(parts.middle(drawn) - w / 2, parts.edge(p.width, s) + parts.MARGIN * s), p.width - w - parts.MARGIN * s)
     y = (parts.MARGIN + parts.BENCH + 10) * s - (1 - arrive) * 14 * s
     p.fade = arrive
     p.sheet(x, y, w, h, 18 * s, lift=0.7)
