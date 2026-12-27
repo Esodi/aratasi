@@ -142,9 +142,10 @@ TOOLS = [
         "goes from side to side, FLOAT rises and sinks, SHAKE trembles, GROW appears. It is sized to the object by "
         "itself; height in metres changes that. For any other movement give poses: each has a frame and any of location, "
         "rotation, size, and style says how it goes between them. 24 frames are one second. Distances must fit the "
-        "object: a ball 1 m wide has to move about 1 m to be seen moving."),
+        "object: a ball 1 m wide has to move about 1 m to be seen moving. If it is made of several objects, name the one "
+        "in the middle and give the names of all the others in together: they are tied to it, stay in place and go along."),
      "parameters": _object({
-         "name": _TEXT, "motion": _choice(*motion.READY_MADE), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER,
+         "name": _TEXT, "together": _NAMES, "motion": _choice(*motion.READY_MADE), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER,
          "style": _choice('STEADY', 'SMOOTH', 'BOUNCY'),
          "poses": {"type": "array", "items": _object({
              "frame": _INTEGER, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR}, ["frame"])},
@@ -364,7 +365,9 @@ def _get_scene(_args):
     lines = []
     for obj in list(scene.objects)[:200]:
         line = "{:s} [{:s}] at {!s} size {!s}".format(
-            obj.name, obj.type, _rounded(obj.location), _rounded(obj.dimensions))
+            obj.name, obj.type, _rounded(obj.matrix_world.translation), _rounded(obj.dimensions))
+        if obj.parent:
+            line += ", tied to " + one_line(obj.parent.name)
         if obj.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}:
             # Said outright: working it out from the centre and the size is where small models slip.
             heights = [(obj.matrix_world @ Vector(corner)).z for corner in obj.bound_box]
@@ -515,7 +518,10 @@ def _update_object(args):
     stages.set_mode('OBJECT')
     before = _standing(obj)
     if "location" in args:
-        obj.location = _vector(args["location"], "location")
+        if obj.parent:  # Where it is to be seen, not where it is beside what it is tied to.
+            precision.shift(obj, Vector(_vector(args["location"], "location")) - obj.matrix_world.translation)
+        else:
+            obj.location = _vector(args["location"], "location")
     if "rotation" in args:
         obj.rotation_mode = 'XYZ'
         obj.rotation_euler = [math.radians(a) for a in _vector(args["rotation"], "rotation")]
@@ -676,7 +682,21 @@ def _animate(args):
     obj = _find(args["name"])
     if not args.get("poses") and "motion" not in args:
         raise ToolError("give motion, such as BOUNCE or SPIN, or poses")
+    others = [other for other in (_find(name) for name in args.get("together", ())) if other != obj]
+    if any(obj == child or obj in child.children_recursive for child in others):
+        raise ToolError("{:s} is tied to one of those already; name that one instead".format(obj.name))
     stages.set_mode('OBJECT')
+    if others:
+        motion.tie(obj, others)
+    said = _moved_by(obj, args)
+    behind = motion.left_behind(obj)
+    if behind:
+        said += " NOTE: {:s} touch it and stay behind. If they belong to it, call animate again the same way, with together: {:s}".format(
+            ", ".join(one_line(o.name) for o in behind[:20]), json.dumps([o.name for o in behind[:20]], ensure_ascii=False))
+    return said
+
+
+def _moved_by(obj, args):
     if "motion" in args:
         return _ready_made(obj, args)
     if obj.rotation_mode in {'QUATERNION', 'AXIS_ANGLE'} and any("rotation" in p for p in args["poses"]):
@@ -807,6 +827,18 @@ def prepare(name, arguments):
     return arguments, ignored
 
 
+_MAY_TIE = {"run_python", "run_command", "set_settings"}
+
+
+def astray_text(names):
+    """What to do about things that jumped when they were tied to another."""
+    parent = motion.strays[names[0]][0]
+    names = [name for name in names if motion.strays[name][0] == parent]
+    return ("tying {:s} to {:s} moved or resized them, because setting a parent does that. To put them back where they were and tie "
+            "them properly, call animate with name {:s} and together {:s}.").format(
+                ", ".join(one_line(name) for name in names), one_line(parent), one_line(parent), json.dumps(names, ensure_ascii=False))
+
+
 def execute(name, arguments):
     """``(text, image or None, is_error, may_have_changed_something_before_failing)``."""
     try:
@@ -816,6 +848,7 @@ def execute(name, arguments):
     try:
         # Sizes and positions of just-changed objects are stale until this.
         bpy.context.view_layer.update()
+        before = motion.placed() if name in _MAY_TIE else None
         result = _RUN[name](arguments)
     except ToolError as ex:
         # Most tools check everything before they touch anything.
@@ -824,6 +857,9 @@ def execute(name, arguments):
         traceback.print_exc()
         return "{:s}: {!s}".format(type(ex).__name__, ex), None, True, True
     text, image = result if isinstance(result, tuple) else (result, None)
+    jumped = motion.astray(before) if before is not None else []
+    if jumped:
+        text += "\nWARNING: " + astray_text(jumped)
     if ignored:
         text += " (this tool has no {:s}, ignored)".format(", ".join(ignored))
     return text, image, False, False
@@ -876,6 +912,8 @@ def describe(name, arguments):
     text = (words + " " + target).strip()
     if name == "animate" and args.get("motion"):
         text += " ({:s})".format(one_line(args["motion"]).lower())
+    if name == "animate" and isinstance(args.get("together"), list) and args["together"]:
+        text += " with " + ", ".join(one_line(n) for n in args["together"][:20])
     if name == "update_object":
         changes = [key.replace("_", " ") for key in args if key != "name"]
         if changes:

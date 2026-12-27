@@ -17,7 +17,8 @@ Make it look right:
 - style: SMOOTH for living and heavy things, STEADY for wheels, belts and endless turns, BOUNCY for toys and signs.
 - Rolling: a wheel turns 360 degrees for every 3.14 times its diameter it moves on.
 - Loops: the last pose equals the first.
-- Things that belong together must move together: parent them with object.parent_set, then animate the parent.
+- A thing made of several objects, such as a chair: name the one in the middle and give all the others in together. They
+  are tied to it where they are. Never tie them with a script, which makes them jump.
 - A camera moves slowly: 4 seconds or longer, in one direction.
 
 If the result has a WARNING, correct it with a second call. The person sees it played as soon as you finish.

@@ -24,6 +24,53 @@ def thing(name, size, location):
     return bpy.data.objects[name]
 
 
+def spot(name):
+    bpy.context.view_layer.update()
+    low, high = motion._bounds(bpy.data.objects[name])
+    return [round(v, 3) for v in (*low, *high)]
+
+
+def several_parts():
+    common.new_file()
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    legs = []
+    for i, (x, y) in enumerate(((-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2))):
+        legs.append("Leg {:d}".format(i + 1))
+        tools.run("add_object", {"shape": "CUBE", "name": legs[-1], "size": [0.04, 0.04, 0.41], "location": [x, y, 0.205]})
+    tools.run("add_object", {"shape": "CUBE", "name": "Seat", "size": [0.45, 0.45, 0.04], "location": [0, 0, 0.43]})
+    tools.run("add_object", {"shape": "CUBE", "name": "Floor tile", "size": [3, 3, 0.1], "location": [0, 0, -0.05]})
+    before = {name: spot(name) for name in legs + ["Seat"]}
+    text, _image, failed = tools.run("animate", {"name": "Seat", "motion": "SPIN"})
+    check("parts that would stay behind are named, what it stands on is not", not failed and "together: [\"Leg 1\"" in text and
+          "Floor tile" not in text, text)
+
+    text, _image, failed = tools.run("run_python", {"why": "tie", "code": (
+        "import bpy\nfor i in range(1, 5):\n    bpy.data.objects['Leg %d' % i].parent = bpy.data.objects['Seat']")})
+    check("a script that makes parts jump is told so", "WARNING: tying Leg 1" in text and "call animate" in text, text)
+    check("they did jump", spot("Leg 1") != before["Leg 1"], spot("Leg 1"))
+    text, _image, failed = tools.run("animate", {"name": "Seat", "motion": "SPIN", "together": legs})
+    bpy.context.scene.frame_set(1)
+    check("tying them properly puts them back", not failed and all(spot(n) == before[n] for n in before) and "NOTE" not in text,
+          (text, [(n, spot(n), before[n]) for n in before if spot(n) != before[n]]))
+    bpy.context.scene.frame_set(13)
+    check("and they go along", bpy.data.objects["Leg 1"].matrix_world.translation.length > 0.2 and spot("Leg 1") != before["Leg 1"])
+
+    text, _image, failed = tools.run("update_object", {"name": "Leg 1", "location": [-0.2, -0.2, 0.205]})
+    where = bpy.data.objects["Leg 1"].matrix_world.translation
+    check("a tied thing goes where it is told", (where - bpy.data.objects["Leg 1"].matrix_world.translation).length < 1e-6 and
+          abs(where.x + 0.2) < 1e-4 and abs(where.z - 0.205) < 1e-4, tuple(where))
+    check("the list of things says what is tied to what", "tied to Seat" in tools.run("get_scene", {})[0])
+
+    # A chair that bounces lands on its feet.
+    bpy.context.scene.frame_set(1)
+    text, _image, failed = tools.run("animate", {"name": "Seat", "motion": "HOP", "together": legs, "height": 0.5})
+    lowest = min(min(spot(n)[2] for n in legs) for f in range(1, bpy.context.scene.frame_end + 1) if bpy.context.scene.frame_set(f) is None)
+    check("all of it stays above the floor", not failed and abs(lowest) < 0.005, (text, lowest))
+    text, _image, failed = tools.run("animate", {"name": "Leg 1", "motion": "HOP", "together": ["Seat"]})
+    check("tying in a circle is refused", failed and "tied to one of those" in text, text)
+
+
 def bottoms(obj):
     scene = bpy.context.scene
     found = []
@@ -96,4 +143,5 @@ def steps():
 
 
 common.section(steps)
+common.section(several_parts)
 common.finish()

@@ -25,7 +25,7 @@ import numpy
 from mathutils import Vector
 
 from .. import doctor, lighting, motion
-from . import meshes
+from . import meshes, tools
 from .base import one_line
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -99,8 +99,17 @@ def _shows(obj):
 
 def _carried(obj):
     """Whether something else decides where ``obj`` is, so that its place cannot be judged."""
-    return bool(obj.parent or obj.constraints or obj.rigid_body or motion.pose_frames(obj)
-                or (obj.animation_data and obj.animation_data.drivers))
+    return bool(obj.constraints or obj.rigid_body or motion.pose_frames(obj) or (obj.animation_data and obj.animation_data.drivers)
+                or (obj.parent and (obj.parent_type != 'OBJECT' or obj.parent.type == 'ARMATURE')))
+
+
+def _goes_along(obj):
+    """Whether it moves with something that moves, so that its height is only that of this moment."""
+    while obj is not None:
+        if _carried(obj):
+            return True
+        obj = obj.parent
+    return False
 
 
 # -----------------------------------------------------------------------------
@@ -212,7 +221,7 @@ def _standing(names, state, changed):
 
     for i in numbers:
         item = items[i]
-        if item.owner not in changed or i in lying or _carried(objects[item.owner]):
+        if item.owner not in changed or i in lying or _goes_along(objects[item.owner]):
             continue
         if item.low.z < -max(0.002, 0.02 * item.size.z) and item.size.z > 1e-4:
             found["under", item.label] = "{:s} reaches {:s} under the floor (z 0). Move it up by {:.3g}, unless that is wanted.{:s}".format(
@@ -348,6 +357,7 @@ class Check:
 
     def __init__(self, request):
         self.request = request
+        motion.strays.clear()
         self.before = None  # The scene as the request found it, once something is about to change.
         self.calls = ""  # Everything that was asked of the tools, to see which things were meant.
         self.failed = {}  # (tool, thing) -> what went wrong and was not done since.
@@ -409,7 +419,7 @@ class Check:
             return found  # What a script meant to change cannot be told from its text.
         for name in altered:
             old, new = self.before[name], now[name]
-            if self._meant(name) or _carried(bpy.context.scene.objects[name]):
+            if self._meant(name) or _goes_along(bpy.context.scene.objects[name]):
                 continue
             if _moved(old, new):
                 found["unasked", name] = ("{:s} was moved or resized although no step named it: its centre was {!s} and is {!s}, its size was {!s} "
@@ -455,6 +465,10 @@ class Check:
         now, new, altered, _gone = self._compare()
         changed = set(new) | {n for n in altered if _moved(self.before[n], now[n])}
         found = {**self._unasked(now, altered), **self._too_much(now, altered)}
+        astray = [name for name in motion.strays if motion.is_astray(name)]
+        if astray:
+            text = tools.astray_text(astray)
+            found["astray", motion.strays[astray[0]][0]] = text[0].upper() + text[1:]
         names = [n for n in now if _shows(bpy.context.scene.objects[n])]
         standing = _standing(names, now, changed)
         if _AIRBORNE.search(self.request):

@@ -62,6 +62,90 @@ def _bounds(obj):
     return Vector([min(c[i] for c in corners) for i in range(3)]), Vector([max(c[i] for c in corners) for i in range(3)])
 
 
+def _family(obj):
+    """``obj`` and every shape that goes along with it."""
+    return [obj] + [child for child in obj.children_recursive if child.type in {'MESH', 'FONT', 'CURVE', 'SURFACE', 'META'}]
+
+
+def _whole(obj):
+    """The box around a thing with all that goes along with it."""
+    boxes = [_bounds(one) for one in _family(obj)]
+    return (Vector([min(low[i] for low, _high in boxes) for i in range(3)]),
+            Vector([max(high[i] for _low, high in boxes) for i in range(3)]))
+
+
+# Things that jumped when a script tied them to another: name -> (what they were tied to, where they were beside it).
+strays = {}
+
+
+def placed():
+    """Where everything is and what it is tied to, to see later whether tying moved something."""
+    bpy.context.view_layer.update()
+    return {obj.name: (obj.parent.name if obj.parent else "", obj.matrix_world.copy()) for obj in bpy.context.scene.objects}
+
+
+def _differs(one, other):
+    size = max(sum(abs(v) for v in row[:3]) for row in one) + one.translation.length
+    return any(abs(a - b) > 0.01 * size + 1e-4 for r1, r2 in zip(one, other) for a, b in zip(r1, r2))
+
+
+def is_astray(name):
+    """Whether it still is not where it was beside what it was tied to."""
+    obj = bpy.context.scene.objects.get(name)
+    if name not in strays or obj is None or obj.parent is None or obj.parent.name != strays[name][0]:
+        return False
+    return _differs(obj.parent.matrix_world @ strays[name][1], obj.matrix_world)
+
+
+def astray(before):
+    """Find what jumped by being tied to something since ``before``, and remember where it was. Returns the names."""
+    found = []
+    for name, (parent, matrix) in placed().items():
+        if name not in before or not parent or parent == before[name][0] or parent not in before or not _differs(before[name][1], matrix):
+            continue
+        strays[name] = parent, before[parent][1].inverted_safe() @ before[name][1]
+        if is_astray(name):
+            found.append(name)
+        else:
+            del strays[name]  # Both were moved, together.
+    return found
+
+
+def tie(obj, others):
+    """Let ``others`` go along with ``obj`` from now on, without moving any. What had jumped before is put back."""
+    scene = bpy.context.scene
+    frames = pose_frames(obj)
+    if frames:  # Where it stands when it is itself: something that grows is full size only at the end.
+        scene.frame_set(frames[-1] if any(curve.data_path == "scale" for curve in fcurves(obj)) else frames[0])
+    bpy.context.view_layer.update()
+    places = {other: (obj.matrix_world @ strays[other.name][1] if is_astray(other.name) and other.parent == obj
+                      else other.matrix_world.copy()) for other in others}
+    for other, place in places.items():
+        other.parent = obj
+        other.parent_type = 'OBJECT'
+        other.matrix_parent_inverse = obj.matrix_world.inverted_safe()
+        other.matrix_basis = place
+        strays.pop(other.name, None)
+    bpy.context.view_layer.update()
+
+
+def left_behind(obj):
+    """Smaller things that touch ``obj`` and would stay where they are when it moves, such as the legs of a seat."""
+    family = _family(obj)
+    low, high = _whole(obj)
+    near = 0.002 + 0.01 * max(high - low)
+    room = (high.x - low.x) * (high.y - low.y) * (high.z - low.z)
+    found = []
+    for other in bpy.context.scene.objects:
+        if other in family or other.type != 'MESH' or other.parent or pose_frames(other) or not other.visible_get():
+            continue
+        a, b = _bounds(other)
+        if all(a[i] <= high[i] + near and low[i] <= b[i] + near for i in range(3)) and \
+                (b.x - a.x) * (b.y - a.y) * (b.z - a.z) < room:
+            found.append(other)
+    return found
+
+
 def _lowest(obj):
     """The real lowest point: the box around a ball that turned reaches further down than the ball."""
     if obj.type == 'MESH' and obj.mode == 'OBJECT' and 0 < len(obj.data.vertices) <= 20000 and not obj.modifiers:
@@ -73,13 +157,14 @@ def _lowest(obj):
 def _under(obj, low, high):
     """How high the surface is that ``obj`` stands on or would fall on."""
     reach = max((high - low).length, 1e-3)
+    family = _family(obj)
     origin = Vector(((low.x + high.x) / 2, (low.y + high.y) / 2, low.z + reach * 1e-3))
     depsgraph = bpy.context.evaluated_depsgraph_get()
     for _ in range(8):  # Past the thing itself and what belongs to it.
         hit, at, _normal, _index, found, _matrix = bpy.context.scene.ray_cast(depsgraph, origin, (0.0, 0.0, -1.0))
         if not hit:
             break
-        if found.original != obj and found.original.parent != obj:
+        if found.original not in family:
             return at.z
         origin.z = at.z - reach * 1e-3
     return min(low.z, 0.0)
@@ -110,7 +195,7 @@ def ready_made(obj, kind, *, times=None, seconds=None, height=None, start=1):
     scene.frame_set(start)
     bpy.context.view_layer.update()
     rate = scene.render.fps / scene.render.fps_base
-    low, high = _bounds(obj)
+    low, high = _whole(obj)
     size = max(high - low) or 1.0
     times = max(int(times or (2 if kind in {'BOUNCE', 'HOP', 'SWING', 'FLOAT'} else 6 if kind == 'SHAKE' else 1)), 1)
 
@@ -181,10 +266,11 @@ def what_shows(obj):
     """What is wrong with the way ``obj`` moves, for whoever cannot see it. Empty if nothing is."""
     scene = bpy.context.scene
     seen = []
+    family = _family(obj)
     for frame in pose_frames(obj)[:24]:
         scene.frame_set(frame)
-        low, high = _bounds(obj)
-        low.z = _lowest(obj)
+        low, high = _whole(obj)
+        low.z = min(_lowest(one) for one in family)
         seen.append((frame, obj.matrix_world.translation.copy(), obj.matrix_world.to_euler(), low, high))
     if len(seen) < 2:
         return "WARNING: it has fewer than two poses, so it stands still."

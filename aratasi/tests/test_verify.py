@@ -14,7 +14,7 @@ import bpy
 
 import common
 from common import check
-from ui_aratasi import state
+from ui_aratasi import assistant, state
 from ui_aratasi.assistant import agent, providers, tools, verify
 
 
@@ -147,6 +147,18 @@ def movement():
     check("looking at it does not move the time", bpy.context.scene.frame_current == frame)
 
 
+    empty()
+    for name, arguments in chair():
+        tools.run(name, arguments)
+    work = verify.Check("make the chair spin")
+    tie = "import bpy\nfor n in ('Leg 1', 'Leg 2', 'Leg 3', 'Leg 4', 'Back'):\n    bpy.data.objects[n].parent = bpy.data.objects['Seat']"
+    do(work, ("run_python", {"code": tie, "why": "tie them"}), ("animate", {"name": "Seat", "motion": "SPIN"}))
+    faults = work.faults()
+    check("parts that jumped when they were tied are found", ("astray", "Seat") in faults and "Leg 4" in str(faults), faults)
+    do(work, ("animate", {"name": "Seat", "motion": "SPIN", "together": ["Leg 1", "Leg 2", "Leg 3", "Leg 4", "Back"]}))
+    check("tied the way it says, all is right", not work.faults(), work.faults())
+
+
 def broken_shapes():
     empty()
     tools.run(*box("Box", [1, 1, 1], [0, 0, 0.5]))
@@ -254,6 +266,33 @@ def the_loop():
     check("it can be switched off", len(model.heard) == 1 and session.log[-1] == ("assistant", "Done."), session.log[-2:])
 
 
+def every_model_gets_them():
+    """The guides and the check do not depend on where the model runs."""
+    keep = assistant.make_provider, assistant.problem_before_sending, state.data["assistant_provider"]
+    try:
+        assistant.problem_before_sending = lambda: ""
+        for choice in ("anthropic", "ollama", *getattr(providers, "SERVICES", ()), *(
+                ("claude_code",) if hasattr(assistant, "claude_code") else ())):
+            empty()
+            assistant.reset()
+            state.data.update(assistant_provider=choice, assistant_check=True, assistant_ask_first=False)
+            model = Scripted([box("Box", [1, 1, 1], [0, 0, 0.5])], "I made it.", "ALL RIGHT")
+            assistant.make_provider = lambda: model
+            problem = assistant.send("make a wooden box")
+            session = assistant.session()
+            began = time.monotonic()
+            while session.busy and time.monotonic() - began < 20:
+                session.tick()
+                time.sleep(0.005)
+            check("with {:s}: the guide is sent with the request".format(choice), not problem and '<skill name="modeling">' in model.heard[0],
+                  problem or model.heard[0][:200])
+            check("with {:s}: the work is checked".format(choice), len(model.heard) == 2 and "Checked" in session.log[-1][1], session.log[-2:])
+            check("with {:s}: its ALL RIGHT is not shown".format(choice), ("assistant", "ALL RIGHT") not in session.log, session.log[-3:])
+    finally:
+        assistant.reset()
+        assistant.make_provider, assistant.problem_before_sending, state.data["assistant_provider"] = keep
+
+
 def it_waits():
     empty()
     held = {"busy": True}
@@ -275,6 +314,6 @@ def it_waits():
         agent.person_is_busy = real
 
 
-for part in (good_work, bad_work, pieces, stray_changes, movement, broken_shapes, the_loop, it_waits):
+for part in (good_work, bad_work, pieces, stray_changes, movement, broken_shapes, the_loop, every_model_gets_them, it_waits):
     common.section(part)
 common.finish()

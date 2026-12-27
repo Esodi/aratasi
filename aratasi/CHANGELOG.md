@@ -26,6 +26,8 @@
 - Five places for the assistant to run: your own Claude account (through Claude Code, signed in by you), a Claude API
   key, OpenRouter, Kilo, or a model on this computer. The top of the assistant says which one is in use; a press on it
   changes it.
+- A thing made of several objects can be moved as one by the assistant: the parts are tied to it where they are. Parts that
+  would stay behind, or that jumped because a script tied them, are noticed and put back.
 - aratasi is made by Xplosion Studio, and says so.
 - A click beside the box you type in no longer sends what was typed.
 - Things can be made to bounce, hop, spin, swing, float, shake or grow by asking. The movement fits the size of the
