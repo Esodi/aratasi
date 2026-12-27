@@ -90,10 +90,15 @@ def header(drawn):
                tip="Take back the last thing you did (Ctrl Z)")
     drawn.sign("redo", x + 34 * s, top + 2 * s, 32 * s, "redo", lambda c: shell.later(_redo),
                tip="Do it again after all (Ctrl Shift Z)")
+    from . import menus
+    at = x + 84 * s
+    p.sheet(at, top - 4 * s, 112 * s, 44 * s, 16 * s, lift=0.6)
+    drawn.button("tools", at + 4 * s, top, 104 * s, 36 * s, "All tools", menus.show, icon="tools", size=13.5,
+                 tip="Everything aratasi can do, in menus")
 
     right = p.width - ((ASSISTANT + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
     if shell.place() == 'SETTINGS':
-        drawn.button("back", right - 150 * s, top, 150 * s, 36 * s, "Back to your scene", lambda c: shell.back(),
+        drawn.button("back", right - 178 * s, top, 178 * s, 36 * s, "Back to your scene", lambda c: shell.back(),
                      kind='MAIN', icon="back", size=13)
         return
     if not assistant_shown():
@@ -756,6 +761,11 @@ def _every_command(name):
     return lambda c: _open_dialog(lambda: bpy.ops.wm.call_menu(name=name))
 
 
+def _all_tools(context):
+    from . import menus
+    menus.show(context)
+
+
 def _here(context, on_thing):
     """What the right button offers: a title and rows of id, word, icon, action."""
     if context.mode == 'EDIT_MESH':
@@ -783,7 +793,8 @@ def _here(context, on_thing):
             ("every", "More…", "more", _every_command("VIEW3D_MT_object_context_menu"))]
     rows = [("find", "Add or find anything", "search", _find),
             ("everything", "Look at everything", "fit", lambda c: work.ui_fit(c, everything=True)),
-            ("all", "Choose everything", "check", lambda c: ui.run("object.select_all", action='SELECT'))]
+            ("all", "Choose everything", "check", lambda c: ui.run("object.select_all", action='SELECT')),
+            ("tools", "All tools", "tools", _all_tools)]
     if _hidden(context):
         rows.append(("show", "Show hidden things", "eye", _show_hidden))
     return "", rows
@@ -1569,7 +1580,7 @@ def _found(text):
     own += [("Go to " + label, "right", lambda c, key=key: work.go(c, key)) for key, label, _tip in work.STAGES]
     own += [(value[0], "ball", lambda c, key=key: work.set_material(c, key)) for key, value in materials.PRESETS.items()]
     own += [("Take picture", "photo", take_picture), ("Undo", "undo", lambda c: shell.later(_undo)),
-            ("Save", "check", save), ("Home", "leaf", _go_home), ("Workshop", "tools", lambda c: io.toggle("workshop")),
+            ("Save", "check", save), ("Home", "leaf", _go_home), ("All tools", "tools", _all_tools), ("Workshop", "tools", lambda c: io.toggle("workshop")),
             ("Night", "moon", lambda c: set_look(c, 'NIGHT')), ("Day", "sun", lambda c: set_look(c, 'DAY')),
             ("Copy", "copy", work.copy_selection), ("Delete", "bin", work.delete_selection),
             ("Put on floor", "drop", work.drop), ("Reshape", "points", shape), ("Preferences", "gear",

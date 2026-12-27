@@ -20,7 +20,7 @@ If it cannot start, the plain screens of ``ui_aratasi`` are used.
 import bpy
 from bpy.app.handlers import persistent
 
-from . import canvas, film, finish, floor, hand, handles, home, look, paint, parts, shell, skin, talk, thumbs, ui, work
+from . import canvas, film, finish, floor, hand, handles, home, look, menus, paint, parts, shell, skin, talk, thumbs, ui, work
 
 
 @persistent
@@ -92,6 +92,7 @@ def register():
     thumbs.register()
     finish.register()
     hand.register()
+    menus.register()
     bpy.utils.register_class(ui.ARATASI_OT_studio_step)
     bpy.utils.register_class(ARATASI_OT_studio_back)
     for name in _HEADERS:
@@ -107,6 +108,7 @@ def unregister():
             header.remove(_back_button)
     bpy.utils.unregister_class(ARATASI_OT_studio_back)
     bpy.utils.unregister_class(ui.ARATASI_OT_studio_step)
+    menus.unregister()
     hand.unregister()
     finish.unregister()
     thumbs.unregister()

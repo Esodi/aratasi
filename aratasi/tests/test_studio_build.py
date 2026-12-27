@@ -191,6 +191,22 @@ def steps():
     bpy.context.view_layer.objects.active = ring
     yield 0.3
 
+    # All tools: what is not on the bench is in its menus, and works from there.
+    count = len(bpy.data.objects)
+    yield from click("tools")
+    yield 0.6
+    yield from key('A')  # Add, which can be searched at once.
+    yield 0.6
+    yield from write("speaker")
+    yield 0.4
+    yield from key('RET')
+    yield 0.6
+    check("a command from All tools runs", len(bpy.data.objects) == count + 1 and active().type == 'SPEAKER', active().name)
+    bpy.data.objects.remove(active())
+    ring.select_set(True)
+    bpy.context.view_layer.objects.active = ring
+    yield 0.3
+
     # Reshape.
     yield from click("bench.points")
     yield 0.6
