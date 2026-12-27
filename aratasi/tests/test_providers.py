@@ -1,6 +1,7 @@
 """
 The choices of where the assistant's model runs: OpenRouter and Kilo against a
-stand-in service on this computer, and Claude Code against a stand-in program.
+stand-in service on this computer, and Claude Code, Codex and Antigravity against
+stand-in programs.
 Nothing leaves the machine, and no real key or sign-in is used.
 """
 
@@ -23,7 +24,7 @@ import common
 from common import check
 
 from ui_aratasi import assistant, state
-from ui_aratasi.assistant import agent, claude_code, keystore, providers, tools
+from ui_aratasi.assistant import agent, antigravity, claude_code, codex, keystore, programs, providers, tools
 
 replies = []  # (status, body) to hand out, in order.
 received = []  # (path, headers, body)
@@ -201,12 +202,16 @@ check("an empty key removes it", keystore.api_key("openrouter") == "" and keysto
 # -----------------------------------------------------------------------------
 print("Choosing")
 
-check("five places to run", [c[0] for c in assistant.CHOICES] ==
-      ["claude_code", "anthropic", "openrouter", "kilo", "ollama"])
+check("seven places to run", [c[0] for c in assistant.CHOICES] ==
+      ["claude_code", "codex", "antigravity", "anthropic", "openrouter", "kilo", "ollama"])
+check("each has a short name", set(assistant.SHORT) == {c[0] for c in assistant.CHOICES})
 bpy.context.preferences.system.use_online_access = True
-claude_code._known["value"] = {"installed": True, "signed_in": True, "account": "your Claude Max plan"}
-kinds = {"claude_code": claude_code.ClaudeCode, "anthropic": providers.Anthropic, "openrouter": providers.Gateway,
-         "kilo": providers.Gateway, "ollama": providers.Ollama}
+for key in assistant.PROGRAMS:
+    programs.known[key] = {"installed": True, "signed_in": True, "account": "your Claude Max plan"}
+state.put("assistant_accepted_antigravity", True)
+kinds = {"claude_code": claude_code.ClaudeCode, "codex": codex.Codex, "antigravity": antigravity.Antigravity,
+         "anthropic": providers.Anthropic, "openrouter": providers.Gateway, "kilo": providers.Gateway,
+         "ollama": providers.Ollama}
 for choice, kind in kinds.items():
     state.put("assistant_provider", choice)
     made = assistant.make_provider()
@@ -227,15 +232,70 @@ check("offline nothing is sent", assistant.problem_before_sending() == "Online a
 state.put("assistant_provider", "claude_code")
 check("offline Claude Code is not used either", assistant.problem_before_sending() == "Online access is off.")
 bpy.context.preferences.system.use_online_access = True
-claude_code._known["value"] = {"installed": True, "signed_in": False, "account": ""}
+programs.known["claude_code"] = {"installed": True, "signed_in": False, "account": ""}
 check("signing in is asked for", "Sign in" in assistant.problem_before_sending()
-      and assistant.claude_summary() == ("Not signed in yet.", "sign_in"))
-claude_code._known["value"] = {"installed": False, "signed_in": False, "account": ""}
+      and assistant.program_summary("claude_code") == ("Not signed in yet.", "sign_in"))
+programs.known["claude_code"] = {"installed": False, "signed_in": False, "account": ""}
 check("a missing program is said", "not installed" in assistant.problem_before_sending()
-      and assistant.claude_summary()[1] == "install")
-claude_code._known["value"] = {"installed": True, "signed_in": True, "account": "your Claude Pro plan"}
+      and assistant.program_summary("claude_code")[1] == "install")
+programs.known["claude_code"] = {"installed": True, "signed_in": True, "account": "your Claude Pro plan"}
 check("ready when signed in", assistant.problem_before_sending() == ""
-      and assistant.claude_summary() == ("Signed in: use counts against your Claude Pro plan.", ""))
+      and assistant.program_summary("claude_code") == ("Signed in: use counts against your Claude Pro plan.", ""))
+# A program whose use carries a risk waits for the person to accept it.
+state.put("assistant_provider", "antigravity")
+state.put("assistant_accepted_antigravity", False)
+programs.known.pop("antigravity")
+asked = []
+refresh = programs.refresh_status
+programs.refresh_status = lambda program: asked.append(program.key)
+check("nothing is sent before the warning is accepted", "warning" in assistant.problem_before_sending(),
+      assistant.problem_before_sending())
+check("nor is its sign-in asked about", assistant.program_summary("antigravity") == ("", "") and not asked, asked)
+bpy.context.window_manager.aratasi_accept = True
+check("the panel's switch accepts it", state.data["assistant_accepted_antigravity"])
+bpy.context.preferences.system.use_online_access = False
+assistant.program_status("antigravity", again=True)
+check("offline its sign-in is not asked about either", not asked, asked)
+bpy.context.preferences.system.use_online_access = True
+assistant.program_status("antigravity")
+check("then it is", asked == ["antigravity"], asked)
+programs.refresh_status = refresh
+check("the warning speaks of the account", "suspended" in antigravity.Antigravity.warning)
+
+
+class Answer:
+    def __init__(self, code, out="", err=""):
+        self.returncode, self.stdout, self.stderr = code, out.encode(), err.encode()
+
+
+def signed(kind, *answer):
+    kind.ask = classmethod(lambda cls, executable, *arguments: Answer(*answer))
+    try:
+        return kind.status("program")
+    finally:
+        del kind.ask
+
+
+class CodexAsked(codex.Codex):
+    pass
+
+
+class AntigravityAsked(antigravity.Antigravity):
+    pass
+
+
+found = signed(CodexAsked, 0, "", "Logged in using ChatGPT\n")
+check("Codex with a ChatGPT plan", found["signed_in"] and found["account"] == "your ChatGPT plan", found)
+found = signed(CodexAsked, 0, "", "API key configured - sk-abc***xyz\n")
+check("Codex with a key, which is not repeated", found["account"] == "an OpenAI API key, billed per use"
+      and "sk-" not in str(found), found)
+check("Codex not signed in", signed(CodexAsked, 1, "", "Not logged in\n")["signed_in"] is False)
+check("Codex that cannot tell", signed(CodexAsked, 1, "", "Error checking login status: x")["signed_in"] is None)
+check("Antigravity signed in", signed(AntigravityAsked, 0)["account"] == "your Google account")
+check("Antigravity not signed in", signed(AntigravityAsked, 1, "", "Error: not authenticated")["signed_in"] is False)
+check("Antigravity that could not reach Google",
+      signed(AntigravityAsked, 1, "", "Error: could not verify saved credentials: ...")["signed_in"] is None)
+
 state.put("assistant_provider", "something-newer")
 check("an unknown choice falls back", assistant.chosen() == "anthropic")
 keystore.store("", "openrouter")
@@ -281,6 +341,11 @@ out({"type": "system", "subtype": "init", "tools": offered, "mcp_servers": [{"na
 if "NOLOGIN" in prompt:
     out({"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in \u00b7 Please run /login"})
     sys.exit(1)
+for word, error, pause in (("REFUSED", "authentication_failed", 30), ("BUSY", "overloaded", 0)):
+    if word in prompt:
+        for attempt in range(1, 6):
+            out({"type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10, "error": error})
+            time.sleep(pause if attempt > 2 else 0)
 heard = []
 for line in prompt.splitlines():
     if line.startswith("CALL "):
@@ -301,8 +366,9 @@ with open(program, "w", encoding="utf-8") as handle:
 
 
 class StandIn(claude_code.ClaudeCode):
-    def command(self, executable, *rest):
-        return [executable, program] + super().command(executable, *rest)[1:]
+    def prepare(self, executable, session, prompt):
+        command, standard_input = super().prepare(executable, session, prompt)
+        return [executable, program] + command[1:], standard_input
 
 
 def stand_in(model=""):
@@ -322,8 +388,8 @@ def heard(session):
         raise
 
 
-claude_code._known["value"] = {"installed": True, "signed_in": True, "account": "x"}
-claude_code._QUIET_LIMIT = 60  # A fault here must end the test, not hang it.
+programs.known["claude_code"] = {"installed": True, "signed_in": True, "account": "x"}
+programs.QUIET_LIMIT = 60  # A fault here must end the test, not hang it.
 provider = stand_in("haiku")
 session = agent.Session(provider)
 session.ask('CALL add_object {"shape": "CUBE", "name": "ByClaude", "location": [0, 0, 1]}\n'
@@ -358,8 +424,7 @@ check("the next request continues the conversation", "--resume" in args
       and args[args.index("--resume") + 1] == first["args"][first["args"].index("--session-id") + 1], args)
 
 # The door to the tools.
-config = provider._bridge.config()["mcpServers"]["aratasi"]
-port = provider._bridge.server.server_address[1]
+port = provider.bridge.server.server_address[1]
 
 
 def knock(headers, method="POST", path="/mcp"):
@@ -371,12 +436,12 @@ def knock(headers, method="POST", path="/mcp"):
     return status
 
 
-good = dict(config["headers"])
+good = dict(provider.bridge.headers)
 check("the tools answer only with the key", knock(good) == 200 and knock({}) == 403
       and knock({"Authorization": "Bearer wrong"}) == 403)
 check("a web page cannot reach them", knock({**good, "Origin": "https://example.invalid"}) == 403
       and knock({**good, "Host": "example.invalid"}) == 403 and knock(good, path="/other") == 403)
-check("it listens on this computer only", provider._bridge.server.server_address[0] == "127.0.0.1")
+check("it listens on this computer only", provider.bridge.server.server_address[0] == "127.0.0.1")
 provider.close()
 
 
@@ -391,8 +456,16 @@ def one(words, **options):
 
 session = one('NOLOGIN')
 check("not signed in is said plainly", any("not signed in" in t for t in texts(session, "error"))
-      and claude_code.known_status() is None, session.log)
-claude_code._known["value"] = {"installed": True, "signed_in": True, "account": "x"}
+      and programs.known.get("claude_code") is None, session.log)
+programs.known["claude_code"] = {"installed": True, "signed_in": True, "account": "x"}
+programs.known["claude_code"] = {"installed": True, "signed_in": True, "account": "x"}
+began = time.monotonic()
+session = one('REFUSED')
+check("a refused sign-in is not tried for minutes", any("not signed in" in t for t in texts(session, "error"))
+      and time.monotonic() - began < 20, (time.monotonic() - began, session.log))
+programs.known["claude_code"] = {"installed": True, "signed_in": True, "account": "x"}
+session = one('BUSY')
+check("a busy service is waited for", not texts(session, "error"), session.log)
 session = one('EXTRA\nCALL add_object {"shape": "CUBE", "name": "NeverMade"}')
 check("tools of its own stop the request", any("tools of its own" in t for t in texts(session, "error"))
       and "NeverMade" not in bpy.data.objects, session.log)
@@ -417,5 +490,296 @@ provider.add_user("once more")
 reply = provider.step()
 check("and it can be asked again", reply.stop == "done", reply.text)
 provider.close()
+
+# -----------------------------------------------------------------------------
+print("Codex")
+
+CODEX = r'''
+import json, sys
+log = open(sys.argv[0] + ".log", "a", encoding="utf-8")
+def note(**entry):
+    log.write(json.dumps(entry) + "\n")
+    log.flush()
+def out(message):
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    message = json.loads(line)
+    note(got=message)
+    return message
+turns, model = 0, ""
+note(started=sys.argv[1:])
+while True:
+    message = read()
+    method = message.get("method")
+    if method == "initialize":
+        out({"id": message["id"], "result": {}})
+    elif method == "thread/start":
+        model = message["params"].get("model", "")
+        result = {"thread": {"id": "thread-1"}, "isolatedDynamicTools": True}
+        if model == "old":
+            del result["isolatedDynamicTools"]
+        out({"id": message["id"], "result": result})
+    elif method == "turn/start":
+        turns += 1
+        turn = "turn-%d" % turns
+        prompt = message["params"]["input"][0]["text"]
+        out({"id": message["id"], "result": {"turn": {"id": turn}}})
+        out({"method": "turn/started", "params": {"turn": {"id": turn}}})
+        def item(kind, **more):
+            out({"method": "item/completed", "params": {"turnId": turn, "item": dict(type=kind, **more)}})
+        if "CRASH" in prompt:
+            sys.exit("something broke inside")
+        if "NOLOGIN" in prompt:
+            out({"method": "turn/completed", "params": {"turn": {"id": turn, "status": "failed",
+                 "error": {"message": "401 Unauthorized"}}}})
+            continue
+        if "EXTRA" in prompt:
+            item("commandExecution", command="del everything")
+        if "APPROVE" in prompt:
+            out({"id": 500, "method": "item/commandExecution/requestApproval", "params": {"turnId": turn}})
+        heard, stopped = [], False
+        for line in prompt.splitlines():
+            if not line.startswith("CALL "):
+                continue
+            _, name, arguments = line.split(" ", 2)
+            item("agentMessage", text="Using " + name)
+            out({"id": 1000 + len(heard), "method": "item/tool/call",
+                 "params": {"turnId": turn, "tool": name, "arguments": json.loads(arguments)}})
+            answer = read()
+            while "result" not in answer:
+                stopped = stopped or answer.get("method") == "turn/interrupt"
+                answer = read()
+            content = answer["result"]["contentItems"]
+            heard.append([name, not answer["result"]["success"], content[0]["text"][:300], len(content)])
+            if stopped:
+                break
+        if stopped:
+            out({"method": "turn/completed", "params": {"turn": {"id": turn, "status": "interrupted"}}})
+            continue
+        item("agentMessage", text=json.dumps(heard))
+        out({"method": "turn/completed", "params": {"turn": {"id": turn, "status": "completed"}}})
+'''
+
+
+def stand_in_program(name, source):
+    folder = os.path.join(common.out_folder(), name + " stand-in")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "stand_in.py")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(source)
+    return folder, path
+
+
+def logged(path):
+    with open(path + ".log", encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle]
+
+
+codex_folder, codex_program = stand_in_program("codex", CODEX)
+
+
+class CodexStandIn(codex.Codex):
+    def command(self, executable):
+        return [executable, codex_program] + super().command(executable)[1:]
+
+
+def codex_one(words="", model="", **options):
+    provider = CodexStandIn(model, "system words", tools.TOOLS, folder=codex_folder, executable=sys.executable)
+    session = agent.Session(provider)
+    if words:
+        session.ask(words)
+        finish(session, **options)
+    return provider, session
+
+
+def sent(path, method):
+    return [e["got"] for e in logged(path) if e.get("got", {}).get("method") == method]
+
+
+provider, session = codex_one(
+    'CALL add_object {"shape": "CUBE", "name": "ByCodex", "location": [0, 0, 1]}\n'
+    'CALL run_python {"why": "a test", "code": "import bpy\\nbpy.data.objects.new(\'Sneaked2\', None)"}\n'
+    'CALL run_command {"command": "aratasi.assistant_key"}\n'
+    'CALL no_such_tool {}', model="gpt-x", answer=False)
+results = heard(session)
+check("Codex's calls run in aratasi", "ByCodex" in bpy.data.objects and not results[0][1], results[0])
+check("a script still asks first", results[1][1] and "Sneaked2" not in bpy.data.objects, results[1])
+check("and the rest stays refused", results[2][1] and results[3][1], results[2:])
+opened = sent(codex_program, "thread/start")[0]["params"]
+check("it is asked for a thread with aratasi's tools alone",
+      opened["isolatedDynamicTools"] is True and opened["environments"] == [] and opened["sandbox"] == "read-only"
+      and opened["approvalPolicy"] == "never" and opened["ephemeral"] is True and opened["model"] == "gpt-x"
+      and [t["name"] for t in opened["dynamicTools"]] == [t["name"] for t in tools.TOOLS], sorted(opened))
+check("with aratasi's instructions", opened["baseInstructions"] == "system words")
+process = provider._process
+session.ask("and again")
+finish(session)
+check("the next request goes to the same conversation", provider._process is process
+      and len(sent(codex_program, "thread/start")) == 1 and len(sent(codex_program, "turn/start")) == 2)
+# Giving up on a turn keeps the program and its conversation.
+provider.add_user('CALL add_object {"shape": "CUBE", "name": "GivenUp"}')
+reply = provider.step()
+provider.interrupt()
+provider.add_user("after that")
+reply = provider.step()
+check("a turn given up leaves the conversation", reply.stop == "done" and provider._process is process
+      and len(sent(codex_program, "turn/interrupt")) == 1 and "GivenUp" not in bpy.data.objects, reply.text)
+provider.close()
+check("closing ends the program", process.poll() is not None)
+
+for words, expected in (("EXTRA", "outside aratasi's tools"), ("APPROVE", "outside aratasi's tools"),
+                        ("CRASH", "something broke inside"), ("NOLOGIN", "not signed in")):
+    programs.known["codex"] = {"installed": True, "signed_in": True, "account": "x"}
+    provider, session = codex_one(words + '\nCALL add_object {"shape": "CUBE", "name": "NeverMade2"}')
+    check("Codex: {:s} is stopped and said".format(words), any(expected in t for t in texts(session, "error"))
+          and "NeverMade2" not in bpy.data.objects and provider._process is (None if words != "x" else 0),
+          (session.log, provider._process))
+    provider.close()
+check("a lapsed sign-in is forgotten", "codex" not in programs.known)
+provider, session = codex_one("hello", model="old")
+check("a Codex that keeps its own tools is not used",
+      any("cannot be held" in t for t in texts(session, "error")) and provider._process is None, session.log)
+provider.close()
+
+# -----------------------------------------------------------------------------
+print("Antigravity")
+
+ANTIGRAVITY = r'''
+import json, os, sys, urllib.request
+args = sys.argv[1:]
+def value(flag):
+    return args[args.index(flag) + 1]
+server = json.load(open(os.path.join(".agents", "mcp_config.json")))["mcpServers"]["aratasi"]
+agent = open(os.path.join(".agents", "agents", value("--agent") + ".md"), encoding="utf-8").read()
+prompt = json.loads(sys.stdin.buffer.readline())["message"]["content"]
+with open(sys.argv[0] + ".log", "a", encoding="utf-8") as log:
+    log.write(json.dumps({"args": args, "agent": agent, "server": server, "prompt": prompt,
+                          "settings": json.loads(value("--settings")), "cwd": os.getcwd(),
+                          "home": [os.environ.get("HOME"), os.environ.get("USERPROFILE")]}) + "\n")
+def out(event, **body):
+    sys.stdout.write(json.dumps({"event": event, event: body}) + "\n")
+    sys.stdout.flush()
+def ask(method, params):
+    request = urllib.request.Request(server["serverUrl"], json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), server["headers"])
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=120) as response:
+        body = response.read().decode()
+    if "data: " in body:
+        body = body.split("data: ", 1)[1].split("\n\n", 1)[0]
+    return json.loads(body)["result"]
+conversation = value("--conversation") if "--conversation" in args else "talk-1"
+out("init", conversation_id=conversation)
+def step(index, kind, state="DONE", **more):
+    out("step_update", conversation_id=conversation, step_index=index, state=state, step_type=kind, **more)
+if "FAIL" in prompt:
+    out("result", conversation_id=conversation, status="ERROR", error="quota used up")
+    sys.exit(3)
+if "EXTRA" in prompt:
+    step(1, "tool", tool_name="run_command")
+step(1, "tool", state="ERROR", tool_name="no_such_thing")
+step(2, "tool", tool_name="manage_task")
+heard = []
+for number, line in enumerate(prompt.splitlines()):
+    if line.startswith("CALL "):
+        _, name, arguments = line.split(" ", 2)
+        step(10 + number, "agent_response", state="ACTIVE", text_delta="Using ")
+        step(10 + number, "agent_response", text_delta=name)
+        answer = ask("tools/call", {"name": name, "arguments": json.loads(arguments)})
+        picture = [(c["mimeType"], len(c["data"]) * 3 // 4, c["data"][:4]) for c in answer["content"][1:]]
+        heard.append([name, answer["isError"], answer["content"][0]["text"][:300], len(answer["content"]), picture])
+step(99, "agent_response", text_delta=json.dumps(heard))
+out("result", conversation_id=conversation, status="SUCCESS", response="done")
+'''
+
+agy_folder, agy_program = stand_in_program("antigravity", ANTIGRAVITY)
+antigravity.home["path"] = os.path.join(agy_folder, "home")
+
+
+class AntigravityStandIn(antigravity.Antigravity):
+    said = "1.6.4"
+
+    def version(self, executable):
+        return self.said
+
+    def prepare(self, executable, session, prompt):
+        command, standard_input = super().prepare(executable, session, prompt)
+        return [executable, agy_program] + command[1:], standard_input
+
+
+def agy_one(words, said="1.6.4", **options):
+    provider = AntigravityStandIn("", "system words", tools.TOOLS, folder=agy_folder, executable=sys.executable)
+    provider.said = said
+    session = agent.Session(provider)
+    session.ask(words)
+    finish(session, **options)
+    return provider, session
+
+
+provider, session = agy_one('CALL add_object {"shape": "CUBE", "name": "ByGemini", "location": [0, 0, 1]}\n'
+                            'CALL run_python {"why": "a test", "code": "pass"}', answer=False)
+results = heard(session)
+check("Antigravity's calls run in aratasi", "ByGemini" in bpy.data.objects and not results[0][1], results[0])
+check("a script asks first here too", results[1][1] and "did not allow" in results[1][2], results[1])
+check("words that come in pieces are joined", "Using add_object" in texts(session, "assistant"),
+      texts(session, "assistant"))
+check("a tool that was not there, or does nothing, is let pass", not texts(session, "error"), session.log)
+run = logged(agy_program)[0]
+args = run["args"]
+check("it runs as aratasi's agent, with a server of its own",
+      args[args.index("--agent") + 1] == "aratasi" and "--no-server" in args
+      and not any("dangerously" in a for a in args), args)
+check("the agent names none of Antigravity's tools", "\ntools: []\n" in run["agent"]
+      and "excludeDefaultComponents: true" in run["agent"] and "inheritCustomizations: false" in run["agent"]
+      and "system words" in run["agent"], run["agent"])
+allowed = run["settings"]["permissions"]
+check("commands, files and the web are refused as well", allowed["allow"] == ["mcp(aratasi/*)"]
+      and {"command(*)", "read_file(*)", "write_file(*)", "read_url(*)"} <= set(allowed["deny"]), allowed)
+check("its home is aratasi's, not the person's", run["home"] == [antigravity.home["path"]] * 2, run["home"])
+check("a question may take as long as it takes", run["server"]["timeoutSeconds"] == 24 * 60 * 60)
+work = os.path.join(agy_folder, "work")
+check("the files of the run are removed", not [f for _r, _d, files in os.walk(work) for f in files])
+session.ask("and again")
+finish(session)
+args = logged(agy_program)[-1]["args"]
+check("the next request continues the conversation", args[args.index("--conversation") + 1] == "talk-1", args)
+provider.close()
+
+for words, expected in (("EXTRA", "a tool of its own"), ("FAIL", "quota used up")):
+    provider, session = agy_one(words + '\nCALL add_object {"shape": "CUBE", "name": "NeverMade3"}')
+    check("Antigravity: {:s} is stopped and said".format(words), any(expected in t for t in texts(session, "error"))
+          and "NeverMade3" not in bpy.data.objects, session.log)
+    provider.close()
+provider, session = agy_one("hello", said="1.5.20")
+check("an older Antigravity is not used", any("too old" in t for t in texts(session, "error")), session.log)
+provider.close()
+
+# It passes on only small pictures.
+provider, session = agy_one('CALL look {"view": "FRONT"}')
+found = heard(session)[0]
+check("a picture is made small enough for it", not found[1] and found[4] and found[4][0][0] == "image/jpeg"
+      and 1000 < found[4][0][1] <= 10000 and found[4][0][2] == "/9j/", found)
+check("and the model is told what is cut", "cut in the middle" in logged(agy_program)[-1]["agent"])
+provider.close()
+
+# Two at once, as two conversations or two windows would have them.
+pair = [AntigravityStandIn("", "system words", tools.TOOLS, folder=agy_folder, executable=sys.executable)
+        for _each in range(2)]
+asked = []
+for provider, words in zip(pair, ('CALL get_scene {}', 'CALL look {"view": "TOP"}')):
+    provider.add_user(words)
+    asked.append(provider.step())
+check("two at once each reach their own tools", [[c.name for c in r.calls] for r in asked] == [["get_scene"], ["look"]]
+      and pair[0].folder != pair[1].folder, [p.folder for p in pair])
+for provider, reply in zip(pair, asked):
+    provider.add_results([providers.Result(reply.calls[0], "seen")])
+    provider.step()
+    provider.close()
+check("and leave no folder behind", not any(os.path.exists(p.folder) for p in pair))
 
 common.finish()

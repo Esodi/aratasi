@@ -18,7 +18,7 @@ import time
 import bpy
 
 from .. import assistant, progress, project, state
-from ..assistant import checkpoints, claude_code, keystore, providers, views
+from ..assistant import checkpoints, keystore, providers, views
 from . import look, paint, parts, shell, ui
 from .ui import io
 
@@ -479,28 +479,33 @@ def setup_sheet(drawn):
     service = choice in providers.SERVICES
     models = assistant.model_choices()[:7]
     note = assistant.privacy_note()
-    status, todo = assistant.claude_summary() if choice == 'claude_code' else ("", "")
+    program = assistant.PROGRAMS.get(choice)
+    status, todo = assistant.program_summary(choice) if program else ("", "")
+    warning = program.warning if program else ""
     w = 380 * s
     place, line, setting = 32 * s, 34 * s, 36 * s
     access = online and not bpy.app.online_access
     words = p.paragraph_height(note, w - 36 * s, 12.5)
     status_words = p.paragraph_height(status, w - 36 * s, 13) + 12 * s if status else 0
+    warning_words = p.paragraph_height(warning, w - 36 * s, 12.5) + 12 * s if warning else 0
     switches = (
         ("talk.ask", "Ask me before every change", "assistant_ask_first", ""),
         ("talk.check", "Check its own work", "assistant_check",
          "Tests what it made and lets it put right what is wrong. Uses a few more requests"),
         ("talk.start", "Open when aratasi starts", "assistant_at_start", ""))
-    h = (86 * s + len(assistant.CHOICES) * place + max(len(models), 1) * line + (line if service else 0) +
-         status_words + (40 * s if todo else 0) + (40 * s if access else 0) +
-         (40 * s if online and choice != 'claude_code' else 0) + len(switches) * setting + words + 28 * s)
+    h = (86 * s + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
+         status_words + (warning_words + setting if warning else 0) + (40 * s if todo else 0) + (40 * s if access else 0) +
+         (40 * s if online and not program else 0) + len(switches) * setting + words + 28 * s)
     right = p.width - (parts.ASSISTANT + parts.MARGIN + 4) * s
     x, top, inner = parts._sheet(
         drawn, right - w, max(p.height - h - 40 * s, 8 * s), w, h, title="Assistant")
 
-    for key, name, tip in assistant.CHOICES:
-        top -= place
-        _option(drawn, "talk.where." + key, x, top, inner, place - 2 * s, name, key == choice,
-                lambda c, key=key: _provider(key), tip=tip)
+    # Two to a row, in the short names, so that the sheet fits a small screen.
+    for index, (key, _name, tip) in enumerate(assistant.CHOICES):
+        if index % 2 == 0:
+            top -= place
+        _option(drawn, "talk.where." + key, x + index % 2 * inner / 2, top, inner / 2, place - 2 * s,
+                assistant.SHORT[key], key == choice, lambda c, key=key: _provider(key), tip=tip)
     top -= 10 * s
     p.rect(x + 8 * s, top + 4 * s, inner - 16 * s, 1 * s, "quiet", alpha=0.3)
 
@@ -518,6 +523,12 @@ def setup_sheet(drawn):
         drawn.row("talk.models", x + 8 * s, top, inner - 16 * s, line - 2 * s, "All models", "Search", _models,
                   arrow=True, tip="Every model there that can use aratasi's tools, with its price")
 
+    if warning:
+        p.paragraph(x + 8 * s, top - 8 * s, warning, w - 36 * s, 12.5, "ink")
+        top -= warning_words + setting
+        key = "assistant_accepted_" + choice
+        drawn.switch("talk.accept", x + 8 * s, top, inner - 16 * s, setting, "I accept this risk", state.data[key],
+                     lambda c, key=key: state.put(key, not state.data[key]))
     if status:
         p.paragraph(x + 8 * s, top - 8 * s, status, w - 36 * s, 13, "ink")
         top -= status_words
@@ -525,19 +536,19 @@ def setup_sheet(drawn):
         top -= 40 * s
         half = (inner - 24 * s) / 2
         if todo == "install":
-            drawn.button("talk.install", x + 8 * s, top + 3 * s, half, 34 * s, "Get Claude Code",
-                         lambda c: bpy.ops.wm.url_open(url=claude_code.INSTALL_URL), kind='MAIN', size=13)
+            drawn.button("talk.install", x + 8 * s, top + 3 * s, half, 34 * s, "Get " + program.title,
+                         lambda c: bpy.ops.wm.url_open(url=program.install_url), kind='MAIN', size=13)
         else:
-            drawn.button("talk.signin", x + 8 * s, top + 3 * s, half, 34 * s, "Sign in to Claude",
+            drawn.button("talk.signin", x + 8 * s, top + 3 * s, half, 34 * s, "Sign in",
                          _sign_in, kind='MAIN', size=13,
-                         tip="Claude's own page opens in your browser. aratasi never sees your password")
+                         tip="{:s}'s own page opens in your browser. aratasi never sees your password".format(program.title))
         drawn.button("talk.recheck", x + 16 * s + half, top + 3 * s, half, 34 * s, "Check again",
                      lambda c: bpy.ops.aratasi.assistant_check_sign_in(), kind='SOFT', size=13)
     if access:
         top -= 40 * s
         drawn.switch("talk.online", x + 8 * s, top, inner - 16 * s, 38 * s, "Allow aratasi to go online", False,
                      lambda c: setattr(c.preferences.system, "use_online_access", True))
-    if online and choice != 'claude_code':
+    if online and not program:
         top -= 40 * s
         have = bool(keystore.api_key(choice))
         where = providers.SERVICES[choice][2] if service else "platform.claude.com"

@@ -271,8 +271,7 @@ def every_model_gets_them():
     keep = assistant.make_provider, assistant.problem_before_sending, state.data["assistant_provider"]
     try:
         assistant.problem_before_sending = lambda: ""
-        for choice in ("anthropic", "ollama", *getattr(providers, "SERVICES", ()), *(
-                ("claude_code",) if hasattr(assistant, "claude_code") else ())):
+        for choice in ("anthropic", "ollama", *providers.SERVICES, *assistant.PROGRAMS):
             empty()
             assistant.reset()
             state.data.update(assistant_provider=choice, assistant_check=True, assistant_ask_first=False)

@@ -16,18 +16,24 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, StringProperty
 
 from .. import column, hooks, state
-from . import agent, checkpoints, claude_code, files, keystore, providers, skills, tools, views
+from . import (agent, antigravity, checkpoints, claude_code, codex, files, keystore, programs, providers, skills,
+               tools, views)
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
 _session = {"value": None, "local_models": None}
 _lists = {}  # Service: its models, once asked for.
 _found = []  # The search box's entries: it needs them kept.
-_login = {"process": None}
+_login = {"process": None, "choice": ""}
+
+# The choices that are programs of their own, installed and signed in to by the person.
+PROGRAMS = {program.key: program for program in (claude_code.ClaudeCode, codex.Codex, antigravity.Antigravity)}
 
 # Where the assistant's model can run: (key, name, what to know).
 CHOICES = (
     ('claude_code', "My Claude account", "Runs Claude Code on this computer, signed in by you"),
+    ('codex', "My ChatGPT account", "Runs Codex on this computer, signed in by you"),
+    ('antigravity', "My Google account", "Runs Antigravity on this computer, signed in by you. Read the warning"),
     ('anthropic', "Claude with an API key", "Best results. Billed per use"),
     ('openrouter', "OpenRouter", "Many models with one key, some of them free"),
     ('kilo', "Kilo", "Many models with one key, some of them free"),
@@ -39,6 +45,10 @@ _SENT = ("What you type, details of your scene, names of files in your project f
 _NOTES = {
     'claude_code': _SENT + "go to Anthropic through Claude Code, under your own sign-in and its limits. "
     "Claude Code keeps its own record of the conversation on this computer.",
+    'codex': _SENT + "go to OpenAI through Codex, under your own sign-in and its limits.",
+    'antigravity': _SENT + "go to Google through Antigravity, under your own sign-in and its limits. Google may "
+    "keep them, have people read them and learn from them: see the settings of your account. Antigravity keeps its "
+    "own record of the conversation on this computer.",
     'anthropic': _SENT + "go to Anthropic, billed to your account there.",
     'openrouter': _SENT + "go to OpenRouter and on to the company that runs the model you choose.",
     'kilo': _SENT + "go to Kilo and on to the company that runs the model you choose.",
@@ -63,8 +73,8 @@ def model_choices():
         if _session["local_models"] is None:
             _session["local_models"] = providers.local_models(timeout=0.5)
         return [(name, name, "") for name in _session["local_models"]]
-    if choice == 'claude_code':
-        return list(claude_code.MODELS)
+    if choice in PROGRAMS:
+        return list(PROGRAMS[choice].MODELS)
     if choice == 'anthropic':
         return list(providers.ANTHROPIC_MODELS)
     offered = list(providers.SERVICE_MODELS)
@@ -81,15 +91,15 @@ def model_name():
 
 
 # The same, in the few words shown while it is in use.
-_SHORT = {'claude_code': "Claude Code", 'anthropic': "Claude API key", 'openrouter': "OpenRouter",
-          'kilo': "Kilo", 'ollama': "This computer"}
+SHORT = {'claude_code': "Claude Code", 'codex': "Codex", 'antigravity': "Antigravity",
+         'anthropic': "Claude API key", 'openrouter': "OpenRouter", 'kilo': "Kilo", 'ollama': "This computer"}
 
 
 def running_on():
     """Which connection is in use and with which model, for the top of the assistant."""
     choice = chosen()
-    model = "usual model" if choice == 'claude_code' and not chosen_model() else model_name()
-    return "{:s} \u00b7 {:s}".format(_SHORT[choice], model)
+    model = "usual model" if choice in PROGRAMS and not chosen_model() else model_name()
+    return "{:s} \u00b7 {:s}".format(SHORT[choice], model)
 
 
 def privacy_note():
@@ -105,32 +115,51 @@ def privacy_note():
 
 
 def _status_tick():
-    if claude_code.asking():
+    if programs.asking():
         return 0.3
     state.redraw()
     return None
 
 
-def claude_status(*, again=False):
-    """What is known about Claude Code, asking when nothing is. ``None`` until it answers."""
-    if again or (claude_code.known_status() is None and not claude_code.asking()):
-        claude_code.refresh_status()
+def _program(choice):
+    """The class of that program, told where aratasi keeps its folders."""
+    if choice == 'antigravity':
+        antigravity.home["path"] = os.path.join(bpy.utils.user_resource('CONFIG'), choice, "home")
+    return PROGRAMS[choice]
+
+
+def accepted(choice):
+    """Whether its risk, if it has one, has been accepted."""
+    return not PROGRAMS[choice].warning or state.data["assistant_accepted_" + choice]
+
+
+def program_status(choice, *, again=False):
+    """What is known about that program, asking when nothing is. ``None`` until it answers."""
+    program = _program(choice)
+    # Asking some of them already goes online, and uses the sign-in.
+    if program.status_goes_online and not (bpy.app.online_access and accepted(choice)):
+        return programs.known.get(choice)
+    if again or (choice not in programs.known and not programs.asking(choice)):
+        programs.refresh_status(program)
         if not bpy.app.background and not bpy.app.timers.is_registered(_status_tick):
             bpy.app.timers.register(_status_tick, first_interval=0.3)
-    return claude_code.known_status()
+    return programs.known.get(choice)
 
 
-def claude_summary():
+def program_summary(choice):
     """One line about the sign-in, and whether there is anything left to do about it."""
-    known = claude_status()
-    if known is None or (claude_code.asking() and not known["signed_in"]):
-        return "Looking for Claude Code\u2026", ""
+    title = PROGRAMS[choice].title
+    known = program_status(choice)
+    if known is None and PROGRAMS[choice].status_goes_online and not programs.asking(choice):
+        return "", ""  # Not asked yet: it waits for the warning to be accepted and for going online.
+    if known is None or (programs.asking(choice) and not known["signed_in"]):
+        return "Looking for {:s}\u2026".format(title), ""
     if not known["installed"]:
-        return "Claude Code is not installed on this computer.", "install"
+        return "{:s} is not installed on this computer.".format(title), "install"
     if known["signed_in"] is False:
         return "Not signed in yet.", "sign_in"
     if known["signed_in"] is None:
-        return "Claude Code did not say whether you are signed in.", "sign_in"
+        return "{:s} did not say whether you are signed in.".format(title), "sign_in"
     return "Signed in: use counts against {:s}.".format(known["account"]), ""
 
 
@@ -141,7 +170,7 @@ def _login_tick():
     if process.poll() is None:
         return 2.0
     _login["process"] = None
-    claude_status(again=True)
+    program_status(_login["choice"], again=True)
     return None
 
 
@@ -172,9 +201,9 @@ def make_provider():
     choice, model = chosen(), chosen_model()
     if choice == 'ollama':
         return providers.Ollama(model, _system_prompt(), tools.TOOLS)
-    if choice == 'claude_code':
-        folder = os.path.join(bpy.utils.user_resource('CONFIG'), "claude_code")
-        return claude_code.ClaudeCode(model, _system_prompt(), tools.TOOLS, folder=folder)
+    if choice in PROGRAMS:
+        folder = os.path.join(bpy.utils.user_resource('CONFIG'), choice)
+        return _program(choice)(model, _system_prompt(), tools.TOOLS, folder=folder)
     if choice in providers.SERVICES:
         return providers.Gateway(choice, keystore.api_key(choice), model, _system_prompt(), tools.TOOLS)
     return providers.Anthropic(keystore.api_key(), model, _system_prompt(), tools.TOOLS)
@@ -187,13 +216,15 @@ def problem_before_sending():
         return "" if chosen_model() else "Choose a local model below."
     if not bpy.app.online_access:
         return "Online access is off."
-    if choice == 'claude_code':
-        # Not yet heard from: Claude Code says so itself if something is missing.
-        known = claude_status()
+    if choice in PROGRAMS:
+        if not accepted(choice):
+            return "Read the warning about {:s} below, and accept it to use it.".format(PROGRAMS[choice].title)
+        # Not yet heard from: the program says so itself if something is missing.
+        known = program_status(choice)
         if known is not None and not known["installed"]:
-            return "Claude Code is not installed on this computer."
+            return "{:s} is not installed on this computer.".format(PROGRAMS[choice].title)
         if known is not None and known["signed_in"] is False:
-            return "Sign in to Claude below."
+            return "Sign in to {:s} below.".format(PROGRAMS[choice].title)
         return ""
     if choice in providers.SERVICES:
         if not keystore.api_key(choice):
@@ -461,8 +492,8 @@ class ARATASI_OT_assistant_provider(bpy.types.Operator):
         changed = state.data["assistant_provider"] != self.provider
         state.put("assistant_provider", self.provider)
         _session["local_models"] = None
-        if self.provider == 'claude_code':
-            claude_status(again=True)
+        if self.provider in PROGRAMS:
+            program_status(self.provider, again=True)
         if self.provider == 'ollama':
             _session["local_models"] = providers.local_models()
             models = _session["local_models"]
@@ -549,11 +580,14 @@ class ARATASI_OT_assistant_find_model(bpy.types.Operator):
 
 
 class ARATASI_OT_assistant_sign_in(bpy.types.Operator):
-    """Sign in on Claude's own page in your browser, through Claude Code. aratasi never sees your password"""
+    """Sign in on the program's own page in your browser. aratasi never sees your password"""
     bl_idname = "aratasi.assistant_sign_in"
-    bl_label = "Sign in to Claude"
+    bl_label = "Sign in"
 
     def execute(self, _context):
+        choice = chosen()
+        if choice not in PROGRAMS:
+            return {'CANCELLED'}
         if not bpy.app.online_access:
             self.report({'WARNING'}, "Online access is off")
             return {'CANCELLED'}
@@ -562,7 +596,7 @@ class ARATASI_OT_assistant_sign_in(bpy.types.Operator):
             self.report({'INFO'}, "The sign-in is already open")
             return {'CANCELLED'}
         try:
-            _login["process"] = claude_code.sign_in()
+            _login["process"], _login["choice"] = _program(choice).sign_in(), choice
         except providers.ProviderError as ex:
             self.report({'WARNING'}, str(ex))
             return {'CANCELLED'}
@@ -572,12 +606,13 @@ class ARATASI_OT_assistant_sign_in(bpy.types.Operator):
 
 
 class ARATASI_OT_assistant_check_sign_in(bpy.types.Operator):
-    """Ask Claude Code again whether you are signed in"""
+    """Ask the program again whether you are signed in"""
     bl_idname = "aratasi.assistant_check_sign_in"
     bl_label = "Check again"
 
     def execute(self, _context):
-        claude_status(again=True)
+        if chosen() in PROGRAMS:
+            program_status(chosen(), again=True)
         state.redraw()
         return {'FINISHED'}
 
@@ -603,11 +638,16 @@ def _draw_settings(context, layout, width):
     box.menu("ARATASI_MT_assistant_models", text=model_name())
     if choice != 'ollama' and not bpy.app.online_access:
         box.prop(context.preferences.system, "use_online_access", text="Allow online access")
-    if choice == 'claude_code':
-        line, todo = claude_summary()
-        _paragraph(box, width - 2, line, 'CHECKMARK' if line.startswith("Signed in") else 'INFO')
+    if choice in PROGRAMS:
+        if PROGRAMS[choice].warning:
+            _paragraph(box, width - 2, PROGRAMS[choice].warning, 'ERROR')
+            box.prop(context.window_manager, "aratasi_accept", text="I accept this risk")
+        line, todo = program_summary(choice)
+        if line:
+            _paragraph(box, width - 2, line, 'CHECKMARK' if line.startswith("Signed in") else 'INFO')
         if todo == "install":
-            box.operator("wm.url_open", text="Get Claude Code", icon='URL').url = claude_code.INSTALL_URL
+            program = PROGRAMS[choice]
+            box.operator("wm.url_open", text="Get " + program.title, icon='URL').url = program.install_url
         elif todo == "sign_in":
             box.operator("aratasi.assistant_sign_in", icon='LOCKED')
         if todo:
@@ -859,6 +899,17 @@ def _set_at_start(_self, value):
     state.put("assistant_at_start", value)
 
 
+def _get_accept(_self):
+    program = PROGRAMS.get(chosen())
+    return bool(program and program.warning) and accepted(program.key)
+
+
+def _set_accept(_self, value):
+    program = PROGRAMS.get(chosen())
+    if program and program.warning:
+        state.put("assistant_accepted_" + program.key, value)
+
+
 @persistent
 def _file_opened(*_args):
     reset()
@@ -899,6 +950,7 @@ def register():
         description="Tests what it made and lets it put right what is wrong. Uses a few more requests")
     bpy.types.WindowManager.aratasi_at_start = BoolProperty(
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
+    bpy.types.WindowManager.aratasi_accept = BoolProperty(name="I accept this risk", get=_get_accept, set=_set_accept)
     bpy.app.handlers.load_pre.append(_file_opened)
 
 
@@ -908,6 +960,7 @@ def unregister():
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
     del bpy.types.WindowManager.aratasi_at_start
+    del bpy.types.WindowManager.aratasi_accept
     del bpy.types.WindowManager.aratasi_check
     del bpy.types.WindowManager.aratasi_assistant_settings
     for cls in reversed(classes):

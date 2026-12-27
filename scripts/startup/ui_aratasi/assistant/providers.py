@@ -57,12 +57,13 @@ class Call:
 
 
 class Result:
-    __slots__ = ("call", "text", "image_png", "is_error")
+    __slots__ = ("call", "text", "image_png", "is_error", "image_type")
 
-    def __init__(self, call, text, *, image_png=None, is_error=False):
+    def __init__(self, call, text, *, image_png=None, is_error=False, image_type="image/png"):
         self.call = call
         self.text = text
         self.image_png = image_png  # Base64, for models that can look.
+        self.image_type = image_type  # Another only where a program had to be sent a smaller one.
         self.is_error = is_error
 
 

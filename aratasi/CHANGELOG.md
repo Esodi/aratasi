@@ -23,9 +23,12 @@
   the air, sink into each other or lie at the feet of what should carry them, for broken shapes, for movement that
   cannot be seen and for changes nobody asked for. What it finds goes back to the assistant to put right, then the result
   is compared with the request. It ends after a few rounds, and says what is left.
-- Five places for the assistant to run: your own Claude account (through Claude Code, signed in by you), a Claude API
-  key, OpenRouter, Kilo, or a model on this computer. The top of the assistant says which one is in use; a press on it
-  changes it.
+- Every step of the assistant is measured, whether it works or not, and it is told at once what changed, in numbers. A
+  value that is not what the step asked for is an alert, which the conversation shows as well. For commands and scripts
+  it can say what it expects. Numbers in your request, such as "3 cm thinner", are held against the result too.
+- Seven places for the assistant to run: your own Claude, ChatGPT or Google account (through Claude Code, Codex or
+  Antigravity, signed in by you), a Claude API key, OpenRouter, Kilo, or a model on this computer. The top of the
+  assistant says which one is in use; a press on it changes it. Antigravity is used only after you accept its warning.
 - A thing made of several objects can be moved as one by the assistant: the parts are tied to it where they are. Parts that
   would stay behind, or that jumped because a script tied them, are noticed and put back.
 - aratasi is made by Xplosion Studio, and says so.

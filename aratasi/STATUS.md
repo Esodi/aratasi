@@ -18,22 +18,42 @@ It opens by itself in its own column on the right. Close it with its **×**; the
 brings it back. Press **Set up**, the gear, or the name at the top of the column (it says what is in use) and choose
 one. The online ones need *Allow aratasi to go online*.
 
-- **My Claude account:** runs Claude Code, which must be installed. Press **Sign in to Claude** and sign in on the
-  page that opens; aratasi never sees your password. Use counts against your plan's limits.
-- **Claude with an API key:** press *Add it* beside *Key* and paste a key from platform.claude.com. Billed to that
+- **Claude Code:** your own Claude account, through Anthropic's program, which must be installed. Press **Sign in**
+  and sign in on the page that opens; aratasi never sees your password. Use counts against your plan's limits.
+- **Codex:** your ChatGPT account, or the OpenAI key Codex is signed in with, through OpenAI's program.
+- **Antigravity:** your Google account, through Google's program, version 1.6.4 or newer. Read the warning in the
+  settings and switch on *I accept this risk* first.
+- **Claude API key:** press *Add it* beside *Key* and paste a key from platform.claude.com. Billed to that
   account.
 - **OpenRouter** or **Kilo:** add that service's key the same way. Claude models are offered first; **All models**
   searches the rest, with prices. Free models are weaker, and some keep what you send and learn from it.
-- **On this computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
+- **This computer:** free and private, through Ollama. Choose `gemma4:latest`. A first request took about a
   minute and a half while the model loaded; later ones about 10 seconds.
 
-With *My Claude account*, Claude Code is started with its own tools (command line, files, web) switched off and only
-aratasi's tools, so the same questions are asked as with the others. **Before giving aratasi to other people with this
-choice, ask Anthropic:** their terms let a person sign in to Claude Code with their own plan, but do not say plainly
-whether a program may put its own screen over it.
+With Claude Code, Codex and Antigravity, the company's program does the thinking and is given aratasi's tools, so the
+same questions are asked as with the others. Your own notes and tool servers in those programs are not used.
 
-What has been tried: *My Claude account* with the real Claude Code on this computer. OpenRouter and Kilo only against
-a stand-in service, not yet with a real key.
+- Claude Code is started with its own tools (command line, files, web) switched off.
+- Codex is run in the mode OpenAI has for programs that bring their own tools: the model is offered aratasi's only.
+- Antigravity runs as an agent of aratasi's own that lists no tools, in a home and folder of aratasi's. Three harmless
+  ones remain (its background tasks, listing and reading resources); commands, files and the web are refused as well.
+  It passes on only small pictures, so Gemini sees the scene at 640 pixels across or less, and it cuts long answers
+  at 10,000 characters. Expect it to judge looks less well than the others.
+
+**Before you use Antigravity:** Google's terms allow running its program inside another one, but some people say their
+account was suspended (reports from December 2026, cause not known), and Google's appeal form still names third-party
+software as a violation. It is not for anyone under 18, and Google may keep what you send and learn from it, depending
+on your account settings.
+
+**Before you give aratasi to other people, or sell it:** ask Anthropic whether a program may put its own screen over
+Claude Code signed in with a person's plan (their terms do not say plainly). OpenAI's Codex documentation says this way
+of signing in was never permitted for commercial or hosted services; for those it offers *Sign in with ChatGPT*, which
+has a waiting list.
+
+What has been tried: a real request through Claude Code, before its connection was rebuilt. Since then all three
+programs have been run for real (Claude Code 2.1.358, Codex 0.180.0, Antigravity 1.6.4) with a stand-in for the
+company's model. No real ChatGPT or Google account has been used. OpenRouter and Kilo only against a stand-in
+service, not yet with a real key.
 
 Type what you want and press Enter. The camera button gives it a picture to model from.
 
@@ -44,7 +64,7 @@ name in the **Project** list and *Point the assistant at it* under the right but
 the scene is told to it as well, so "make this wider" works.
 
 It sees the names of files in the folder you opened, and nothing outside that folder. A file you point at is brought in
-without asking; any other file only after your yes. With Claude, those names go online with your request.
+without asking; any other file only after your yes. With an online choice, those names go online with your request.
 
 ### Skills
 
@@ -55,7 +75,13 @@ change how it works, edit the text. To add a skill, add a file that begins the s
 
 ### It checks its own work
 
-Like tests for code. When the assistant says it has finished, aratasi does not take its word for it:
+Like tests for code.
+
+Already while it works, each step is measured before and after. The assistant reads what really changed, and a
+DEVIATION wherever that is not what it asked for: "Seat height: expected 0.45, measured 0.4". You see these as "Not as
+expected". Something left hanging because what carried it changed is reported by the same step.
+
+When the assistant says it has finished, aratasi does not take its word for it:
 
 1. **Tests.** The scene is measured. Does something hang in the air, sink into what carries it, or reach under the floor?
    Is a shape inside out, or made twice? Does it move if movement was asked for? Did anything change that was not meant?
@@ -99,7 +125,7 @@ change* if you want to approve everything.
 ### Limits
 
 - **How good a model turns out depends mostly on the AI model**, not on these tools. Do not expect finished
-  ultrarealistic sculpts from a single sentence. No request has been sent to Claude.
+  ultrarealistic sculpts from a single sentence.
 - Twist brushing needs a circling hand, which points cannot express; it rotates the selection instead.
 - Undo of its own steps needs the window, and stops if you have done something since.
 
@@ -203,8 +229,8 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
   sculpting, large simulations, precision for engineering, and its open bugs. Those are in the C++ core. What
   is addressed is mainly that it is hard to learn, plus render setup and some common mistakes.
 - **It is not a text-to-3D generator.** The assistant builds with the same tools you have.
-- **No request has been sent to Claude.** That needs your key and costs money. The assistant was tested
-  against a stand-in server.
+- **No request has been sent with a Claude API key.** That needs your key and costs money. With keys, the
+  assistant was tested against a stand-in server.
 - **Small local models are weak at this.** `llama3.2` (3B) calls the tools, but often with wrong details.
 - **The expert editors, file dialogs and preferences keep their old shapes**, in our colours and type. Changing
   those needs a build.

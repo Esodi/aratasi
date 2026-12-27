@@ -13,6 +13,7 @@ DEFAULTS = {
     "interface": "SIMPLE",  # 'SIMPLE' is the aratasi screens, 'FULL' shows every control.
     "studio": True,  # One scene that fills the window. Without it, the plain screens with panes are used.
     "studio_look": "DAY",  # DAY, NIGHT, or SYSTEM to follow the computer.
+    "interface_chosen": False,  # Whether the person was asked which of the two they want.
     "first_run_done": False,
     "project": "FURNITURE",  # What the person said they want to make first.
     "guide": True,
@@ -30,6 +31,9 @@ DEFAULTS = {
     "assistant_model_anthropic": "claude-opus-5-6",
     "assistant_model_ollama": "",
     "assistant_model_claude_code": "",  # '' leaves it to Claude Code.
+    "assistant_model_codex": "",  # Likewise.
+    "assistant_model_antigravity": "",
+    "assistant_accepted_antigravity": False,  # Its warning, about the account it is used with.
     "assistant_model_openrouter": "anthropic/claude-opus-5.6",
     "assistant_model_kilo": "anthropic/claude-opus-5.6",
     "assistant_ask_first": False,
