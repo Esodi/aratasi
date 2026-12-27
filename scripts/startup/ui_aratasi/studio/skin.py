@@ -93,6 +93,11 @@ def _editors(theme):
         for word in ("title", "text", "text_hi", "header_text", "header_text_hi"):
             put(editor, "space." + word, colors["ink"])
         put(editor, "grid", colors["line"])
+    # The names of what is chosen, in the list of the classic layout.
+    for name in ("active_object", "selected_object"):
+        put(theme.outliner, name, colors["accent"])
+    for name in ("active", "selected_highlight"):
+        put(theme.outliner, name, colors["tint"])
     nodes = theme.node_editor
     if not look.is_night():
         paper = look.srgb(colors["paper"])

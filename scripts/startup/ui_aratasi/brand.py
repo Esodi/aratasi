@@ -29,7 +29,7 @@ AMBER = "#F2B84B"  # Something needs attention.
 BENI = "#FF5A6E"  # Errors.
 
 # Raise when the colours change, so existing installations get them once.
-THEME_VERSION = 2
+THEME_VERSION = 3
 
 _ASSETS = os.path.join(os.path.dirname(__file__), "assets")
 FONT = os.path.join(_ASSETS, "AtkinsonHyperlegibleNext.ttf")

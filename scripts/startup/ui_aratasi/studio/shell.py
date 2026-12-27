@@ -15,6 +15,7 @@ There are three other places to be:
 """
 
 import os
+import time
 
 import bpy
 
@@ -25,7 +26,7 @@ STAGE = "aratasi_stage"
 NAME = "Studio"
 LAYOUT_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "studio.blend")  # See build_studio.py.
 
-_place = {"value": 'SCENE', "changing": False, "off": ""}
+_place = {"value": 'SCENE', "changing": False, "off": "", "since": 0.0, "tries": 0, "again": 0.0}
 
 
 def enabled():
@@ -46,6 +47,12 @@ def shown(context):
         return False
     area = context.area
     return area is not None and area.type == 'VIEW_3D' and context.window.parent is None
+
+
+def holds(context):
+    """Whether the window is the studio's, so that nothing else may rearrange it."""
+    window = context.window
+    return enabled() and window is not None and window.parent is None and is_studio(window.workspace)
 
 
 def shown_anywhere():
@@ -124,16 +131,31 @@ def _ensure_workspace(window):
     return found
 
 
-def clean_view(area):
-    """Take everything off the 3D view that the studio does in its own way."""
+_BARS = ("header", "tool_header", "toolbar", "ui")
+
+
+def _bare(area):
+    """Take the program's own bars off the 3D view, and make one view of four."""
     space = area.spaces.active
     # With the area in the context these would fade out, and a fade that is interrupted by the
     # next one leaves its region on screen.
     with bpy.context.temp_override(area=None, region=None):
-        for name in ("header", "tool_header", "toolbar", "ui", "hud", "asset_shelf"):
+        for name in _BARS + ("hud", "asset_shelf"):
             name = "show_region_" + name
             if hasattr(space, name) and not space.is_property_readonly(name):
                 setattr(space, name, False)
+    if len(space.region_quadviews):
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        with bpy.context.temp_override(window=studio_window(), area=area, region=region):
+            bpy.ops.screen.region_quadview()
+
+
+def clean_view(area):
+    """Take everything off the 3D view that the studio does in its own way."""
+    if area is None or area.type != 'VIEW_3D':
+        return  # Another editor is open by now.
+    space = area.spaces.active
+    _bare(area)
     space.show_gizmo = True
     space.show_gizmo_navigate = False
     space.show_gizmo_tool = True
@@ -357,13 +379,32 @@ def back():
     bpy.app.timers.register(call, first_interval=0.0)
 
 
+def _asks(area):
+    """Whether the program shows something of its own for a moment, such as the choice of a file."""
+    space = area.spaces.active
+    if area.type == 'FILE_BROWSER':
+        return space.active_operator is not None
+    return area.type == 'IMAGE_EDITOR' and space.image is not None and space.image.type == 'RENDER_RESULT'
+
+
+def _fill(window, area):
+    region = next(r for r in area.regions if r.type == 'WINDOW')
+    with bpy.context.temp_override(window=window, screen=window.screen, area=area, region=region):
+        bpy.ops.screen.screen_full_area(use_hide_panels=True)
+
+
 def watch():
     """
-    The corner of a full window has a button of the program's own that brings the bars back.
-    Whoever finds it by accident is brought back to the scene.
+    Keep the studio on screen. The corner of a full window, some keys and many commands show the program's own
+    layout instead. Who did not choose the classic layout is brought back from there, whatever led to it.
     """
+    now = time.monotonic()
     if _place["changing"]:
-        return
+        _place["since"] = _place["since"] or now
+        if now - _place["since"] < 5.0:
+            return
+        _place["changing"] = False  # Something went wrong on the way.
+    _place["since"] = 0.0
     window = studio_window()
     if not state.is_simple() and state.data.get("studio", True) and not _place["off"] and window is not None and \
             is_studio(window.workspace):
@@ -371,11 +412,25 @@ def watch():
         state.put("interface", 'SIMPLE')
         enter()
         return
-    if not enabled() or _place["value"] != 'SCENE':
+    if not enabled() or window is None or bpy.context.preferences.app_template or window.modal_operators:
         return
-    if window is None or not is_studio(window.workspace) or window.modal_operators:
+    area = max(window.screen.areas, key=lambda a: a.width * a.height, default=None)
+    where = _place["value"]
+    away = not is_studio(window.workspace)
+    if area is None or not away and (where == 'SETTINGS' or _asks(area)):
         return
-    if not is_full(window) and view_area(window) is not None:
+    if not away and is_full(window) and (where == 'WORKSHOP' or area.type == 'VIEW_3D'):
+        _place.update(tries=0, again=0.0)
+        space = area.spaces.active
+        if where == 'SCENE' and (len(space.region_quadviews) or any(getattr(space, "show_region_" + name) for name in _BARS)):
+            _bare(area)
+        return
+    if now < _place["again"]:
+        return  # It did not work a moment ago: no flicker.
+    _place.update(tries=_place["tries"] + 1, again=now + min(0.5 * 2 ** _place["tries"], 20.0))
+    if where == 'WORKSHOP' and not away:
+        _fill(window, area)
+    else:
         enter()
 
 

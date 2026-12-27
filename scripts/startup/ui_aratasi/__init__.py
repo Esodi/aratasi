@@ -125,11 +125,20 @@ def _load_post(*_args):
         bpy.app.timers.register(_after_load, first_interval=0.1)
 
 
+def _keep():
+    """Keep the studio on screen."""
+    try:
+        if not bpy.app.timers.is_registered(_after_load):  # That arranges the window itself.
+            studio.shell.watch()
+    except Exception:
+        hooks.record_error("keeping the studio")
+    return 0.3
+
+
 def _watch():
     """Keep the health bar current."""
     try:
         manager = bpy.context.window_manager
-        studio.shell.watch()
         if manager is not None and manager.windows:
             # A workspace can be changed in other ways than the stage buttons.
             window = manager.windows[0]
@@ -156,10 +165,11 @@ def register():
         _hold_splash()
         bpy.app.timers.register(_after_load, first_interval=0.1, persistent=True)
         bpy.app.timers.register(_watch, first_interval=1.0, persistent=True)
+        bpy.app.timers.register(_keep, first_interval=1.0, persistent=True)
 
 
 def unregister():
-    for timer in (_after_load, _watch):
+    for timer in (_after_load, _watch, _keep):
         if bpy.app.timers.is_registered(timer):
             bpy.app.timers.unregister(timer)
     bpy.app.handlers.load_post.remove(_load_post)

@@ -142,6 +142,106 @@ def _open(path):
     return click
 
 
+# -----------------------------------------------------------------------------
+# The very first page: which of the two layouts
+
+def choosing():
+    return shown() and not state.data["interface_chosen"]
+
+
+def _choose(mode):
+    def click(_context):
+        from .. import ops
+        if mode == 'SIMPLE':
+            state.put("interface_chosen", True)
+            ui.gone("home")
+            parts.canvas.redraw()
+        else:
+            shell.later(lambda: ops.set_interface(bpy.context, 'FULL'))
+    return click
+
+
+def _small_studio(p, s, x, y, w, h):
+    p.rect(x, y, w, h, "backdrop", 12 * s)
+    p.icon("box", x + w * 0.42 - 34 * s, y + h * 0.54 - 34 * s, 68 * s)
+    p.rect(x + 12 * s, y + h - 24 * s, 74 * s, 13 * s, "paper", 6 * s)
+    p.rect(x + 12 * s, y + h * 0.32, 36 * s, h * 0.38, "paper", 7 * s)
+    p.rect(x + 16 * s, y + h * 0.70 - 16 * s, 28 * s, 11 * s, "accent", 5 * s)
+    p.rect(x + w * 0.42 - 62 * s, y + 11 * s, 124 * s, 24 * s, "paper", 9 * s)
+    for index in range(4):
+        p.rect(x + w * 0.42 - 50 * s + index * 27 * s, y + 17 * s, 13 * s, 12 * s, "tint", 4 * s)
+    p.rect(x + w - 84 * s, y + 10 * s, 74 * s, h - 20 * s, "paper", 9 * s)
+    p.rect(x + w - 56 * s, y + h - 36 * s, 38 * s, 13 * s, "tint", 6 * s)
+    p.rect(x + w - 76 * s, y + 18 * s, 58 * s, 14 * s, "well", 7 * s)
+
+
+def _small_classic(p, s, x, y, w, h):
+    p.rect(x, y, w, h, "edge", 12 * s)
+    line, side, low, bar = 3 * s, 92 * s, 34 * s, 14 * s
+    x, y, w, h = x + line, y + line, w - 2 * line, h - 2 * line
+    p.rect(x, y + h - bar, w, bar, "paper", 4 * s)
+    for index in range(7):
+        p.rect(x + 10 * s + index * 27 * s, y + h - bar + 5 * s, 19 * s, 4 * s, "quiet", 2 * s, alpha=0.6)
+    p.rect(x, y, w - side - line, low, "paper", 4 * s)
+    for index in range(16):
+        p.rect(x + 10 * s + index * 13 * s, y + 8 * s, 1.5 * s, 14 * s if index % 4 == 0 else 8 * s, "quiet", alpha=0.6)
+    left, bottom, width, height = x, y + low + line, w - side - line, h - low - bar - 2 * line
+    p.rect(left, bottom, width, height, "backdrop", 4 * s)
+    p.rect(left + 5 * s, bottom + 8 * s, 10 * s, height - 16 * s, "paper", 3 * s)
+    p.icon("box", left + width / 2 - 26 * s, bottom + height / 2 - 26 * s, 52 * s)
+    right, tree = x + w - side, h * 0.30
+    p.rect(right, y + h - bar - line - tree, side, tree, "paper", 4 * s)
+    p.rect(right, y, side, h - bar - tree - 2 * line, "paper", 4 * s)
+    for index in range(3):
+        p.rect(right + (8 + index * 6) * s, y + h - bar - line - (13 + index * 11) * s, 40 * s, 4 * s, "quiet", 2 * s, alpha=0.6)
+    for index in range(6):
+        p.rect(right + 8 * s, y + (10 + index * 12) * s, side - 16 * s, 7 * s, "well", 3 * s)
+
+
+def choice(drawn):
+    """Over everything else until it is answered, and never again. Later it is under "Set up aratasi"."""
+    if not choosing():
+        return
+    p, s = drawn.p, drawn.s
+    arrive = ui.appear("choice")
+    p.rect(0, 0, p.width, p.height, "backdrop")
+    drawn.zones.append(ui.Zone("choice", (0, 0, p.width, p.height)))
+    p.icon("leaf", 52 * s, p.height - 52 * s, 30 * s)
+    wide = p.text(92 * s, p.height - 44 * s, "aratasi", 19, "ink", bold=True)
+    p.text(102 * s + wide, p.height - 44 * s, "by " + brand.COMPANY, 13, "quiet")
+
+    gap = 26 * s
+    each, high, picture = min(430 * s, (p.width - 96 * s - gap) / 2), 366 * s, 178 * s
+    x, middle = p.width / 2 - each - gap / 2, p.width / 2
+    y = max(p.height / 2 - high / 2 - 34 * s, 60 * s) - (1 - arrive) * 14 * s
+    p.text(middle, y + high + 74 * s, "How do you want to work?", 34, "ink", bold=True, align='CENTER')
+    p.text(middle, y + high + 40 * s, "Everything you make is the same in both.", 15, "quiet", align='CENTER')
+    for index, (mode, title, words, does, small) in enumerate((
+            ('SIMPLE', "Studio", "One scene fills the window. Tools come when you need them, and the assistant sits beside it. "
+             "Easy to begin with.", "Use the studio", _small_studio),
+            ('FULL', "Classic", "Many panes with every control in view, as in most 3D programs and in older tutorials.",
+             "Use the classic layout", _small_classic))):
+        left = x + index * (each + gap)
+        name = "choice." + mode
+        hover = drawn.zone(name, left, y, each, high, click=_choose(mode))
+        lift = ui.ease(name + ":lift", 1.0 if hover else 0.0) * 4 * s
+        p.shadow(left, y + lift, each, high, 22 * s, 18 * s + lift * 2, 0.13, 5 * s + lift)
+        p.rect(left, y + lift, each, high, "paper", 22 * s, edge="accent" if hover else None, edge_width=2 * s)
+        small(p, s, left + 16 * s, y + lift + high - picture - 16 * s, each - 32 * s, picture)
+        top = y + lift + high - picture - 48 * s
+        wide = p.text(left + 22 * s, top, title, 20, "ink", bold=True)
+        if mode == 'SIMPLE':
+            p.rect(left + 32 * s + wide, top - 4 * s, 42 * s, 21 * s, "tint", 10 * s)
+            p.text(left + 53 * s + wide, top + 2 * s, "New", 12, "accent", bold=True, align='CENTER')
+        p.paragraph(left + 22 * s, top - 12 * s, words, each - 44 * s, 14, "quiet")
+        drawn.button(name + ".use", left + 18 * s, y + lift + 16 * s, each - 36 * s, 40 * s, does, _choose(mode),
+                     kind='MAIN' if mode == 'SIMPLE' else 'SOFT', size=14.5)
+    p.text(middle, y - 38 * s, "You can change this at any time: in the menu, under Set up aratasi, or in the Preferences.", 13.5,
+           "quiet", align='CENTER', width=p.width - 60 * s)
+
+
+# -----------------------------------------------------------------------------
+
 def draw(drawn):
     if not shown():
         return

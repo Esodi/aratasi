@@ -899,7 +899,8 @@ def workshop_sheet(drawn):
 
 def classic(_context):
     io.close()
-    shell.later(lambda: (state.put("interface", 'FULL'), shell.leave()))
+    from .. import ops
+    shell.later(lambda: ops.set_interface(bpy.context, 'FULL'))
 
 
 # -----------------------------------------------------------------------------
@@ -1496,7 +1497,7 @@ def guide_note(drawn):
     x = middle(drawn) - w / 2
     top = p.height - 14 * s
     # Between the name on the left and the button on the right, or below them where that is too narrow.
-    left = max((z.box[0] + z.box[2] for z in drawn.zones if z.id == "header"), default=0) + 10 * s
+    left = max((z.box[0] + z.box[2] for z in drawn.zones if z.id in {"header", "tools"}), default=0) + 14 * s
     right = min((z.box[0] for z in drawn.zones if z.id in {"take", "assistant.open"}), default=p.width) - 12 * s
     if right - left >= w:
         x = min(max(x, left), right - w)

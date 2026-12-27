@@ -247,6 +247,26 @@ class ARATASI_OT_studio_shield(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class ARATASI_OT_studio_stay(bpy.types.Operator):
+    """Keeps keys and corners that rearrange the window from taking the studio apart"""
+    bl_idname = "aratasi.studio_stay"
+    bl_label = "Stay"
+    bl_options = {'INTERNAL'}
+
+    instead: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def invoke(self, context, _event):
+        from . import finish, parts, shell
+        if not shell.holds(context):
+            return {'PASS_THROUGH'}
+        if shell.place() == 'SCENE' and not finish.busy():
+            does = {"picture": parts.take_picture, "film": finish.take_film, "last": finish.show_last}.get(self.instead)
+            if does is not None:
+                does(context)
+                redraw()
+        return {'FINISHED'}
+
+
 # -----------------------------------------------------------------------------
 # Keyboard
 
@@ -382,6 +402,7 @@ classes = (
     ARATASI_GGT_studio,
     ARATASI_OT_studio_scroll,
     ARATASI_OT_studio_shield,
+    ARATASI_OT_studio_stay,
     ARATASI_OT_studio_type,
 )
 
@@ -416,6 +437,17 @@ def register():
         add_key(keymap, "aratasi.studio_shield", 'TRACKPADZOOM', 'ANY', space)
         add_key(keymap, "aratasi.studio_shield", 'RIGHTMOUSE', 'PRESS', space)
         add_key(keymap, "aratasi.studio_shield", 'MIDDLEMOUSE', 'PRESS', space)
+    # What would bring the program's own layout, bars or windows back.
+    for number in range(1, 13):
+        add_key("Window", "aratasi.studio_stay", "F{:d}".format(number), 'PRESS', shift=True)
+    for kind, modifiers in (('SPACE', {"ctrl": True}), ('SPACE', {"ctrl": True, "alt": True}), ('PAGE_UP', {"ctrl": True}),
+                            ('PAGE_DOWN', {"ctrl": True}), ('Q', {"ctrl": True, "alt": True})):
+        add_key("Screen", "aratasi.studio_stay", kind, 'PRESS', **modifiers)
+    for kind, instead, modifiers in (('F12', "picture", {}), ('F12', "film", {"ctrl": True}), ('F11', "last", {})):
+        add_key("Screen", "aratasi.studio_stay", kind, 'PRESS', properties={"instead": instead}, **modifiers)
+    add_key("Screen Editing", "aratasi.studio_stay", 'ACTIONZONE_FULLSCREEN', 'ANY')
+    for kind in ('N', 'T'):
+        add_key("3D View Generic", "aratasi.studio_stay", kind, 'PRESS', 'VIEW_3D')
 
 
 def unregister():

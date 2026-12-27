@@ -150,6 +150,8 @@ def until(condition, seconds=10.0):
 
 def run(steps):
     """Run ``steps`` once the studio is there, then report and close the program."""
+    from ui_aratasi import state
+    state.data["interface_chosen"] = True  # The page that asks for it has its own test.
     running = steps()
 
     def tick():

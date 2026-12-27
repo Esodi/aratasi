@@ -119,8 +119,24 @@ def _first_run(self, context, _original):
     layout.separator()
 
 
+def _layout_choice(control):
+    simple = state.is_simple()
+    control.operator("aratasi.interface_set", text="Studio", depress=simple).mode = 'SIMPLE'
+    control.operator("aratasi.interface_set", text="Classic", depress=not simple).mode = 'FULL'
+
+
+def _in_preferences(self, _context):
+    """First on the first page of the Preferences."""
+    layout = self.layout.column()
+    layout.use_property_split = False
+    _layout_choice(_setting(layout, "Layout", "Studio: one scene fills the window. Classic: many panes."))
+    layout.separator(type='LINE')
+
+
 def _choices(col):
     """What to make, and the settings worth seeing on the first day."""
+    _layout_choice(_setting(col, "Layout", "Studio: one scene. Classic: many panes."))
+    col.separator(type='LINE')
     col.label(text="What are you making first?")
     row = col.row(align=True)
     row.scale_y = 2.2
@@ -252,8 +268,10 @@ def register():
     hooks.override_draw("WM_MT_splash_quick_setup", _first_run)
     hooks.override_draw("WM_MT_splash", _welcome)
     hooks.override_draw("WM_MT_splash_about", _about)
+    bpy.types.USERPREF_PT_interface_display.prepend(_in_preferences)
 
 
 def unregister():
+    bpy.types.USERPREF_PT_interface_display.remove(_in_preferences)
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

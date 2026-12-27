@@ -19,6 +19,7 @@ def rescan(context):
 
 def set_interface(context, mode):
     state.put("interface", mode)
+    state.put("interface_chosen", True)
     if state.data["studio"] and not bpy.app.background:
         from .studio import shell
         if mode == 'SIMPLE':

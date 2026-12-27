@@ -86,6 +86,7 @@ def register():
         parts.invitation, parts.objects_button, parts.view_pill, talk.column, parts.wait_note, parts.toast,
         tree.entry_sheet, parts.view_sheet, parts.bring_sheet, parts.menu_sheet, parts.materials_sheet, parts.color_sheet,
         parts.workshop_sheet, finish.send_sheet, talk.setup_sheet, finish.sheet, parts.context_sheet, parts.find_sheet,
+        home.choice,
     ]
     bpy.app.handlers.load_post.insert(0, _file_read)
     shell.hide_brush_shelf()
