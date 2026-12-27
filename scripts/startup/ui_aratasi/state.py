@@ -30,6 +30,7 @@ DEFAULTS = {
     "assistant_model_anthropic": "claude-opus-5-6",
     "assistant_model_ollama": "",
     "assistant_ask_first": False,
+    "assistant_check": True,  # Test the work and let the assistant put right what is found, before it is finished.
     "assistant_key": "",  # Encrypted on Windows, see assistant/secrets.py.
     "render_history": [],  # [{"quality", "device", "megapixels", "seconds"}]
 }

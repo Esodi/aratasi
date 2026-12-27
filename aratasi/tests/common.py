@@ -5,6 +5,11 @@ import traceback
 
 import bpy
 
+from ui_aratasi import state
+
+# Stand-in models have prepared answers and none for a question about their work. test_verify switches it on.
+state.data["assistant_check"] = False
+
 failures = []
 passed = []
 

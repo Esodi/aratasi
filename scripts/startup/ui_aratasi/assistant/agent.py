@@ -12,12 +12,13 @@ the main thread, from :meth:`Session.tick`.
 
 import threading
 import time
+import traceback
 
 import bpy
 
 from .. import state
 from .. import stages
-from . import checkpoints, providers, tools
+from . import checkpoints, providers, tools, verify
 from .base import in_viewport
 
 MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
@@ -46,6 +47,8 @@ How to work:
 each result, which says what changed.
 4. Judge by eye: look from FRONT, RIGHT, TOP and CORNER, compare with the reference, fix, look again.
 5. Before finishing a model, check_scene with its name for holes, overlaps, doubled points and symmetry.
+6. When you say you are finished, aratasi measures the scene and may send you what it found. Put that right, or leave \
+it if it is meant to be so, and finish again.
 
 Precision:
 - Never guess or do a sum in your head where you can read, measure or work it out: get_scene, read_mesh, measure, \
@@ -104,7 +107,9 @@ class Session:
         self.provider = provider
         self.gate = gate  # Returns why nothing may be sent now, or an empty string.
         self.log = []  # (kind, text): kind is "you", "assistant", "action", "error".
-        self.status = "idle"  # idle, thinking, approval, ready (tools waiting to run)
+        self.status = "idle"  # idle, thinking, approval, ready (tools waiting to run), checking (is the work right?)
+        self.check = None  # The tests the work of this request has to pass, unless they are switched off.
+        self._said = ""  # The model's last words, while they are being checked.
         self.held = False  # Waiting for the person to finish what they are doing.
         self.restart = False  # The model's memory of the conversation is unusable.
         self.pending = []  # Calls of the current turn not yet run.
@@ -157,6 +162,7 @@ class Session:
         self._maybe_changed = False
         self._succeeded = self._failed = 0
         self.undo_steps = []
+        self.check = verify.Check(text) if state.data["assistant_check"] else None
         self.provider.add_user(text + "\n" + note if note else text)
         self._request()
         return True
@@ -227,6 +233,8 @@ class Session:
                 self._handle(self._box["reply"])
         elif self.status == "ready":
             self._run_pending()
+        elif self.status == "checking":
+            self._look_over()
         return self.busy
 
     def _handle(self, reply):
@@ -244,12 +252,38 @@ class Session:
         else:
             if reply.stop == "failed":
                 self.restart = True
-            if self._failed and not self._succeeded:
-                # Small models may claim success anyway, so say what actually happened.
-                self.log.append(("error", (
-                    "That did not fully work, and part of it may have been applied. Go back to before undoes it."
-                    if self._maybe_changed else "Nothing in your scene was changed.")))
-            self._finish()
+            elif self.check is not None:
+                self._said = reply.text
+                self._look_over()
+                return
+            self._end()
+
+    def _look_over(self):
+        """Test what was done. Either the model gets the findings and goes on, or the request is over."""
+        self.status = "checking"
+        self.held = person_is_busy()
+        if self.held:
+            return
+        try:
+            message, line = self.check.next(self._said, sees=self.provider.sees_images)
+        except Exception:  # A fault in a test must not cost the person the work.
+            traceback.print_exc()
+            message, line = "", "The work could not be checked"
+        if line:
+            self.log.append(("action", line))
+        if message:
+            self.provider.add_user(message)
+            self._request()
+        else:
+            self._end()
+
+    def _end(self):
+        if self._failed and not self._succeeded:
+            # Small models may claim success anyway, so say what actually happened.
+            self.log.append(("error", (
+                "That did not fully work, and part of it may have been applied. Go back to before undoes it."
+                if self._maybe_changed else "Nothing in your scene was changed.")))
+        self._finish()
 
     def _run_pending(self):
         self.status = "ready"
@@ -262,6 +296,8 @@ class Session:
                 # Never ask the person about a call that cannot run.
                 self.pending.pop(0)
                 self._reject(call, str(ex))
+                if self.check is not None:
+                    self.check.saw(call.name, call.input, str(ex), True, changes=call.name not in tools.READ_ONLY)
                 continue
             if call.id != self._approved and tools.needs_approval(
                     call.name, state.data["assistant_ask_first"], arguments):
@@ -297,6 +333,8 @@ class Session:
             self.pending.pop(0)
             self.log.append(("action", "You said no to: " + tools.describe(call.name, self.question or {})))
             self.results.append(providers.Result(call, "The person did not allow this.", is_error=True))
+            if self.check is not None:
+                self.check.refused = True
         self.question = None
         self.status = "ready"
 
@@ -320,6 +358,8 @@ class Session:
             self._changed_this_request = True
             self.mode_before = (_undo_step("Before the assistant") or ('OBJECT', 0))[0]
         self.log.append(("action", tools.describe(call.name, arguments)))
+        if changes and self.check is not None:
+            self.check.starts()
         if call.name == "undo":
             text, image, failed, partial = self._take_back(arguments)
         else:
@@ -332,6 +372,8 @@ class Session:
                 # Blender keeps only so many steps; forget the changes it has dropped.
                 del self.undo_steps[:-max((bpy.context.preferences.edit.undo_steps - 2) // 2, 1)]
         self._history = _person_history()
+        if self.check is not None:
+            self.check.saw(call.name, arguments, text, failed, changes=changes)
         if failed:
             self._failed += changes
             self._maybe_changed = self._maybe_changed or (partial and changes)
