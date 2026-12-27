@@ -20,7 +20,7 @@ import bpy
 from mathutils import Vector
 
 from .. import doctor, guide, lighting, materials, motion, project, quality, stages
-from . import commands, files, maths, meshes, nodes, precision, sculpting, skills, views
+from . import commands, feedback, files, maths, meshes, nodes, precision, sculpting, skills, views
 from .base import ToolError, find as _find, one_line, rounded as _rounded, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -54,6 +54,13 @@ _FREE = {"type": "object"}  # Arguments that depend on the command or node, chec
 
 
 _SHAPES = ('CUBE', 'SPHERE', 'ICOSPHERE', 'CYLINDER', 'CONE', 'TORUS', 'PLANE', 'EMPTY', 'TEXT')
+
+# For steps whose result cannot be worked out from what they are given.
+_EXPECT = {
+    **_list(_object({
+        "name": _TEXT, "what": _choice(*feedback.QUANTITIES), "value": _NUMBER, "other": _TEXT, "tolerance": _NUMBER},
+        ["name", "what", "value"])),
+    "description": "What you expect to measure afterwards. aratasi compares and tells you every DEVIATION"}
 
 TOOLS = [
     {"name": "get_scene", "description": (
@@ -89,6 +96,11 @@ TOOLS = [
         "between the two along each axis and between their surfaces. points: distances along them, and the angle "
         "if there are three."),
      "parameters": _object({"name": _TEXT, "other": _TEXT, "points": _POINTS})},
+    {"name": "compare", "description": (
+        "Compare values you expect with the measured ones, all at once. Each has the name of an object, what (x, y, z of its "
+        "location; width, depth, height; bottom, top, left, right, front, back in the scene; points, faces; or gap to other, "
+        "below 0 if they overlap) and the value in metres. Answers with every DEVIATION."),
+     "parameters": _object({"expect": _EXPECT}, ["expect"])},
     {"name": "calculate", "description": (
         "Work out sums exactly, such as '0.45/2 - 0.012' or 'radians(15)*0.3'. values names numbers the formulas "
         "may use. Use it instead of doing arithmetic yourself."),
@@ -178,7 +190,7 @@ TOOLS = [
         "object makes that object active first and mode switches it (commands starting mesh. need EDIT, and act on "
         "what is selected). Commands that reach files, add-ons or settings outside the scene ask the person first."),
      "parameters": _object({
-         "command": _TEXT, "arguments": _FREE, "object": _TEXT,
+         "command": _TEXT, "arguments": _FREE, "object": _TEXT, "expect": _EXPECT,
          "mode": _choice('OBJECT', 'EDIT', 'SCULPT', 'POSE', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT')},
          ["command"])},
     {"name": "get_settings", "description": (
@@ -214,7 +226,7 @@ TOOLS = [
      "parameters": _object({
          "name": _TEXT, "indices": _list(_INTEGER), "by": _THREE, "scale": _THREE,
          "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "along_normals": _NUMBER, "pivot": _THREE,
-         "to": _POINTS, "falloff": _NUMBER}, ["name"])},
+         "to": _POINTS, "falloff": _NUMBER, "expect": _EXPECT}, ["name"])},
     {"name": "sculpt", "description": (
         "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
         "travels through them. radius is in metres, strength 0 to 1, invert carves instead of building. Grab, Snake "
@@ -223,7 +235,7 @@ TOOLS = [
      "parameters": _object({
          "name": _TEXT, "brush": _choice(*sculpting.BRUSHES), "radius": _NUMBER, "strength": _NUMBER,
          "strokes": _list(_object({"points": _POINTS}, ["points"])), "invert": {"type": "boolean"},
-         "symmetry": _list(_choice('X', 'Y', 'Z')), "pressure": _NUMBER}, ["name", "brush", "radius", "strokes"])},
+         "symmetry": _list(_choice('X', 'Y', 'Z')), "pressure": _NUMBER, "expect": _EXPECT}, ["name", "brush", "radius", "strokes"])},
     {"name": "edit_nodes", "description": (
         "Build or adjust the nodes of a material, the world, or an object's geometry nodes: add nodes (type like "
         "ShaderNodeTexNoise), set their inputs and settings, link and remove them. A missing material is created. "
@@ -259,7 +271,7 @@ TOOLS = [
         "Run Python with the bpy module for anything the other tools cannot do (modifiers, nodes, rigs, "
         "batch changes). The person must approve each script, so explain what it does in `why`. "
         "Printed output is returned."),
-     "parameters": _object({"code": _TEXT, "why": _TEXT}, ["code", "why"])},
+     "parameters": _object({"code": _TEXT, "why": _TEXT, "expect": _EXPECT}, ["code", "why"])},
 ]
 for _tool in TOOLS:
     _tool.setdefault("parameters", _object({}))
@@ -268,7 +280,7 @@ _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
 READ_ONLY = {"get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
-             "select_mesh", "measure", "calculate", "list_files", "read_skill"}
+             "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill"}
 
 
 def needs_approval(name, ask_first, arguments=None):
@@ -777,6 +789,7 @@ def _run_python(args):
 
 
 _RUN = {
+    "compare": feedback.compare_tool,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": _update_object, "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
@@ -841,10 +854,17 @@ def astray_text(names):
 
 def execute(name, arguments):
     """``(text, image or None, is_error, may_have_changed_something_before_failing)``."""
+    feedback.last.clear()
     try:
         arguments, ignored = prepare(name, arguments)
     except ToolError as ex:
         return str(ex), None, True, False
+    watch = feedback.Watch(name, arguments) if name not in READ_ONLY else None
+
+    def failed(message, partial):
+        # What went wrong comes last, where it is looked for.
+        return (watch.report(failed=True) + "\n" if watch else "") + message, None, True, partial
+
     try:
         # Sizes and positions of just-changed objects are stale until this.
         bpy.context.view_layer.update()
@@ -852,16 +872,18 @@ def execute(name, arguments):
         result = _RUN[name](arguments)
     except ToolError as ex:
         # Most tools check everything before they touch anything.
-        return str(ex), None, True, name in _MAY_STOP_HALF_WAY
+        return failed(str(ex), name in _MAY_STOP_HALF_WAY)
     except Exception as ex:
         traceback.print_exc()
-        return "{:s}: {!s}".format(type(ex).__name__, ex), None, True, True
+        return failed("{:s}: {!s}".format(type(ex).__name__, ex), True)
     text, image = result if isinstance(result, tuple) else (result, None)
     jumped = motion.astray(before) if before is not None else []
     if jumped:
         text += "\nWARNING: " + astray_text(jumped)
     if ignored:
         text += " (this tool has no {:s}, ignored)".format(", ".join(ignored))
+    if watch is not None:
+        text += "\n" + watch.report()
     return text, image, False, False
 
 
@@ -897,7 +919,7 @@ def describe(name, arguments):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
         "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "measure": "Measuring",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "name_part": "Naming a part of", "list_files": "Looking at the project's files",

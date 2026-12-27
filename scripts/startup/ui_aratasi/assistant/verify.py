@@ -16,16 +16,16 @@ was found. What is left over is told to the person, not hidden.
 """
 
 import contextlib
-import hashlib
 import json
+import math
 import re
 
 import bpy
 import numpy
 from mathutils import Vector
 
-from .. import doctor, lighting, motion
-from . import meshes, tools
+from .. import doctor, motion
+from . import feedback, meshes, tools
 from .base import one_line
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -42,45 +42,22 @@ _TASK = re.compile(
     r"^\s*(please\s+|now\s+|then\s+|and\s+|ok(ay)?,?\s+|can you\s+|could you\s+)*(make|add|create|build|put|move|turn|rotate|change|"
     r"remove|delete|animate|model|sculpt|paint|colou?r|light|give|set|scale|resize|raise|lower|fix|bring|place)\b", re.I)
 
+# Numbers in the request itself, which the result can be held against.
+_AMOUNT = r"(?P<number>\d+(?:[.,]\d+)?)\s*(?P<unit>mm|cm|m|millimet\w+|centimet\w+|met(?:er|re)s?|inch(?:es)?|%|percent)(?!\w)"
+_UNITS = {"mm": 0.001, "mi": 0.001, "cm": 0.01, "ce": 0.01, "m": 1.0, "me": 1.0, "in": 0.0254}
+_MORE = {"taller": 1, "higher": 1, "longer": 1, "wider": 1, "thicker": 1, "deeper": 1, "bigger": 1, "larger": 1,
+         "shorter": -1, "lower": -1, "narrower": -1, "thinner": -1, "shallower": -1, "smaller": -1}
+_BY_MORE = (re.compile(_AMOUNT + r"\s+(?P<how>" + "|".join(_MORE) + r")\b", re.I),
+            re.compile(r"\b(?P<how>" + "|".join(_MORE) + r")\s+by\s+" + _AMOUNT, re.I))
+_THIS_BIG = re.compile(_AMOUNT + r"\s+(?P<how>thick|tall|high|wide|long|deep|across|in diameter)\b", re.I)
+_THIS_FAR = re.compile(r"\b(?:move|shift|raise|lift|lower|push|slide)\b[^.,;]{0,60}?\b" + _AMOUNT, re.I)
+_THIS_TURN = re.compile(r"\b(?:turn|rotate|tilt)\b[^.,;]{0,60}?\b(?P<number>\d+(?:[.,]\d+)?)\s*(?:degrees?\b|\u00b0)", re.I)
+
 _HEAD = "(This is aratasi checking the work. The person did not write it and does not see it.)\n"
 
 
 # -----------------------------------------------------------------------------
 # What there is
-
-def _shape_mark(obj):
-    """Changes when the points of a mesh do."""
-    if obj.type != 'MESH':
-        return None
-    if obj.mode == 'EDIT':
-        obj.update_from_editmode()
-    mesh = obj.data
-    points = numpy.empty(len(mesh.vertices) * 3, dtype=numpy.float32)
-    mesh.vertices.foreach_get("co", points)
-    return len(mesh.vertices), len(mesh.polygons), hashlib.blake2b(points.tobytes(), digest_size=8).digest()
-
-
-def _state():
-    """What is in the scene, by name, to compare with later."""
-    bpy.context.view_layer.update()
-    found = {}
-    for obj in bpy.context.scene.objects:
-        if lighting.FLOOR_TAG in obj:
-            continue
-        low, high = motion._bounds(obj)
-        found[obj.name] = {
-            "low": low, "high": high, "at": obj.matrix_world.translation.copy(), "size": high - low,
-            "mark": _shape_mark(obj), "poses": motion.pose_frames(obj),
-            "materials": [slot.material.name for slot in obj.material_slots if slot.material],
-            "modifiers": [modifier.type for modifier in obj.modifiers]}
-    return found
-
-
-def _moved(old, new):
-    """Whether something is elsewhere or of another size than it was."""
-    close = max(old["size"].length, new["size"].length) * 1e-3 + 1e-5
-    return (old["low"] - new["low"]).length > close or (old["high"] - new["high"]).length > close
-
 
 def _length(value):
     return "{:.3g} m".format(value)
@@ -95,21 +72,6 @@ def _listed(names, most=4):
 def _shows(obj):
     """Not a helper, such as a hidden shape that only cuts a hole."""
     return obj.visible_get() and not obj.hide_render and obj.display_type not in {'WIRE', 'BOUNDS'}
-
-
-def _carried(obj):
-    """Whether something else decides where ``obj`` is, so that its place cannot be judged."""
-    return bool(obj.constraints or obj.rigid_body or motion.pose_frames(obj) or (obj.animation_data and obj.animation_data.drivers)
-                or (obj.parent and (obj.parent_type != 'OBJECT' or obj.parent.type == 'ARMATURE')))
-
-
-def _goes_along(obj):
-    """Whether it moves with something that moves, so that its height is only that of this moment."""
-    while obj is not None:
-        if _carried(obj):
-            return True
-        obj = obj.parent
-    return False
 
 
 # -----------------------------------------------------------------------------
@@ -221,7 +183,7 @@ def _standing(names, state, changed):
 
     for i in numbers:
         item = items[i]
-        if item.owner not in changed or i in lying or _goes_along(objects[item.owner]):
+        if item.owner not in changed or i in lying or feedback.goes_along(objects[item.owner]):
             continue
         if item.low.z < -max(0.002, 0.02 * item.size.z) and item.size.z > 1e-4:
             found["under", item.label] = "{:s} reaches {:s} under the floor (z 0). Move it up by {:.3g}, unless that is wanted.{:s}".format(
@@ -245,7 +207,7 @@ def _standing(names, state, changed):
 
     # Whatever hangs together with the floor, or with something that was there before, is held.
     held = {i for i in numbers if items[i].low.z <= 0.002 + 0.01 * items[i].size.z or
-            items[i].owner not in changed or _carried(objects[items[i].owner])}
+            items[i].owner not in changed or feedback.carried(objects[items[i].owner])}
 
     def spread(group, allowed):
         front = list(group)
@@ -276,6 +238,98 @@ def _standing(names, state, changed):
             text += ". The nearest thing is {:s}; moving by {:s} would make them touch".format(b.label, " and ".join(steps))
         found["air", own_names[0]] = text + ". Put right what should be held up, unless it is meant to float.{:s}".format(
             how if any(items[i].piece for i in group) else "")
+    return found
+
+
+def _amount(match):
+    """``(metres or None, factor or None)`` of a number with its unit."""
+    number, unit = float(match["number"].replace(",", ".")), match["unit"].lower()
+    if unit in {"%", "percent"}:
+        return None, number / 100
+    return number * _UNITS[unit[:2] if unit != "m" else "m"], None
+
+
+def _sides(how, item):
+    """Which measures of a thing a word like 'thicker' can mean, as (name, how to read it)."""
+    own = [("width", lambda s: s["own"][0]), ("depth", lambda s: s["own"][1]), ("height", lambda s: s["own"][2])]
+    order = sorted(range(3), key=lambda i: item["own"][i])
+    if how.startswith(("thick", "thin")):  # A rod has two thin sides.
+        return [own[i] for i in order[:2] if item["own"][i] <= item["own"][order[0]] * 1.5 + 1e-6]
+    if how.startswith(("wide", "narrow", "across", "in diameter")):
+        return own[:2] + [("width in x", lambda s: s["size"][0]), ("width in y", lambda s: s["size"][1])]
+    if how.startswith(("tall", "high", "low")):
+        return [("height", lambda s: s["size"][2]), ("top", lambda s: s["high"].z), ("bottom", lambda s: s["low"].z), own[2]]
+    if how.startswith(("long", "short")):
+        return [own[order[2]], ("height", lambda s: s["size"][2])]
+    return own
+
+
+def _said_and_measured(request, before, now, new, altered):
+    """The numbers of the request beside what was measured. Only what can be told from whole things."""
+    found = {}
+    whole = [n for n in altered if before[n]["mark"] == now[n]["mark"] and not (before[n]["led"] and now[n]["led"])]
+    if whole and len(whole) == len(altered):  # Reshaping a part does not show in the size of the thing.
+        for match in (m for pattern in _BY_MORE for m in pattern.finditer(request)):
+            how, (metres, factor) = match["how"].lower(), _amount(match)
+            sign = _MORE[how]
+
+            def fits(name, read):
+                old, new_value = read(before[name]), read(now[name])
+                goal = sign * (metres if metres is not None else factor * old)
+                return abs(new_value - old - goal) <= abs(goal) * 0.03 + 1e-4
+            if not any(fits(n, read) for n in whole for _side, read in _sides(how, before[n])):
+                found["said", match[0].lower()] = "The request says \"{:s}\", but nothing changed like that. Measured: {:s}. Which side is " \
+                    "meant by \"{:s}\"? {:s}. Undo the wrong change.".format(
+                        one_line(match[0]), "; ".join("{:s} size {!s} -> {!s}".format(
+                            one_line(n), [round(v, 4) for v in before[n]["own"]], [round(v, 4) for v in now[n]["own"]]) for n in whole[:4]), how,
+                        "; ".join("of {:s} its {:s}".format(one_line(n), " or ".join(dict.fromkeys(
+                            side for side, _read in _sides(how, before[n])))) for n in whole[:4]))
+        for match in _THIS_FAR.finditer(request):
+            metres, _factor = _amount(match)
+            if metres is None or match["number"] in "".join(m[0] for p in _BY_MORE for m in p.finditer(request)):
+                continue
+            steps = {n: (now[n]["low"] + now[n]["high"] - before[n]["low"] - before[n]["high"]) / 2 for n in whole}
+            near = metres * 0.03 + 1e-4
+            if not any(abs(v - metres) <= near for step in steps.values() for v in (step.length, *map(abs, step))):
+                found["said", match[0].lower()] = "The request says \"{:s}\". Measured: {:s}.".format(one_line(match[0]), "; ".join(
+                    "{:s} moved by {!s}".format(one_line(n), [round(v, 4) for v in step]) for n, step in list(steps.items())[:4]))
+        for match in _THIS_TURN.finditer(request):
+            goal = math.radians(float(match["number"].replace(",", ".")) % 360)
+            goal = min(goal, math.tau - goal)
+            turns = {}
+            for n in whole:
+                angle = before[n]["turn"].rotation_difference(now[n]["turn"]).angle
+                turns[n] = min(angle, math.tau - angle)
+            if not any(abs(angle - goal) < 0.01 for angle in turns.values()):
+                found["said", match[0].lower()] = "The request says \"{:s}\". Measured: {:s}.".format(one_line(match[0]), "; ".join(
+                    "{:s} turned by {:.4g} degrees".format(one_line(n), math.degrees(angle)) for n, angle in list(turns.items())[:4]))
+    made = [n for n in new + altered if now[n]["type"] in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}]
+    if made:
+        low = Vector([min(now[n]["low"][i] for n in made) for i in range(3)])
+        high = Vector([max(now[n]["high"][i] for n in made) for i in range(3)])
+        together = {"low": low, "high": high, "size": high - low, "own": high - low}
+        for match in _THIS_BIG.finditer(request):
+            metres, _factor = _amount(match)
+            how = match["how"].lower()
+            if metres is None or any(
+                    abs(read(item) - metres) <= metres * 0.03 + 1e-4 for item in (together, *(now[n] for n in made))
+                    for _side, read in _sides(how, item)):
+                continue
+            found["said", match[0].lower()] = "The request says \"{:s}\", but nothing measures that. Measured: all together {!s}; {:s}.".format(
+                one_line(match[0]), [round(v, 4) for v in together["size"]], "; ".join(
+                    "{:s} {!s}".format(one_line(n), [round(v, 4) for v in now[n]["own"]]) for n in made[:8]))
+    return found
+
+
+def _lost_footing(before, now, altered, request):
+    """What stood on something, was changed or left behind, and does not stand on it any more."""
+    found = {}
+    moving = re.search(r"\b(move|lift|raise|up|higher|lower|away|put|place|on|off)\b", request, re.I)
+    for name, other, gap in feedback.lost_footing(before, now, altered):
+        if moving and name in altered and (before[name]["own"] - now[name]["own"]).length < 1e-4 and other not in altered:
+            continue  # It was only moved, which is what was asked for.
+        found["footing", name] = "{:s} stood on {:s}. Now its bottom is {:.3g} m {:s} it. Move it by {:+.3g} in z, unless it is meant to be " \
+            "so.".format(one_line(name), one_line(other), abs(gap), "above" if gap > 0 else "below the top of", -gap)
     return found
 
 
@@ -358,6 +412,7 @@ class Check:
     def __init__(self, request):
         self.request = request
         motion.strays.clear()
+        feedback.open_deviations.clear()
         self.before = None  # The scene as the request found it, once something is about to change.
         self.calls = ""  # Everything that was asked of the tools, to see which things were meant.
         self.failed = {}  # (tool, thing) -> what went wrong and was not done since.
@@ -374,7 +429,7 @@ class Check:
     def starts(self):
         """Before the first change."""
         if self.before is None:
-            self.before = _state()
+            self.before = feedback.snapshot()
             doctor.scan(bpy.context)
             self._issues = {issue.key for issue in doctor.issues}
 
@@ -396,11 +451,11 @@ class Check:
     # What changed.
 
     def _compare(self):
-        now = _state()
+        now = feedback.snapshot()
         before = self.before or {}
         new = [n for n in now if n not in before]
         altered = [n for n in now if n in before and (
-            _moved(before[n], now[n]) or any(before[n][k] != now[n][k] for k in ("mark", "poses", "materials", "modifiers")))]
+            feedback.moved(before[n], now[n]) or any(before[n][k] != now[n][k] for k in ("mark", "poses", "materials", "modifiers")))]
         gone = [n for n in before if n not in now]
         return now, new, altered, gone
 
@@ -419,9 +474,9 @@ class Check:
             return found  # What a script meant to change cannot be told from its text.
         for name in altered:
             old, new = self.before[name], now[name]
-            if self._meant(name) or _goes_along(bpy.context.scene.objects[name]):
+            if self._meant(name) or feedback.goes_along(bpy.context.scene.objects[name]):
                 continue
-            if _moved(old, new):
+            if feedback.moved(old, new):
                 found["unasked", name] = ("{:s} was moved or resized although no step named it: its centre was {!s} and is {!s}, its size was {!s} "
                              "and is {!s}. Put it back unless that was asked for.".format(
                                  one_line(name), *([round(v, 4) for v in one] for one in (
@@ -446,7 +501,7 @@ class Check:
 
     def _still(self, now, new, altered):
         moving = [n for n in new + altered if now[n]["poses"] and (n not in self.before or self.before[n]["poses"] != now[n]["poses"]
-                                                                or _moved(self.before[n], now[n]))]
+                                                                or feedback.moved(self.before[n], now[n]))]
         if not moving:
             if _MOVING.search(self.request) and not _something_moves():
                 return {("still", ""): "The request seems to ask for movement, but nothing in the scene moves. Use animate, unless "
@@ -463,8 +518,11 @@ class Check:
     def faults(self):
         """Everything the tests find wrong with what this request did."""
         now, new, altered, _gone = self._compare()
-        changed = set(new) | {n for n in altered if _moved(self.before[n], now[n])}
+        changed = set(new) | {n for n in altered if feedback.moved(self.before[n], now[n])}
         found = {**self._unasked(now, altered), **self._too_much(now, altered)}
+        found.update(feedback.left_open())
+        found.update(_said_and_measured(self.request, self.before, now, new, altered))
+        footing = _lost_footing(self.before, now, altered, self.request)
         astray = [name for name in motion.strays if motion.is_astray(name)]
         if astray:
             text = tools.astray_text(astray)
@@ -473,7 +531,8 @@ class Check:
         standing = _standing(names, now, changed)
         if _AIRBORNE.search(self.request):
             standing = {key: text for key, text in standing.items() if key[0] != "air"}
-        found.update(standing)
+        found.update({key: text for key, text in standing.items() if ("footing", key[1]) not in footing})
+        found.update(footing)
         found.update(_doubled({n: now[n] for n in names}, changed))
         found.update(_broken([n for n in new + altered if n not in self.before or self.before[n]["mark"] != now[n]["mark"]][:60]))
         found.update(self._still(now, new, altered))
@@ -510,7 +569,7 @@ class Check:
             line += "; material " + _listed(item["materials"], 2) if item["materials"] else ""
             line += "; moves from frame {:d} to {:d}".format(item["poses"][0], item["poses"][-1]) if len(item["poses"]) > 1 else ""
             old = self.before.get(name) if self.before else None
-            if old and _moved(old, now[name]):
+            if old and feedback.moved(old, now[name]):
                 line += "; before, its size was {!s} and its centre {!s}, now {!s} and {!s}".format(*(
                     [round(v, 4) for v in one] for one in (
                         old["size"], (old["low"] + old["high"]) / 2, item["size"], (item["low"] + item["high"]) / 2)))

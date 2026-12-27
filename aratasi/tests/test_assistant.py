@@ -299,6 +299,7 @@ def every_tool():
         ("list_files", {}),
         ("bring_file", {"file": "cup.obj"}),
         ("read_skill", {"skill": "modeling"}),
+        ("compare", {"expect": [{"name": "Cube", "what": "width", "value": 1.0, "tolerance": 100}]}),
     )
     from ui_aratasi import project, state
     folder = os.path.join(common.out_folder(), "tool files")
@@ -306,10 +307,14 @@ def every_tool():
     with open(os.path.join(folder, "cup.obj"), "w", encoding="utf-8") as handle:
         handle.write("o cup\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     project.open_folder(folder)
+    alarms = []
     for name, arguments in calls:
         text, _image, failed = tools.run(name, arguments)
         check("tool " + name, not failed, text)
+        if "DEVIATION" in text:
+            alarms.append(text)
     state.data["project_folder"] = ""
+    check("no false alarms", not alarms, alarms)
     scene = bpy.context.scene
     check("every tool is covered",
           {name for name, _ in calls} | {"look", "sculpt"} == {t["name"] for t in tools.TOOLS})

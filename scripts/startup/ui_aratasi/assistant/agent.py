@@ -18,7 +18,7 @@ import bpy
 
 from .. import state
 from .. import stages
-from . import checkpoints, providers, tools, verify
+from . import checkpoints, feedback, providers, tools, verify
 from .base import in_viewport
 
 MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
@@ -47,7 +47,10 @@ How to work:
 each result, which says what changed.
 4. Judge by eye: look from FRONT, RIGHT, TOP and CORNER, compare with the reference, fix, look again.
 5. Before finishing a model, check_scene with its name for holes, overlaps, doubled points and symmetry.
-6. When you say you are finished, aratasi measures the scene and may send you what it found. Put that right, or leave \
+6. Every change answers at once with what was MEASURED. A line with DEVIATION means that the scene is not what you asked for: \
+put it right before you go on. Where the result cannot be known from what you give (commands, scripts, sculpting), say in \
+expect what you should measure afterwards, or use compare.
+7. When you say you are finished, aratasi measures the scene and may send you what it found. Put that right, or leave \
 it if it is meant to be so, and finish again.
 
 Precision:
@@ -374,7 +377,9 @@ class Session:
         if changes and self.check is not None:
             self.check.starts()
         if call.name == "undo":
+            watch = feedback.Watch("undo", {})
             text, image, failed, partial = self._take_back(arguments)
+            text = watch.report(failed=True) + "\n" + text if failed else text + "\n" + watch.report()
         else:
             text, image, failed, partial = tools.execute(call.name, call.input)
         if changes and call.name != "undo":
@@ -393,6 +398,7 @@ class Session:
             self.log.append(("error", text.splitlines()[-1] if text else "That did not work"))
         elif changes:
             self._succeeded += 1
+            self.log += [("action", "Not as expected: " + text) for text in feedback.last[:3]]
         if image and not self.provider.sees_images:
             text, image = "rendered, but this model cannot look at pictures; rely on check_scene", None
         self.results.append(providers.Result(call, text, image_png=image, is_error=failed))
