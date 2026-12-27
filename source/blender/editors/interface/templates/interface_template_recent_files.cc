@@ -79,7 +79,7 @@ static void template_recent_files_tooltip_func(bContext & /*C*/,
 
   if (version_str[0]) {
     tooltip_text_field_add(
-        tip, fmt::format("Blender {}", version_str), {}, TIP_STYLE_NORMAL, TIP_LC_NORMAL);
+        tip, fmt::format("Version {}", version_str), {}, TIP_STYLE_NORMAL, TIP_LC_NORMAL);
     tooltip_text_field_add(tip, {}, {}, TIP_STYLE_SPACER, TIP_LC_NORMAL);
   }
 

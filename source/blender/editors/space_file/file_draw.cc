@@ -232,7 +232,7 @@ static void file_draw_tooltip_custom_func(bContext & /*C*/,
 
       if (version_str[0]) {
         tooltip_text_field_add(tip,
-                               fmt::format("Blender {}", version_str),
+                               fmt::format("Version {}", version_str),
                                {},
                                ui::TIP_STYLE_NORMAL,
                                ui::TIP_LC_NORMAL);

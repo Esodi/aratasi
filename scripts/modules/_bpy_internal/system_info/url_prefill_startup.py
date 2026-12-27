@@ -79,8 +79,8 @@ def url_from_blender() -> str:
 
     if not (set(values.values()) - {unknown_string}):
         # No valid Blender info could be found.
-        print("Blender did not provide any build information. Blender may be corrupt or blocked from running.")
-        print("Please try reinstalling Blender and double check your anti-virus isn't blocking it from running.")
+        print("aratasi did not provide any build information. aratasi may be corrupt or blocked from running.")
+        print("Please try reinstalling aratasi and double check your anti-virus isn't blocking it from running.")
         return ""
 
     query_params["broken_version"] = (

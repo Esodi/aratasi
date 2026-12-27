@@ -131,7 +131,7 @@ GHOST_WindowWin32::GHOST_WindowWin32(GHOST_SystemWin32 *system,
 
   if (!setDrawingContextType(type)) {
     if (type == GHOST_kDrawingContextTypeOpenGL) {
-      const char *title = "Blender - Unsupported Graphics Card Configuration";
+      const char *title = "aratasi - Unsupported Graphics Card Configuration";
       const char *text = "";
 #if defined(WIN32)
       if (strncmp(blender::BLI_getenv("PROCESSOR_IDENTIFIER"), "ARM", 3) == 0 &&
@@ -141,8 +141,7 @@ GHOST_WindowWin32::GHOST_WindowWin32(GHOST_SystemWin32 *system,
             "A driver with support for OpenGL 4.3 or higher is required.\n\n"
             "Qualcomm devices require the \"OpenCL™, OpenGL®, and Vulkan® Compatibility Pack\" "
             "from the Microsoft Store.\n\n"
-            "Devices using processors older than a Qualcomm Snapdragon 8cx Gen3 are incompatible, "
-            "but may be able to run an emulated x64 copy of Blender, such as a 3.x LTS release.";
+            "Devices using processors older than a Qualcomm Snapdragon 8cx Gen3 are incompatible.";
       }
       else
 #endif

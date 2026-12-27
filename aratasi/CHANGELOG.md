@@ -14,6 +14,8 @@
   surfaces from profiles and formulas, and reshapes chosen points by exact distances, factors and angles. Numbers
   are read to a hundredth of a millimetre, and each change reports the values before and after.
 - A resized object stays standing where it was instead of growing from its middle.
+- Menus, tooltips, settings, messages and reports say aratasi instead of Blender. The helper scripts beside the
+  program are renamed, and no longer try to start `blender.exe`.
 
 ## 1.0.0 (2026-12-27)
 

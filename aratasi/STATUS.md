@@ -58,6 +58,27 @@ if you want to approve everything.
 - Twist brushing needs a circling hand, which points cannot express; it rotates the selection instead.
 - Undo of its own steps needs the window, and stops if you have done something since.
 
+## Blender's name
+
+Menus, tooltips, settings, messages and reports now say **aratasi**. This needs no new build; restart aratasi.
+The helper scripts beside the program are renamed too (they were also broken: they started a missing `blender.exe`).
+
+**Waits for the next build** (compiled text): the version shown for recent files, the old-processor and unsupported
+graphics card messages, file-type errors and the thumbnail handler, the animation player's title, and the default
+asset folder, which becomes `Documents\aratasi\Assets` for new setups.
+
+**Left as it is, on purpose:**
+
+- The credit in About, and the copyright and licence files. The licence requires them.
+- Help menu links to Blender's website, donations and source authors. They go to Blender, so renaming them would
+  mislead. I can remove the links if you prefer.
+- `.blend` files, `bpy`, add-on ids, and files the program loads by name (`blender.shared`, `blender_cpu_check.dll`).
+- What other programs read: details written into exported files and pictures, the name given to graphics drivers,
+  and `--version` output, which the report script reads.
+- Command-line help, the Python reference, and the installer and Store templates, which we do not build.
+- Other interface languages: their translations still name Blender.
+- Code, comments and source folders. Renaming them would make every future merge conflict.
+
 ## Version 1.0.0
 
 The About window says 1.0.0. The corner of the splash picture and the window title still say 5.2.6, because
@@ -128,8 +149,7 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 - **No request has been sent to Claude.** That needs your key and costs money. The assistant was tested
   against a stand-in server.
 - **Small local models are weak at this.** `llama3.2` (3B) calls the tools, but often with wrong details.
-- **Not every trace of Blender is gone.** "Every control" is Blender's own interface, some tooltips and
-  settings pages name Blender, files are still `.blend`, and the licence requires the credit in About.
+- **"Every control" is still laid out as before.** It is the original interface under our names and colours.
 
 ## Decisions I made for you
 
