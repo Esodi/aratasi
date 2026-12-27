@@ -9,6 +9,10 @@
   stretch it, an arrow lifts it. Sizes can be dragged or typed, with units.
 - A first page with four guided projects and your recent files, materials shown as balls, a film strip of
   poses, and a picture that is developed in front of you.
+- The first start asks once which layout you want: the studio, or the classic one with many panes. Change it later in
+  the menu under Set up aratasi, or at the top of the Preferences.
+- The studio stays on screen. The corner of the window and several shortcuts used to bring the classic layout back by
+  accident.
 - The assistant shows what it is doing while it works (Thinking, Modeling, Sculpting, Animating and so on), and says
   when it has finished, in how many steps and how long.
 - The project list (button **Project**): everything in the scene and every file of a folder you open, in one tree. Open
