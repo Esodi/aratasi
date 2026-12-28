@@ -200,8 +200,8 @@ def ground(obj, x, y):
     """How high the land is at a place, whatever stands on it, or 0 where there is none."""
     for land in bpy.context.scene.objects:
         if land != obj and land.type == 'MESH' and land.get("aratasi_around") == "LAND":
-            into = land.matrix_world.inverted()
-            hit, at, _normal, _index = land.ray_cast(into @ Vector((x, y, 1e5)), into.to_3x3() @ Vector((0.0, 0.0, -1.0)))
+            into, top = land.matrix_world.inverted(), _bounds(land)[1].z + 1.0
+            hit, at, _normal, _index = land.ray_cast(into @ Vector((x, y, top)), into.to_3x3() @ Vector((0.0, 0.0, -1.0)))
             if hit:
                 return (land.matrix_world @ at).z
     return 0.0

@@ -3,6 +3,9 @@ for: building objects from shapes, with right sizes and parts that touch
 stage: MODEL
 words: model, build, make a, make an, make me, create, chair, table, stool, house, mug, cup, car, robot, building, furniture, box, bevel, round the edge, hole, hollow, extrude, wall, room, tower, lighthouse, lamp post, toy, bottle, shelf, door, window, stairs
 ---
+Ordinary furniture, rooms, houses, stairs, fences and lamps are ready: call furnish. People: add_person. Trees and rocks: grow.
+Build by hand what those do not have, or what has a design of its own.
+
 Plan before the first shape:
 1. Name the parts the real thing has. A chair: seat, back, four legs. A mug: body, inside, handle.
 2. Write down real sizes in metres. Seat 0.45 high, 0.45 wide, 0.04 thick. Table 0.75 high. Door 2.0 x 0.9.

@@ -787,6 +787,8 @@ class Check:
         if name in {"paint", "draw", "combine"}:
             self.wide.update(float(number) for number in _WIDE.findall(text))
         self.calls += json.dumps(arguments, ensure_ascii=False, default=str) + "\n"
+        if name == "set_camera" and bpy.context.scene.camera is not None:
+            self.calls += bpy.context.scene.camera.name + "\n"  # It is asked for without its name.
         for key in [key for key in self.failed if key[0] == name or (about and key[1] == about)]:
             del self.failed[key]
 

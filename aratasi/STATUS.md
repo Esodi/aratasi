@@ -136,9 +136,21 @@ Where it ends:
 - **Limits:** near the camera the ground is a coloured surface unless grass grows there. Waves do not break on a beach, and plants do
   not move in the wind yet.
 
+### Rooms, houses and furniture
+
+- **Furniture**: chairs, stools, armchairs, sofas, benches, tables, desks, beds, shelves with books, cabinets, lamps, rugs, pictures,
+  curtains, screens and pot plants, exactly as large as asked, with rounded edges, wood grain and cloth.
+- **Rooms** with windows, doors that open, skirting and floors of boards, tiles, carpet or concrete. Furniture finds a free place at
+  a wall and says what is in the way; chairs set themselves round a table.
+- **Houses and towers** of brick, plaster, concrete or wood with real windows, up to a street at night with some windows lit; stairs,
+  fences and street lamps. The land becomes flat under them, fences follow it.
+- People walk through an opened door and sit down on the chairs and sofas.
+- **Limits:** a house is one empty room inside, without inner walls or stairs. No kitchens, bathrooms, shops or vehicles yet, and no
+  old or ornate styles: those are built from shapes.
+
 ### Every model has every tool
 
-All seven ways to run it get the same 50 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 51 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or

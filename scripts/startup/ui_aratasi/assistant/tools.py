@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, attach, auto, commands, details, feedback, files, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views
+from . import acting, adapt, attach, auto, commands, details, feedback, files, furnish, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -227,6 +227,23 @@ TOOLS = [
      "parameters": _object({
          "kind": _choice(*plants.KINDS), "name": _TEXT, "height": _NUMBER, "count": _INTEGER, "on": _TEXT, "location": _VECTOR, "radius": _NUMBER,
          "apart": _NUMBER, "season": _choice(*plants.SEASONS), "color": _COLOR, "seed": _INTEGER}, ["kind"])},
+    {"name": "furnish", "description": (
+        "Make a ready thing for indoors and outdoors, exactly as large as size [width, depth, height] says (without it, as usual), with its foot at "
+        "location and its front along -Y; turn it in degrees. Use this for furniture, rooms and houses instead of building them from boxes. "
+        "To put a thing against a wall give room (name), wall and if you like along (its middle: x for FRONT and BACK, y for LEFT and RIGHT); it finds a "
+        "free place, stands with its back to the wall, and pictures, curtains and screens hang. Seats around a table: around (name) and count. ROOM: open names the sides left away "
+        "to look in (FRONT and TOP if not given, [] for none). ROOM and HOUSE have doors and windows: openings, or the usual ones without it. FENCE: points it runs along. "
+        "color is for cloth, walls, shades and pots; walls and floor say what they are made of."),
+     "parameters": _object({
+         "kind": _choice(*furnish.SIZES), "name": _TEXT, "size": _THREE, "location": _VECTOR, "turn": _NUMBER,
+         "room": _TEXT, "wall": _choice(*furnish.WALLS), "along": _NUMBER, "up": _NUMBER, "around": _TEXT, "count": _INTEGER,
+         "wood": _choice('OAK', 'WALNUT', 'PINE', 'WHITE', 'BLACK'), "color": _COLOR, "shape": _choice('SQUARE', 'ROUND'),
+         "walls": _choice('PLASTER', 'BRICK', 'WOOD', 'CONCRETE'), "floor": _choice('BOARDS', 'TILES', 'CONCRETE', 'CARPET'),
+         "open": _list(_choice('FRONT', 'RIGHT', 'BACK', 'LEFT', 'TOP')), "openings": {"type": "array", "items": _object({
+             "kind": _choice('DOOR', 'WINDOW', 'GAP'), "wall": _choice(*furnish.WALLS), "at": _NUMBER, "width": _NUMBER, "height": _NUMBER,
+             "sill": _NUMBER, "floor": _INTEGER}, ["kind", "wall"])},
+         "floors": _INTEGER, "roof": _choice('GABLE', 'HIP', 'FLAT'), "lit": {"type": "boolean"}, "empty": {"type": "boolean"},
+         "points": _POINTS, "seed": _INTEGER}, ["kind"])},
     {"name": "add_light", "description": "Add one lamp. power in watts (SUN: strength, about 1 to 5).",
      "parameters": _object({
          "kind": _choice('POINT', 'SUN', 'AREA', 'SPOT'), "name": _TEXT, "location": _VECTOR,
@@ -1241,7 +1258,7 @@ _RUN = {
     "update_object": _with_skeleton(_update_object), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": _set_camera, "animate": _animate, "act": acting.act, "travel": travel.travel, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
-    "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow,
+    "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
     "run_command": lambda args: commands.run_command(
@@ -1360,7 +1377,7 @@ def prepare(name, arguments):
 
 
 _TAKES_MANY = {"simulate", "delete_objects", "set_material", "get_scene", "repeat"}
-_MAKES_NEW = {"landscape", "grow", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
+_MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
 

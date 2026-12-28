@@ -39,6 +39,8 @@
   deletes or overwrites files, starts programs, goes online or changes aratasi itself.
 - Landscapes: hills, mountains, dunes, islands, canyons and valleys with roads, water and level places to build on; trees, bushes,
   grass, flowers, cactuses and rocks by the thousand; and a sky with sun, moon, clouds, stars and fog.
+- Rooms, houses, towers and 18 kinds of furniture, ready at real size: windows and doors that open, chairs that set themselves round a
+  table, sofas that find a free place at the wall, stairs, fences and street lamps.
 - A figure can no longer be squashed out of its proportions by the assistant.
 - The view steps back by itself when the assistant builds something much larger than what was there. *Put on floor* puts things on
   the land where there is some, and the floor grid makes way for it.

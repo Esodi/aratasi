@@ -780,6 +780,9 @@ def _seat(figure, thing):
             origin = at - Vector((0, 0, 1e-4))
         return best
     level = top(middle.x, middle.y)
+    if level is not None:  # The middle may be the groove between two cushions.
+        beside = [top(middle.x + a * figure.k, middle.y + b * figure.k) for a, b in ((0.08, 0), (-0.08, 0), (0, 0.08), (0, -0.08))]
+        level = max([level, *(z for z in beside if z is not None and z < level + 0.08 * figure.k)])
     if level is None:
         raise ToolError("{:s} has nothing to sit on in its middle".format(one_line(thing.name)))
     size = max(high.x - low.x, high.y - low.y)

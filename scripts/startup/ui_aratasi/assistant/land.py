@@ -317,17 +317,21 @@ def _set_down(form, grid, water):
 def _standing(old):
     """
     Where things stand already: the middle and half the width of each, and the height of its foot. ``old`` is the land
-    they stand on so far; without one, the ground is where the lowest of them is.
+    they stand on so far; without one, the ground is where most of them stand, by the room they take up.
     """
     found = []
     things = [o for o in bpy.context.scene.objects if o.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} and o.visible_get()
               and lighting.AROUND not in o and lighting.FLOOR_TAG not in o]
     boxes = [motion._bounds(o) for o in things]
-    lowest = min((low.z for low, _high in boxes), default=0.0)
+    def standing_at(level):
+        return sum((high.x - low.x) * (high.y - low.y) for low, high in boxes if abs(low.z - level) < 0.3)
+    ground_ = max((low.z for low, _high in boxes), key=lambda level: (round(standing_at(level), 3), -level), default=0.0)
     for low, high in boxes:
         x, y = (low.x + high.x) / 2, (low.y + high.y) / 2
+        if any(a.z < low.z - 0.01 and a.x < x < b.x and a.y < y < b.y and high.z <= b.z + 0.01 for a, b in boxes if (b - a).length > (high - low).length):
+            continue  # The door of a house and the table in it stand on its floor, not on the ground.
         ground = height_at(old, x, y) if old is not None else None
-        if ground is None and low.z < lowest + 0.3 or ground is not None and low.z < ground + 0.3:
+        if ground is None and abs(low.z - ground_) < 0.3 or ground is not None and low.z < ground + 0.3:
             found.append((x, y, (high - low).xy.length / 2 * 1.05 + 0.3, low.z))
     return found, things, boxes
 
@@ -340,7 +344,9 @@ def of(scene):
 def height_at(obj, x, y):
     """The height of the land at a place, or None beside it."""
     into = obj.matrix_world.inverted()
-    start, way = into @ Vector((x, y, 1e5)), into.to_3x3() @ Vector((0, 0, -1))
+    # From just above the highest point: a ray from far away is only exact to a centimetre.
+    top = max((obj.matrix_world @ Vector(c)).z for c in obj.bound_box) + 1
+    start, way = into @ Vector((x, y, top)), into.to_3x3() @ Vector((0, 0, -1))
     hit, at, _normal, _index = obj.ray_cast(start, way)
     return (obj.matrix_world @ at).z if hit else None
 

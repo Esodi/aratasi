@@ -389,6 +389,7 @@ def every_tool():
         ("simulate", {"kind": "SNOW"}),
         ("landscape", {"kind": "PLAIN", "size": 60}),
         ("grow", {"kind": "GRASS", "count": 50, "radius": 5}),
+        ("furnish", {"kind": "CHAIR", "location": [8, 0, 0]}),
         ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
         ("act", {"name": "Walker", "motion": "NOD"}),
     )
