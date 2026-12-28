@@ -1,4 +1,11 @@
-This repository is only used as a mirror. Blender development happens on projects.blender.org.
+## What changes, and what a person will notice
 
-To get started with contributing code, please see:
-https://developer.blender.org/docs/handbook/contributing/
+
+
+## How it was checked
+
+<!-- Which tests you ran, and on what. Say what you did not try. -->
+
+- [ ] The tests near the change pass (`aratasi/tests/run.ps1`)
+- [ ] The change stays in aratasi's own folders, or this says why one of Blender's files had to change
+- [ ] `aratasi/CHANGELOG.md` says what changed, if a person would notice it
