@@ -16,7 +16,7 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 
 from .. import column, desk, hooks, progress, state
-from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, keystore, programs, providers, skills,
+from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, keystore, physics, programs, providers, skills,
                tools, views)
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
@@ -1020,11 +1020,13 @@ def register():
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
     bpy.types.WindowManager.aratasi_accept = BoolProperty(name="I accept this risk", get=_get_accept, set=_set_accept)
     bpy.app.handlers.load_pre.append(_file_opened)
+    bpy.app.handlers.save_pre.append(physics.keep)
 
 
 def unregister():
     reset_all()
     bpy.app.handlers.load_pre.remove(_file_opened)
+    bpy.app.handlers.save_pre.remove(physics.keep)
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
     del bpy.types.WindowManager.aratasi_at_start

@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, stages
-from . import adapt, attach, commands, details, feedback, files, maths, meshes, nodes, painting, person, plan, precision, repeating, sculpting, skills, views
+from . import acting, adapt, attach, commands, details, feedback, files, maths, meshes, nodes, painting, person, physics, plan, precision, repeating, sculpting, skeleton, skills, travel, views
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -229,6 +229,40 @@ TOOLS = [
          "poses": {"type": "array", "items": _object({
              "frame": _INTEGER, "location": _VECTOR, "rotation": _DEGREES, "size": _VECTOR}, ["frame"])},
          "first_frame": _INTEGER, "last_frame": _INTEGER}, ["name"])},
+    {"name": "act", "description": (
+        "Let a figure made with add_person move like a person. It gets a skeleton by itself. motion: WALK or RUN to a place (its feet hold the "
+        "ground, it takes stairs and goes around things; path has places on the way, at is where it looks at the end), TURN to at, JUMP, SIT on "
+        "an object, STAND, CROUCH, BOW, WAVE, NOD, SHAKE_HEAD, LOOK, POINT or REACH at a place, BREATHE. One call after the other makes a "
+        "story: each begins where the last one ended, unless first_frame says otherwise, such as to wave while walking. For any other pose give "
+        "poses: each has a frame, joints in degrees from standing (forward is how the joint bends by nature, side is away from the body, twist "
+        "to its left) and places for hands, feet or hips. together names the clothes, hat or things it carries."),
+     "parameters": _object({
+         "name": _OBJECT, "motion": _choice(*acting.MOTIONS), "to": _VECTOR, "path": _POINTS, "on": _TEXT, "at": _VECTOR,
+         "side": _choice('LEFT', 'RIGHT'), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER, "first_frame": _INTEGER, "together": _NAMES,
+         "poses": _list(_object({
+             "frame": _INTEGER, "joints": _list(_object({
+                 "joint": _choice(*acting.JOINTS), "forward": _NUMBER, "side": _NUMBER, "twist": _NUMBER}, ["joint"])),
+             "places": _list(_object({"part": _choice(*acting.PLACES), "at": _VECTOR}, ["part", "at"]))}, ["frame"]))}, ["name"])},
+    {"name": "travel", "description": (
+        "Let a vehicle, animal, ball or anything else but a person go along a way: a smooth line through the points of path, beginning where it "
+        "stands. It looks where it goes, stays on the ground and tilts with it if it stands on the ground (ground false flies), and leans in "
+        "bends by lean degrees (a plane, a bird, a motorbike). wheels are named and turn exactly as far as they roll; together names the other "
+        "parts that belong to it. loop closes the way. front is the side that goes ahead, if it is not the one nearest to the way."),
+     "parameters": _object({
+         "name": _OBJECT, "path": _POINTS, "seconds": _NUMBER, "loop": {"type": "boolean"}, "ground": {"type": "boolean"}, "wheels": _NAMES,
+         "together": _NAMES, "front": _choice(*travel.FRONTS), "turn": _choice('AHEAD', 'KEEP'), "lean": _NUMBER, "style": _choice('SMOOTH', 'STEADY'),
+         "first_frame": _INTEGER}, ["name", "path"])},
+    {"name": "simulate", "description": (
+        "Work out what nature does by itself, and measure what came of it. FALL: solid things fall, topple, collide (push throws them, or "
+        "only those in pushed, in metres a second; weight each in kg; bounce and friction 0 to 1; exact for hollow things such as a cup). CLOTH: falls over things or "
+        "hangs by its pin, in a fabric, in the wind. JELLY: soft things wobble. WATER, SMOKE, FIRE come from the named shape (flows keeps "
+        "water running, inside names a vessel or room). RAIN, SNOW fall over the scene or at a place, strength in percent. against names "
+        "what is hit; without it, everything near. detail 1 is quick, 3 is fine and slow. Model at real size: small things fall quickly."),
+     "parameters": _object({
+         "kind": _choice(*physics.KINDS), "names": _NAMES, "against": _NAMES, "seconds": _NUMBER, "first_frame": _INTEGER, "push": _VECTOR, "pushed": _NAMES,
+         "weight": _NUMBER, "bounce": _NUMBER, "friction": _NUMBER, "exact": {"type": "boolean"}, "pin": _choice(*physics.PINS),
+         "fabric": _choice(*physics.FABRICS), "wind": _VECTOR, "flows": {"type": "boolean"}, "inside": _TEXT, "hide_source": {"type": "boolean"},
+         "at": _VECTOR, "width": _NUMBER, "strength": _NUMBER, "detail": _INTEGER}, ["kind"])},
     {"name": "set_render", "description": "Choose render quality and picture size in pixels.",
      "parameters": _object({
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
@@ -236,8 +270,10 @@ TOOLS = [
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
         "are straight-on views without perspective; REFERENCE is a picture the person attached (reference: its number or name). style SOLID shows "
         "form, RENDERED shows materials and light, WIREFRAME shows the mesh. focus frames one object; around (a "
-        "point) and width (metres across the picture) zoom in on a detail."),
+        "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
+        "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
+         "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
          "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
          "around": _THREE, "width": _NUMBER, "reference": _TEXT})},
     {"name": "compare_picture", "description": (
@@ -583,7 +619,7 @@ def _get_scene(args):
         if named:
             line += ", parts " + "/".join(one_line(part) for part in named[:30])
         if motion.pose_frames(obj):
-            line += ", poses at frames {!s}".format(motion.pose_frames(obj)[:40])
+            line += ", poses " + motion.told(motion.pose_frames(obj))
         if obj.name in alike:
             boxes = [motion._bounds(other) for other in alike[obj.name]]
             line += "; {:d} more with the same shape, {:s} to {:s}, all together from {!s} to {!s}".format(
@@ -1110,12 +1146,32 @@ def _run_python(args):
     return output.getvalue()[-6000:] or "script ran, it printed nothing"
 
 
+def _with_skeleton(tool):
+    """Whatever moves the skin of a figure moves its skeleton: without it, it would bend out of shape."""
+    def run(args):
+        name = args.get("name")
+        obj = bpy.context.scene.objects.get(meant(name)) if isinstance(name, str) else None
+        rig = skeleton.of(obj) if obj is not None and skeleton.LANDMARKS in obj else None
+        if rig is None:
+            return tool(args)
+        bpy.context.view_layer.update()
+        stood, own = obj.matrix_world.copy(), obj.matrix_basis.copy()
+        said = tool(args)
+        bpy.context.view_layer.update()
+        went = obj.matrix_world @ stood.inverted()
+        obj.matrix_basis = own
+        rig.matrix_world = went @ rig.matrix_world
+        bpy.context.view_layer.update()
+        return said
+    return run
+
+
 _RUN = {
     "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
-    "update_object": _update_object, "add_modifier": _add_modifier, "delete_objects": _delete_objects,
+    "update_object": _with_skeleton(_update_object), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
-    "set_camera": _set_camera, "animate": _animate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
+    "set_camera": _set_camera, "animate": _animate, "act": acting.act, "travel": travel.travel, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -1125,7 +1181,7 @@ _RUN = {
     "set_settings": lambda args: commands.set_settings(args["changes"]),
     "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
     "combine": meshes.combine, "repeat": repeating.repeat, "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes, "paint": painting.paint, "draw": painting.draw,
-    "measure": precision.measure, "calculate": precision.calculate, "place": precision.place,
+    "measure": precision.measure, "calculate": precision.calculate, "place": _with_skeleton(precision.place),
     "create_surface": precision.create_surface,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
     "read_skill": lambda args: skills.read(args["skill"]),
@@ -1133,7 +1189,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"act", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1211,13 +1267,18 @@ def prepare(name, arguments):
         everything = name == "update_object" and expand([arguments.get("name")]) != [meant(arguments.get("name"))]  # A collection.
         if tool["parameters"]["properties"].get("name") is _OBJECT and "name" in arguments and not everything:
             arguments["name"] = _which(arguments, given)
-        for key in ("name", "object", "other", "names", "together", "on", "path"):
-            value = arguments.get(key) if key not in {"on", "path"} or name == "repeat" else None
+        for key in ("name", "object", "other", "names", "together", "on", "path", "against", "wheels", "inside"):
+            value = arguments.get(key) if key not in {"on", "path"} or name == "repeat" or name == "act" and key == "on" else None
             if isinstance(value, list):
                 arguments[key] = expand(value, copies_only=name == "delete_objects") if key == "names" and name in _TAKES_MANY else [
                     meant(item) for item in value]
             elif value:
                 arguments[key] = meant(value)
+    if name == "animate":
+        figure = bpy.context.scene.objects.get(arguments["name"])
+        rig = skeleton.of(figure) if figure is not None and skeleton.LANDMARKS in figure else None
+        if rig is not None:  # As a whole it is moved by its skeleton.
+            arguments["name"] = rig.name
     if name == "delete_objects":
         for item in arguments["names"]:
             _find(item)  # Nobody is asked about removing what is not there.
@@ -1229,7 +1290,7 @@ def prepare(name, arguments):
     return arguments, ignored
 
 
-_TAKES_MANY = {"delete_objects", "set_material", "get_scene", "repeat"}
+_TAKES_MANY = {"simulate", "delete_objects", "set_material", "get_scene", "repeat"}
 _MAKES_NEW = {"draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
@@ -1358,7 +1419,7 @@ def describe(name, arguments):
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
         "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
-        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating",
+        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating", "act": "Directing", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
@@ -1373,15 +1434,15 @@ def describe(name, arguments):
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
     }[name]
-    if name in {"delete_objects", "set_material", "repeat"}:
+    if name in {"delete_objects", "set_material", "repeat", "simulate"}:
         names = args.get("names", [])
         target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
     else:
         target = one_line(args.get("name", ""))
     text = (words + " " + target).strip()
-    if name == "animate" and args.get("motion"):
+    if name in {"animate", "act"} and args.get("motion"):
         text += " ({:s})".format(one_line(args["motion"]).lower())
-    if name == "animate" and isinstance(args.get("together"), list) and args["together"]:
+    if name in {"animate", "act"} and isinstance(args.get("together"), list) and args["together"]:
         text += " with " + ", ".join(one_line(n) for n in args["together"][:20])
     if name == "update_object":
         changes = [key.replace("_", " ") for key in args if key != "name"]

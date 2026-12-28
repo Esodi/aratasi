@@ -113,9 +113,21 @@ Where it ends:
 - One layer of paint has at most 4096 by 4096 pixels. On a field of 2 km that is half a metre for each, and aratasi says so.
 - How well a complex thing is designed depends on the model. The tools make its work exact, not its ideas good.
 
+### Movement and physics
+
+- **People act.** A figure gets a skeleton by itself and walks, runs, takes stairs, goes around what is in its way, sits, jumps,
+  waves, points, reaches and more, one after the other. Standing feet stay where they are, and clothes and hair go along.
+- **Things travel** along a way: cars whose wheels roll exactly as far as they drive, over hills too; planes and birds that lean
+  into bends.
+- **Nature is worked out**: things that fall, topple and are thrown, cloth, flags in the wind, jelly, water, smoke, fire, rain and
+  snow. aratasi measures what came of it: where things came to rest, and whether something fell through or burst.
+- The assistant sees up to twelve moments of a movement in one picture, so it can judge it.
+- **Limits:** the hands have no single fingers, and faces do not move yet. Water, smoke and fire are made for a room or a yard, not
+  for a sea. Things do not break into pieces yet. Sound, effects on real film and ready landscapes are not there yet either.
+
 ### Every model has every tool
 
-All seven ways to run it get the same 45 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 48 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -209,9 +221,9 @@ Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. Th
 - The second cloud build succeeded (1 hour 38 minutes): https://github.com/Esodi/aratasi/actions/runs/52121072752
 - It was built from what GitHub had, which is everything up to the layout choice at the first start. The graphics card kernels in
   the copy on your PC are from the official Blender 5.2.6.
-- With the new program and everything above, all passed. Without a window: actions 117, assistant 305, adapting to weak models 105,
+- With the new program and everything above, all passed. Without a window: actions 117, assistant 309, adapting to weak models 105,
   services 122, reach of the tools 49, plans 51, feedback 68, tests of the work 107, any size 214, people 44, sight 41, project and
-  skills 97, movements 33, wording 13. In a real window, with a simulated mouse and keyboard, also at 1100 by 700: the studio 319
+  skills 98, movements 33, acting 27, travelling and physics 36, wording 13. In a real window, with a simulated mouse and keyboard, also at 1100 by 700: the studio 319
   in seven parts, sculpting and undo 62, plain screens 17.
 - A small local model (gemma4) was given two real jobs several times, a tower with windows and a ring with stones. Each run
   showed where the tools misled it, and that was put right. It now mostly finishes by itself, in three to seven minutes on your
@@ -319,6 +331,8 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_reach.py              # one job from every area, through the tools
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_adapt.py              # forgetful, clumsy, busy and picky models
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_scale.py              # a millimetre to 100 km, thousands of parts
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_stages.py -Window   # clay to a finished picture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_places.py -Window   # workshop, files, assistant

@@ -127,7 +127,7 @@ def steps():
     check("the classic layout has many panes", len(window().screen.areas) > 2 and not window().screen.show_fullscreen)
     check("it is the usual first one", window().workspace.name == "Layout", window().workspace.name)
     shot("place_classic")
-    window().workspace = bpy.data.workspaces["Studio"]
+    window().workspace = bpy.data.workspaces["With AI Studio"]
     yield from until(in_the_scene, 6)
     yield 0.2
     check("choosing the studio's tab leads back", state.is_simple() and in_the_scene())

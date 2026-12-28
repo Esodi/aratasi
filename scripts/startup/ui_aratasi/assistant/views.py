@@ -63,7 +63,7 @@ def _corners(objects=None):
     """The corners of the boxes around what is to be seen, in the scene."""
     context = bpy.context
     context.view_layer.update()
-    objects = objects or [o for o in context.view_layer.objects if o.type in _SEEN and o.visible_get()]
+    objects = objects or [o for o in context.view_layer.objects if o.type in _SEEN and o.visible_get() and lighting.AROUND not in o]
     found = []
     for obj in objects:
         if copies.TAG in obj:
@@ -178,6 +178,7 @@ def _lit(real):
     if not real or sky > 0.15 or glow or any(obj.type == 'LIGHT' and not obj.hide_render for obj in scene.objects):
         yield False
         return
+    bpy.context.view_layer.update()  # The camera has only just been put where it is.
     data = bpy.data.lights.new("Assistant lamp", 'SUN')
     data.energy, data.angle, data.specular_factor = 4.5, 0.5, 0.2
     lamp = bpy.data.objects.new("Assistant lamp", data)
@@ -206,8 +207,84 @@ def _taken(path, engine, width, height):
     return path
 
 
+_MOMENTS = 12
+_SHEETS = ((1, 1, 1, 960, 720), (2, 2, 1, 640, 480), (4, 2, 2, 480, 360), (6, 3, 2, 427, 320), (9, 3, 3, 320, 240), (12, 4, 3, 320, 240))
+
+
+def _film(args):
+    """Several moments of what moves, in one picture."""
+    scene = bpy.context.scene
+    count = min(max(int(args["moments"]), 2), _MOMENTS)
+    first, last = int(args.get("frame", scene.frame_start)), int(args.get("last_frame", scene.frame_end))
+    if last <= first:
+        raise ToolError("there is nothing between frame {:d} and {:d}; last_frame has to be later".format(first, last))
+    frames = sorted({round(first + (last - first) * i / (count - 1)) for i in range(count)})
+    _most, across, down, wide, high = next(sheet for sheet in _SHEETS if len(frames) <= sheet[0])
+    view = args.get("view", "CAMERA")
+    through = view == "CAMERA" and scene.camera is not None and not args.get("focus")
+    style = args.get("style") or ("RENDERED" if through else "SOLID")
+    if style == "WIREFRAME" or view == "REFERENCE":
+        raise ToolError("moments go with style SOLID or RENDERED, and with a view of the scene")
+    focus = find(args["focus"]) if args.get("focus") else None
+    direction = Vector(_DIRECTIONS.get(view, (0.7, -1, 0.6))).normalized()
+    keep = scene.frame_current
+    sheet = np.zeros((down * high, across * wide, 4), np.float32)
+    sheet[..., 3] = 1
+    path = os.path.join(bpy.app.tempdir, "assistant_look.png")
+    try:
+        places, everything = [], []
+        for frame in frames:
+            scene.frame_set(frame)
+            corners = _corners([focus, *[c for c in focus.children_recursive if c.type in _SEEN]] if focus else None)
+            places.append(_fit(corners, direction, wide / high))
+            everything += corners
+        whole = _fit(everything, direction, wide / high)
+        span = args.get("width") or (max(span for _centre, span in places) * (1.15 if focus else 1) if focus else whole[1])
+        with _kept() as camera:
+            if through:
+                factor = min(wide / max(scene.render.resolution_x, 1), high / max(scene.render.resolution_y, 1))
+                wide_, high_ = (max(4, int(v * factor)) for v in (scene.render.resolution_x, scene.render.resolution_y))
+            else:
+                wide_, high_ = wide, high
+            for i, frame in enumerate(frames):
+                scene.frame_set(frame)
+                if through:
+                    lighting.see_all(scene, bpy.context.view_layer)
+                else:
+                    _aim(camera, direction, places[i][0] if focus else whole[0], span, span)
+                    if focus:  # Nothing that stands before it hides it.
+                        camera.data.clip_start = max((camera.location - places[i][0]).length - 0.75 * span, camera.data.clip_start)
+                with _lit(style == "RENDERED"):
+                    _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide_, high_)
+                shot = pixels(path)
+                row, column = divmod(i, across)
+                y, x = row * high + (high - shot.shape[0]) // 2, column * wide + (wide - shot.shape[1]) // 2
+                sheet[y:y + shot.shape[0], x:x + shot.shape[1]] = shot
+    finally:
+        scene.frame_set(keep)
+    for i in range(1, across):  # A line between two moments.
+        sheet[:, i * wide - 1:i * wide + 1, :3] = 0.9
+    for i in range(1, down):
+        sheet[i * high - 1:i * high + 1, :, :3] = 0.9
+    rate = scene.render.fps / scene.render.fps_base
+    return "{:d} moments {:s}, to be read like a page, row by row: frames {:s} ({:.2g} s from first to last)".format(
+        len(frames), "through the camera" if through else "from the {:s}, following {:s}".format(view.lower(), one_line(focus.name)) if focus else
+        "from the {:s}".format(view.lower() if view != "CAMERA" else "corner"), ", ".join(map(str, frames)), (frames[-1] - frames[0]) / rate), encoded(sheet)
+
+
 def look(args):
     """A picture, as ``(words, base64 PNG)``."""
+    if args.get("moments", 1) > 1:
+        return _film(args)
+    if "frame" in args:
+        scene = bpy.context.scene
+        keep = scene.frame_current
+        try:
+            scene.frame_set(int(args["frame"]))
+            words, picture = look({key: value for key, value in args.items() if key not in {"frame", "last_frame", "moments"}})
+            return "{:s}, at frame {:d}".format(words, int(args["frame"])), picture
+        finally:
+            scene.frame_set(keep)
     view = args.get("view", "CAMERA")
     if view == "REFERENCE":
         return _reference(args.get("reference"))

@@ -21,4 +21,7 @@ Work like a team, one trade after the other. Finish each before the next, and lo
 7. Light and picture (photographer). A large soft light from one side and above, a weak one opposite, one behind for the edge of the hair.
    Lens 85 for a portrait at the height of the eyes.
 
+8. Movement (animator). act lets the figure walk, run, sit, wave, point, reach and more, one call after the other. Do it last: skin, hair
+   and clothes that are there by then go along; clothes added later are named in together.
+
 After each step look closely: around a landmark with width 0.08 for skin and 0.3 for the whole face, style RENDERED.

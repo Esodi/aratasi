@@ -121,7 +121,7 @@ def _first_run(self, context, _original):
 
 def _layout_choice(control):
     simple = state.is_simple()
-    control.operator("aratasi.interface_set", text="Studio", depress=simple).mode = 'SIMPLE'
+    control.operator("aratasi.interface_set", text=brand.STUDIO, depress=simple).mode = 'SIMPLE'
     control.operator("aratasi.interface_set", text="Classic", depress=not simple).mode = 'FULL'
 
 
@@ -129,13 +129,13 @@ def _in_preferences(self, _context):
     """First on the first page of the Preferences."""
     layout = self.layout.column()
     layout.use_property_split = False
-    _layout_choice(_setting(layout, "Layout", "Studio: one scene fills the window. Classic: many panes."))
+    _layout_choice(_setting(layout, "Layout", brand.STUDIO + ": one scene fills the window. Classic: many panes."))
     layout.separator(type='LINE')
 
 
 def _choices(col):
     """What to make, and the settings worth seeing on the first day."""
-    _layout_choice(_setting(col, "Layout", "Studio: one scene. Classic: many panes."))
+    _layout_choice(_setting(col, "Layout", brand.STUDIO + ": one scene. Classic: many panes."))
     col.separator(type='LINE')
     col.label(text="What are you making first?")
     row = col.row(align=True)

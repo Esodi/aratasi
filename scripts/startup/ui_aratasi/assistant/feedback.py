@@ -25,7 +25,7 @@ import numpy
 from mathutils import Euler, Vector
 
 from .. import copies, desk, lighting, materials, motion
-from . import commands, precision
+from . import acting, commands, precision, skeleton
 from .base import ToolError, figure, find, one_line, touch
 
 _LINES = 10  # Changed things told one by one.
@@ -216,7 +216,7 @@ def _altered(old, new, same_time):
     if old["modifiers"] != new["modifiers"]:
         parts.append("modifiers " + (", ".join(new["modifiers"]) or "none"))
     if old["poses"] != new["poses"]:
-        parts.append("poses at frames {!s}".format(new["poses"][:12]) if new["poses"] else "no movement any more")
+        parts.append("poses " + motion.told(new["poses"]) if new["poses"] else "no movement any more")
     if old["tied"] != new["tied"]:
         parts.append("tied to " + one_line(new["tied"]) if new["tied"] else "no longer tied to anything")
     if old["shown"] != new["shown"]:
@@ -477,6 +477,8 @@ def _wanted(name, args, before, new):
                     isinstance(value, list) and value and all(isinstance(v, (int, float)) for v in value)):
                 many = len(value) if isinstance(value, list) else None
                 want("", path, value, lambda path=path, many=many: _plain(commands._walk(commands._steps(path)), many))
+    elif name in {"act", "travel"}:
+        found += _wanted_end(name, args)
     elif name == "animate":
         found += _wanted_movement(args, before)
     return found
@@ -489,6 +491,30 @@ def _turned(name):
 
 def _plain(value, many):
     return list(value)[:many] if hasattr(value, "__len__") and not isinstance(value, str) else value
+
+
+def _wanted_end(name, args):
+    """Where somebody who walks, or something that travels, has to be in the end."""
+    thing = args["name"]
+    if name == "act":
+        ways = [args["to"]] if "to" in args else list(args.get("path") or ())[-1:]
+        if args.get("motion") not in {'WALK', 'RUN'} or not ways:
+            return []
+    else:
+        ways = list(args.get("path") or ())[-1:]
+        if args.get("loop") or not ways:
+            return []
+
+    def at_last(axis):
+        obj = _obj(thing)
+        rig = skeleton.of(obj)
+        frame = acting.last_frame(rig) if rig is not None and name == "act" else motion.pose_frames(obj)[-1]
+        # The place of a figure is between its feet, and that is below its hips.
+        return _at_frame(thing, frame, (lambda _o: (rig.matrix_world @ rig.pose.bones["hips"].head)[axis]) if rig is not None and name == "act" else
+                         (lambda o: o.matrix_world.translation[axis]))
+    axes = 3 if name == "travel" and args.get("ground") is False else 2
+    near = 0.12 if name == "act" else None
+    return [Expected(thing, "{:s} at the end".format("xyz"[i]), float(ways[0][i]), lambda i=i: at_last(i), near=near) for i in range(axes)]
 
 
 def _wanted_movement(args, before):
@@ -548,7 +574,7 @@ class Watch:
         renamed = {self.args.get("new_name"): self.args.get("name")} if self.args.get("new_name") else {}
         lines, strays, alike = [], [], []
         named = {str(n) for key in ("name", "new_name", "object") for n in [self.args.get(key)] if n}
-        named.update(str(n) for key in ("names", "together") for n in self.args.get(key) or ())
+        named.update(str(n) for key in ("names", "together", "against", "wheels") for n in self.args.get(key) or ())
         # Copies share their shape and material: what is done to one is done to all of them.
         objects = bpy.context.scene.objects
         shared = {objects[n].data for n in named if n in objects and objects[n].data is not None}

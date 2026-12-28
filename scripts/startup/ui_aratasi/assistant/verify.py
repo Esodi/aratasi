@@ -42,7 +42,7 @@ _SMALL = re.compile(r"\b(a (little|bit|touch|tad|hair)|slightly|somewhat)\b", re
 _AIRBORNE = re.compile(
     r"\b(float\w*|hover\w*|fl(y|ies|ying)|hang\w*|air|sky|above|ceiling|wall|orbit\w*|space|planets?|clouds?|birds?|moon|"
     r"sun|stars?|balloons?|drones?|rain\w*|snow\w*|fall\w*|drop\w*|levitat\w*|abstract|bubbles?)\b", re.I)
-_MOVING = re.compile(r"\b(animat\w+|bounces?|bouncing|spins?|jumps?|hops?|wobbles?|swinging|spinning|jumping)\b", re.I)
+_MOVING = re.compile(r"\b(animat\w+|bounces?|bouncing|spins?|jumps?|hops?|wobbles?|swinging|spinning|jumping|walking|runs|running|waving|danc\w+|walks? (?:to|up|down|over|around|across|through|towards?)|sits? down|stands? up)\b", re.I)
 _TASK = re.compile(
     r"^\s*(please\s+|now\s+|then\s+|and\s+|ok(ay)?,?\s+|can you\s+|could you\s+)*(make|add|create|build|put|move|turn|rotate|change|"
     r"remove|delete|animate|model|sculpt|paint|colou?r|light|give|set|scale|resize|raise|lower|fix|bring|place)\b", re.I)
@@ -850,7 +850,7 @@ class Check:
                                                                 or feedback.moved(self.before[n], now[n]))]
         if not moving:
             if _MOVING.search(self.request) and not _something_moves():
-                return {("still", ""): "The request seems to ask for movement, but nothing in the scene moves. Use animate, unless "
+                return {("still", ""): "The request seems to ask for movement, but nothing in the scene moves. Use animate, or act for a person, unless "
                                        "it means a thing and not a movement."}
             return {}
         found = {}

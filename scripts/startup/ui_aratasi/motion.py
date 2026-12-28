@@ -30,8 +30,20 @@ def fcurves(obj):
     return [] if bag is None else list(bag.fcurves)
 
 
+def _led_by(obj):
+    """What holds the movement of ``obj``: the skeleton of a figure, or itself."""
+    parent = obj.parent
+    return parent if parent is not None and "aratasi_skeleton" in parent and "aratasi_landmarks" in obj else obj
+
+
+def told(frames):
+    """Frames in words: those of a figure that walks are hundreds."""
+    return "at frames {!s}".format(list(frames)) if len(frames) <= 12 else "from frame {:d} to {:d}".format(frames[0], frames[-1])
+
+
 def pose_frames(obj):
     """The frames at which a pose is saved."""
+    obj = _led_by(obj)
     return sorted({round(point.co.x) for curve in fcurves(obj) for point in curve.keyframe_points})
 
 
@@ -278,6 +290,12 @@ def ready_made(obj, kind, *, times=None, seconds=None, height=None, start=1):
 
 def what_shows(obj):
     """What is wrong with the way ``obj`` moves, for whoever cannot see it. Empty if nothing is."""
+    rig = _led_by(obj)
+    if "aratasi_skeleton" in rig and any(curve.data_path.startswith("pose.") for curve in fcurves(rig)):
+        from .assistant import acting
+        frames = pose_frames(rig)
+        faults = acting.check(rig, (frames[0], frames[-1])) if len(frames) > 1 else ()
+        return "WARNING: {:s}.".format("; ".join(faults)) if faults else ""
     scene = bpy.context.scene
     seen = []
     family = _family(obj)

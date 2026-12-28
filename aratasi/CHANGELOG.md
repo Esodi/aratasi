@@ -9,8 +9,9 @@
   stretch it, an arrow lifts it. Sizes can be dragged or typed, with units.
 - A first page with four guided projects and your recent files, materials shown as balls, a film strip of
   poses, and a picture that is developed in front of you.
-- The first start asks once which layout you want: the studio, or the classic one with many panes. Change it later in
-  the menu under Set up aratasi, or at the top of the Preferences.
+- The first start asks once which layout you want: **With AI Studio**, where one scene fills the window and the assistant
+  sits beside it, or **Classic** with many panes. Change it later in the menu under Set up aratasi, or at the top of the
+  Preferences.
 - The studio stays on screen. The corner of the window and several shortcuts used to bring the classic layout back by
   accident.
 - The assistant shows what it is doing while it works (Thinking, Modeling, Sculpting, Animating and so on), and says
@@ -27,6 +28,13 @@
   the air, sink into each other or lie at the feet of what should carry them, for broken shapes, for movement that
   cannot be seen and for changes nobody asked for. What it finds goes back to the assistant to put right, then the result
   is compared with the request. It ends after a few rounds, and says what is left.
+- People move: the assistant can let a figure walk, run, climb stairs, sit, jump, wave, point, reach and more. It gets a
+  skeleton by itself, its feet hold the ground, and it finds its way around things.
+- Cars, planes, boats and balls travel along a way, look where they go, follow the ground and lean into bends. Wheels roll
+  exactly as far as they drive.
+- Physics by asking: falling and thrown things, cloth, flags, jelly, water, smoke, fire, rain and snow, each measured when
+  it is worked out. Water, smoke and fire are kept beside the project when you save it.
+- The assistant can look at up to twelve moments of a movement in one picture.
 - Every step of the assistant is measured, whether it works or not, and it is told at once what changed, in numbers. A
   value that is not what the step asked for is an alert, which the conversation shows as well. For commands and scripts
   it can say what it expects. Numbers in your request, such as "3 cm thinner", are held against the result too.

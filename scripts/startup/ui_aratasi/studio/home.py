@@ -217,8 +217,8 @@ def choice(drawn):
     p.text(middle, y + high + 74 * s, "How do you want to work?", 34, "ink", bold=True, align='CENTER')
     p.text(middle, y + high + 40 * s, "Everything you make is the same in both.", 15, "quiet", align='CENTER')
     for index, (mode, title, words, does, small) in enumerate((
-            ('SIMPLE', "Studio", "One scene fills the window. Tools come when you need them, and the assistant sits beside it. "
-             "Easy to begin with.", "Use the studio", _small_studio),
+            ('SIMPLE', brand.STUDIO, "One scene fills the window. Tools come when you need them, and the assistant sits beside it. "
+             "Easy to begin with.", "Start with AI Studio", _small_studio),
             ('FULL', "Classic", "Many panes with every control in view, as in most 3D programs and in older tutorials.",
              "Use the classic layout", _small_classic))):
         left = x + index * (each + gap)

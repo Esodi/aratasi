@@ -129,6 +129,27 @@ def one_line(value):
 
 
 @contextlib.contextmanager
+def out_of_sight(objects):
+    """
+    Without ``objects``, so that a ray down finds what they stand on. To go on behind them would not do: a foot and the
+    floor meet at the same height, and a ray that starts there misses both.
+    """
+    view = bpy.context.view_layer
+    hidden = [obj for obj in objects if obj.name in view.objects and not obj.hide_get()]
+    active = view.objects.active
+    try:
+        for obj in hidden:
+            obj.hide_set(True)
+        view.update()
+        yield bpy.context.evaluated_depsgraph_get()
+    finally:
+        for obj in hidden:
+            obj.hide_set(False)
+        view.objects.active = active
+        view.update()
+
+
+@contextlib.contextmanager
 def in_viewport():
     """Run with the 3D view as the place things happen, as most commands expect."""
     window = bpy.context.window or bpy.context.window_manager.windows[0]

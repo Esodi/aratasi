@@ -1,0 +1,529 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+A skeleton for the figures of ``add_person``, made from their landmarks, and everything they wear tied to it.
+
+The feet are led by two handles ("step"), and the legs bend to reach them. A foot that stands
+therefore stands still, whatever the hips do. All other bones are turned by themselves.
+
+Which bone moves which part of the skin is worked out on a coarse copy of the figure and handed on
+to the fine skin: on half a million points the usual way finds no answer, and says it is finished.
+"""
+
+import math
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
+
+from .. import stages
+from .base import ToolError, one_line
+
+TAG = "aratasi_skeleton"  # On the skeleton: the name of its figure.
+LANDMARKS = "aratasi_landmarks"
+SIDES = ("L", "R")
+FACING = Vector((0.0, -1.0, 0.0))  # Where a figure looks that has not been turned.
+_HEAD_HAIR = ("scalp", "eyebrows", "lashes", "stubble", "beard", "moustache")
+
+
+def of(obj):
+    """The skeleton that moves ``obj``, or None."""
+    if obj is None:
+        return None
+    if obj.type == 'ARMATURE':
+        return obj if TAG in obj else None
+    while obj is not None:
+        if obj.type == 'ARMATURE' and TAG in obj:
+            return obj
+        obj = obj.parent
+    return None
+
+
+def body(rig):
+    """The skin of the figure that ``rig`` moves."""
+    return next((child for child in rig.children if child.type == 'MESH' and LANDMARKS in child), None)
+
+
+def _joints(marks, height):
+    """Where the bones begin and end: name, from, to, the bone it hangs on, and whether it moves the skin."""
+    at = {key: Vector(value) for key, value in marks.items()}
+    k = height / 1.8
+    bones = []
+
+    def bone(name, a, b, parent="", *, moves=True):
+        bones.append((name, Vector(a), Vector(b), parent, moves))
+
+    back = 0.018 * k
+    low, waist, ribs = 0.53 * height, 0.595 * height, 0.69 * height
+    throat = at["neck front"].z - 0.012 * k
+    skull = at["ear"].z - 0.022 * k
+    bone("hips", (0, back, low), (0, back, waist))
+    bone("spine", (0, back, waist), (0, back, ribs), "hips")
+    bone("chest", (0, back, ribs), (0, back, throat), "spine")
+    bone("neck", (0, back, throat), (0, 0.006 * k, skull), "chest")
+    bone("head", (0, 0.006 * k, skull), (0, 0.006 * k, height), "neck")
+    for side, x in (("L", 1.0), ("R", -1.0)):
+        def there(point, x=x):
+            return Vector((point[0] * x, point[1], point[2]))
+        shoulder, elbow, wrist, tip = (at[word] for word in ("shoulder", "elbow", "wrist", "tip of the middle finger"))
+        knuckles = wrist.lerp(tip, 0.5)
+        bone("shoulder." + side, there((0.025 * k, back, shoulder.z - 0.004 * k)), there(shoulder), "chest")
+        bone("upper arm." + side, there(shoulder), there(elbow), "shoulder." + side)
+        bone("forearm." + side, there(elbow), there(wrist), "upper arm." + side)
+        bone("hand." + side, there(wrist), there(knuckles), "forearm." + side)
+        bone("fingers." + side, there(knuckles), there(tip), "hand." + side)
+        ankle, toe = at["ankle"], at["tip of the big toe"]
+        hip = Vector((0.092 * k, 0.014 * k, 0.522 * height))
+        knee = Vector((at["knee"].x, -0.006 * k, at["knee"].z))
+        ball = Vector((ankle.x, ankle.y + (toe.y - ankle.y) * 0.62, 0.02 * k))
+        bone("thigh." + side, there(hip), there(knee), "hips")
+        bone("shin." + side, there(knee), there(ankle), "thigh." + side)
+        bone("foot." + side, there(ankle), there(ball), "shin." + side)
+        bone("toes." + side, there(ball), there((ankle.x, toe.y, 0.014 * k)), "foot." + side)
+        bone("step." + side, there(ankle), there(ball), moves=False)
+        bone("knee." + side, there(knee + Vector((0, -0.9 * k, 0.25 * k))), there(knee + Vector((0, -0.98 * k, 0.25 * k))), "hips", moves=False)
+    return bones
+
+
+def _set_knees(rig):
+    """The handle in front of a knee can be read turned by any angle: find the one that leaves a leg at rest as it is."""
+    for side in SIDES:
+        bend = rig.pose.bones["shin." + side].constraints[0]
+        rest = [(rig.pose.bones[part + side], rig.data.bones[part + side].matrix_local.to_quaternion()) for part in ("thigh.", "shin.")]
+
+        def off(angle, bend=bend, rest=rest):
+            bend.pole_angle = math.remainder(angle, math.tau)
+            bpy.context.view_layer.update()
+            return sum(bone.matrix.to_quaternion().rotation_difference(want).angle for bone, want in rest)
+        best = min((math.radians(a) for a in range(-180, 180, 30)), key=off)
+        step = math.radians(15)
+        while step > 1e-5:
+            best = min((best - step, best, best + step), key=off)
+            step /= 2
+        off(best)
+
+
+def _made(figure, marks, height):
+    data = bpy.data.armatures.new(figure.name + " skeleton")
+    rig = bpy.data.objects.new(data.name, data)
+    bpy.context.scene.collection.objects.link(rig)
+    rig.matrix_world = figure.matrix_world.copy()
+    view = bpy.context.view_layer
+    active, chosen = view.objects.active, [obj for obj in view.objects if obj.select_get()]
+    with _only(rig):
+        bpy.ops.object.mode_set(mode='EDIT')
+        for name, a, b, parent, moves in _joints(marks, height):
+            new = data.edit_bones.new(name)
+            new.head, new.tail, new.use_deform = a, b, moves
+            # Every bone has its side to the side, so that all bend about the same direction.
+            new.align_roll(Vector((0, -1, 0)) if abs((b - a).normalized().y) < 0.8 else Vector((0, 0, 1)))
+            if parent:
+                new.parent = data.edit_bones[parent]
+        bpy.ops.object.mode_set(mode='OBJECT')
+    view.objects.active = active
+    for obj in chosen:
+        obj.select_set(True)
+    data.display_type = 'STICK'
+    for side in SIDES:
+        bend = rig.pose.bones["shin." + side].constraints.new('IK')
+        bend.target, bend.subtarget = rig, "step." + side
+        bend.pole_target, bend.pole_subtarget = rig, "knee." + side
+        bend.chain_count, bend.use_stretch, bend.iterations = 2, False, 200
+        level = rig.pose.bones["foot." + side].constraints.new('COPY_ROTATION')
+        level.target, level.subtarget = rig, "step." + side
+    for bone in rig.pose.bones:
+        bone.rotation_mode = 'QUATERNION'
+    _set_knees(rig)
+    rig[TAG] = figure.name
+    rig["aratasi_height"] = height
+    return rig
+
+
+class _only:
+    """``objects`` chosen and the last of them active, for commands that go by that."""
+
+    def __init__(self, *objects):
+        self.objects = objects
+
+    def __enter__(self):
+        stages.set_mode('OBJECT')
+        for obj in bpy.context.view_layer.objects:
+            obj.select_set(obj in self.objects)
+        bpy.context.view_layer.objects.active = self.objects[-1]
+
+    def __exit__(self, *_error):
+        for obj in self.objects:
+            try:
+                obj.select_set(False)
+            except (ReferenceError, RuntimeError):
+                pass
+
+
+def _points(mesh):
+    values = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", values)
+    return values.reshape(-1, 3).astype(np.float64)
+
+
+def _weights(obj):
+    """How much each group holds each point, as rows of points."""
+    table = np.zeros((len(obj.data.vertices), len(obj.vertex_groups)), np.float32)
+    for vertex in obj.data.vertices:
+        for held in vertex.groups:
+            table[vertex.index, held.group] = held.weight
+    return table
+
+
+def _coarse(figure, rig, height):
+    """A coarse copy of the skin that knows which bone moves which point. The caller removes it."""
+    low = figure.copy()
+    low.data = figure.data.copy()
+    low.modifiers.clear()
+    low.vertex_groups.clear()
+    low.parent = None
+    low.matrix_world = figure.matrix_world.copy()
+    bpy.context.scene.collection.objects.link(low)
+    with _only(low):
+        low.data.remesh_voxel_size = 0.0058 * height
+        low.data.use_remesh_fix_poles = False
+        bpy.ops.object.voxel_remesh()
+    with _only(low, rig):
+        bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    low.modifiers.clear()
+    table = _weights(low)
+    names = [group.name for group in low.vertex_groups]
+    points = _points(low.data)
+    # The thighs nearly touch, and what is so near is shared: nothing of one side may go along with the other.
+    across = np.clip((points[:, 0] / (0.012 * height) + 1) / 2, 0, 1)
+    for i, name in enumerate(names):
+        if name.startswith(("thigh", "shin", "foot", "toes")):
+            table[:, i] *= across if name.endswith(".L") else 1 - across
+    total = table.sum(axis=1)
+    lost = total < 1e-4
+    if lost.mean() > 0.02:
+        name, data = low.name, low.data
+        bpy.data.objects.remove(low)
+        bpy.data.meshes.remove(data)
+        raise ToolError("the skin of {:s} could not be tied to a skeleton: {:.0f} % of it found no bone. It is no longer one closed skin ({:s})".format(
+            one_line(figure.name), 100 * float(lost.mean()), one_line(name)))
+    table[~lost] /= total[~lost, None]
+    for i, group in enumerate(low.vertex_groups):
+        rounded = np.round(table[:, i], 3)
+        group.remove(range(len(points)))
+        for value in np.unique(rounded):
+            if value > 0.002:
+                group.add(np.nonzero(rounded == value)[0].tolist(), float(value), 'REPLACE')
+    return low
+
+
+def _hand_on(low, other, rig):
+    """Give ``other`` what the coarse copy knows, and let the skeleton move it."""
+    for group in low.vertex_groups:
+        if group.name not in other.vertex_groups:
+            other.vertex_groups.new(name=group.name)
+    pass_on = other.modifiers.new("Weights", 'DATA_TRANSFER')
+    pass_on.object, pass_on.use_vert_data = low, True
+    pass_on.data_types_verts, pass_on.vert_mapping = {'VGROUP_WEIGHTS'}, 'POLYINTERP_NEAREST'
+    with _only(other):
+        while other.modifiers[0] != pass_on:
+            bpy.ops.object.modifier_move_to_index(modifier=pass_on.name, index=0)
+        if other.data.shape_keys is None and other.data.users > 1:
+            other.data = other.data.copy()
+        bpy.ops.object.modifier_apply(modifier=pass_on.name)
+    follow = other.modifiers.new("Skeleton", 'ARMATURE')
+    follow.object = rig
+    index = list(other.modifiers).index(follow)
+    thick = next((i for i, m in enumerate(other.modifiers) if m.type in {'SOLIDIFY', 'BEVEL', 'SUBSURF', 'NODES', 'MULTIRES'}), index)
+    if thick < index:
+        with _only(other):
+            bpy.ops.object.modifier_move_to_index(modifier=follow.name, index=thick)
+    held = sum(1 for vertex in other.data.vertices if vertex.groups) if len(other.data.vertices) < 60_000 else None
+    return held
+
+
+def _to_bone(rig, obj, bone):
+    place = obj.matrix_world.copy()
+    obj.parent, obj.parent_type, obj.parent_bone = rig, 'BONE', bone
+    bpy.context.view_layer.update()
+    obj.matrix_world = place
+
+
+def _hair_nodes():
+    """Strands on a body that bends: each goes where its root goes, and turns as the skin there does."""
+    name = "Aratasi hair on moving skin"
+    tree = bpy.data.node_groups.get(name)
+    if tree is not None:
+        return tree
+    tree = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    face = tree.interface
+    face.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+    face.new_socket("Skin", in_out='INPUT', socket_type='NodeSocketObject')
+    face.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    new, link = tree.nodes.new, tree.links.new
+
+    def node(kind, **settings):
+        made = new(kind)
+        for key, value in settings.items():
+            setattr(made, key, value)
+        return made
+    start, end = node('NodeGroupInput'), node('NodeGroupOutput')
+    skin = node('GeometryNodeObjectInfo', transform_space='RELATIVE')
+    link(start.outputs["Skin"], skin.inputs["Object"])
+    rest = node('GeometryNodeInputNamedAttribute', data_type='FLOAT_VECTOR')
+    rest.inputs["Name"].default_value = "rest_position"
+    keep = node('GeometryNodeCaptureAttribute', domain='POINT')
+    keep.capture_items.new('VECTOR', "Now")
+    link(skin.outputs["Geometry"], keep.inputs["Geometry"])
+    link(node('GeometryNodeInputPosition').outputs[0], keep.inputs["Now"])
+    normal = node('GeometryNodeInputNormal')
+    keep_normal = node('GeometryNodeCaptureAttribute', domain='POINT')
+    keep_normal.capture_items.new('VECTOR', "Normal")
+    link(keep.outputs["Geometry"], keep_normal.inputs["Geometry"])
+    link(normal.outputs[0], keep_normal.inputs["Normal"])
+    back = node('GeometryNodeSetPosition')
+    link(keep_normal.outputs["Geometry"], back.inputs["Geometry"])
+    link(rest.outputs["Attribute"], back.inputs["Position"])
+    root = node('GeometryNodeFieldAtIndex', data_type='FLOAT_VECTOR', domain='POINT')
+    first = node('GeometryNodePointsOfCurve')
+    link(first.outputs["Point Index"], root.inputs["Index"])
+    link(node('GeometryNodeInputPosition').outputs[0], root.inputs["Value"])
+    root_of = node('GeometryNodeFieldOnDomain', data_type='FLOAT_VECTOR', domain='CURVE')
+    link(root.outputs[0], root_of.inputs[0])
+
+    def there(field):
+        found = node('GeometryNodeSampleNearestSurface', data_type='FLOAT_VECTOR')
+        link(back.outputs["Geometry"], found.inputs["Mesh"])
+        link(field, found.inputs["Value"])
+        link(root_of.outputs[0], found.inputs["Sample Position"])
+        return found.outputs["Value"]
+    now, was = there(keep.outputs["Now"]), there(rest.outputs["Attribute"])
+    looks, looked = there(keep_normal.outputs["Normal"]), there(normal.outputs[0])
+
+    def direction(field):
+        made = node('FunctionNodeAlignRotationToVector', axis='Z')
+        link(field, made.inputs["Vector"])
+        return made.outputs[0]
+    turn = node('FunctionNodeRotateRotation')
+    undo = node('FunctionNodeInvertRotation')
+    link(direction(looked), undo.inputs[0])
+    link(undo.outputs[0], turn.inputs[0])
+    link(direction(looks), turn.inputs[1])
+    off = node('ShaderNodeVectorMath', operation='SUBTRACT')
+    link(node('GeometryNodeInputPosition').outputs[0], off.inputs[0])
+    link(was, off.inputs[1])
+    turned = node('FunctionNodeRotateVector')
+    link(off.outputs[0], turned.inputs["Vector"])
+    link(turn.outputs[0], turned.inputs["Rotation"])
+    put = node('ShaderNodeVectorMath', operation='ADD')
+    link(turned.outputs[0], put.inputs[0])
+    link(now, put.inputs[1])
+    move = node('GeometryNodeSetPosition')
+    link(start.outputs["Geometry"], move.inputs["Geometry"])
+    link(put.outputs[0], move.inputs["Position"])
+    link(move.outputs["Geometry"], end.inputs["Geometry"])
+    return tree
+
+
+def _hair(rig, figure, hair):
+    if any(word in hair.name.lower() for word in _HEAD_HAIR):
+        _to_bone(rig, hair, "head")
+        return
+    figure.add_rest_position_attribute = True
+    tree = _hair_nodes()
+    follow = hair.modifiers.new("On moving skin", 'NODES')
+    follow.node_group = tree
+    socket = next(item for item in tree.interface.items_tree if item.name == "Skin")
+    getattr(follow.properties.inputs, socket.identifier).value = figure
+
+
+def wear(rig, others, low=None):
+    """
+    Tie what a figure wears or holds to its skeleton. What lies along the skin bends with it; anything else, such as a
+    hat or a cup, goes along with the nearest bone. Returns what was done, in words.
+    """
+    figure = body(rig)
+    others = [obj for obj in others if obj != figure and obj != rig and not (obj.parent == rig)]
+    if not others:
+        return ""
+    own = low is None
+    said = []
+    keep = _at_rest(rig)
+    try:
+        low = low or _coarse(figure, rig, rig["aratasi_height"])
+        tree = BVHTree.FromPolygons([v.co[:] for v in low.data.vertices], [p.vertices[:] for p in low.data.polygons])
+        into = rig.matrix_world.inverted()
+        for obj in others:
+            if obj.type == 'CURVES':
+                _hair(rig, figure, obj)
+                continue
+            place = into @ obj.matrix_world
+            if obj.type == 'MESH' and len(obj.data.vertices):
+                points = _points(obj.data)
+                some = points[np.linspace(0, len(points) - 1, min(len(points), 400)).astype(int)]
+                near = [tree.find_nearest(place @ Vector(p))[3] for p in some]
+                span = max(obj.dimensions)
+                if np.median(near) < 0.022 * rig["aratasi_height"] and span > 0.12 * rig["aratasi_height"]:
+                    _worn(rig, low, obj)
+                    said.append("{:s} bends with the body".format(one_line(obj.name)))
+                    continue
+            middle = place @ (sum((Vector(c) for c in obj.bound_box), Vector()) / 8 if obj.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} else Vector())
+            bone = min((b for b in rig.data.bones if b.use_deform), key=lambda b: _off(middle, b.head_local, b.tail_local))
+            _to_bone(rig, obj, bone.name)
+            said.append("{:s} goes along with the {:s}".format(one_line(obj.name), _word(bone.name)))
+    finally:
+        if own and low is not None:
+            data = low.data
+            bpy.data.objects.remove(low)
+            bpy.data.meshes.remove(data)
+        _put_back(rig, keep)
+    return "; ".join(said)
+
+
+def _worn(rig, low, obj):
+    place = obj.matrix_world.copy()
+    _hand_on(low, obj, rig)
+    obj.parent, obj.parent_type = rig, 'OBJECT'
+    obj.matrix_parent_inverse = Matrix()
+    bpy.context.view_layer.update()
+    obj.matrix_world = place
+
+
+def _off(point, a, b):
+    along = b - a
+    share = max(0.0, min(1.0, (point - a).dot(along) / max(along.length_squared, 1e-12)))
+    return (a + along * share - point).length
+
+
+def _word(bone):
+    name, _dot, side = bone.partition(".")
+    return ("left " if side == "L" else "right " if side == "R" else "") + name
+
+
+def _at_rest(rig):
+    was = rig.data.pose_position
+    rig.data.pose_position = 'REST'
+    bpy.context.view_layer.update()
+    return was
+
+
+def _put_back(rig, was):
+    rig.data.pose_position = was
+    bpy.context.view_layer.update()
+
+
+def give(figure):
+    """The skeleton of a figure of ``add_person``; it is made if it has none. Returns it, and what was tied to it."""
+    rig = of(figure)
+    if rig is not None:
+        return rig, ""
+    figure = figure if LANDMARKS in figure else figure.parent if figure.parent and LANDMARKS in figure.parent else None
+    if figure is None or figure.type != 'MESH':
+        raise ToolError("only figures made with add_person can act by themselves. For anything else use animate, travel, or a skeleton of "
+                        "your own: find_commands 'armature'")
+    if figure.data.shape_keys is not None or any(m.type == 'ARMATURE' for m in figure.modifiers):
+        raise ToolError("{:s} already is moved in another way".format(one_line(figure.name)))
+    stages.set_mode('OBJECT')
+    marks = {key: list(value) for key, value in figure[LANDMARKS].items()}
+    height = marks["top of the head"][2]
+    scale = figure.matrix_world.to_scale()
+    if max(scale) - min(scale) > 0.01 * max(scale):
+        raise ToolError("{:s} is stretched to one side; apply its size first with object.transform_apply".format(one_line(figure.name)))
+    rig = _made(figure, marks, height)
+    low = None
+    try:
+        low = _coarse(figure, rig, height)
+        low.matrix_world = figure.matrix_world.copy()
+        with_it = list(figure.children)
+        place = figure.matrix_world.copy()
+        _hand_on(low, figure, rig)
+        figure.parent, figure.parent_type = rig, 'OBJECT'
+        figure.matrix_parent_inverse = Matrix()
+        figure.matrix_world = place
+        for child in with_it:
+            if child.type == 'CURVES':
+                _hair(rig, figure, child)
+            elif "eye" in child.name.lower():
+                _to_bone(rig, child, "head")
+        rest = [child for child in with_it if child.type != 'CURVES' and "eye" not in child.name.lower()]
+        said = wear(rig, rest, low)
+    except Exception:
+        if figure.parent == rig:
+            place = figure.matrix_world.copy()
+            figure.parent = None
+            figure.matrix_world = place
+        for modifier in [m for m in figure.modifiers if m.type == 'ARMATURE' or m.name == "Weights"]:
+            figure.modifiers.remove(modifier)
+        bpy.data.armatures.remove(rig.data)
+        raise
+    finally:
+        if low is not None:
+            try:
+                data = low.data
+                bpy.data.objects.remove(low)
+                bpy.data.meshes.remove(data)
+            except ReferenceError:
+                pass
+    relax(rig)
+    bpy.context.view_layer.update()
+    return rig, said
+
+
+# -----------------------------------------------------------------------------
+# Turning joints
+
+_BACKWARD = {"shin"}
+
+
+def axes(rig, name):
+    """
+    What a joint turns about, in the figure's own directions: forwards (the way it bends by nature), to the side
+    (away from the body; the trunk to its left), and around itself (the trunk to its left, a limb inwards).
+    """
+    bone = rig.data.bones[name]
+    along = (bone.tail_local - bone.head_local).normalized()
+    part, _dot, side = name.partition(".")
+    out = 1.0 if side != "R" else -1.0
+    if not side:
+        # A trunk stands upright: it bows forward, leans to its left, and turns to its left.
+        return Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
+    if part in {"foot", "toes", "step"}:
+        return Vector((-1, 0, 0)), Vector((0, -out, 0)), Vector((0, 0, -out))
+    bend = along.cross(-FACING if part in _BACKWARD else FACING).normalized()
+    if part in {"hand", "fingers"}:  # The palm looks to the thigh: hands close towards it.
+        bend = along.cross(Vector((-out, 0, 0))).normalized()
+        return bend, along.cross(FACING).normalized(), along * -out
+    return bend, Vector((0, -out, 0)), along * -out
+
+
+def turn(rig, name, forward=0.0, side=0.0, twist=0.0):
+    """The turn of a joint by so many degrees from how it is at rest, as it is saved."""
+    a, b, c = axes(rig, name)
+    whole = Quaternion(b, math.radians(side)) @ Quaternion(a, math.radians(forward)) @ Quaternion(c, math.radians(twist))
+    rest = rig.data.bones[name].matrix_local.to_quaternion()
+    return rest.inverted() @ whole @ rest
+
+
+RELAXED = {"upper arm": (2, -21, 0), "forearm": (8, 0, 0), "fingers": (14, 0, 0), "hand": (0, 0, 0)}
+
+
+def relax(rig):
+    """Let the arms hang, as someone does who stands and waits."""
+    for bone in rig.pose.bones:
+        bone.location = (0, 0, 0)
+        part = bone.name.partition(".")[0]
+        bone.rotation_quaternion = turn(rig, bone.name, *RELAXED[part]) if part in RELAXED else (1, 0, 0, 0)
+
+
+def basis(rig, name, moved):
+    """What is saved for a bone that hangs on nothing, when ``moved`` is how it has been moved from its rest."""
+    rest = rig.data.bones[name].matrix_local
+    return rest.inverted() @ moved @ rest
+
+
+def moved(rig, name, values):
+    """The other way round: how a bone has been moved, from what is saved."""
+    rest = rig.data.bones[name].matrix_local
+    return rest @ values @ rest.inverted()

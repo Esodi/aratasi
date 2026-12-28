@@ -35,12 +35,15 @@ def is_starting_camera(camera):
             abs(camera.rotation_euler.x - tilt) < 0.001 and abs(camera.rotation_euler.z - turn) < 0.001)
 
 
+AROUND = "aratasi_around"  # On what surrounds a scene and fills it, such as rain or a sky: it is not what a picture is about.
+
+
 def _subjects(scene, view_layer):
     """The visible things worth looking at: a wide floor under them does not count."""
     objects = [
         o for o in scene.objects
         if o.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} and o.visible_get(view_layer=view_layer)
-        and FLOOR_TAG not in o
+        and FLOOR_TAG not in o and AROUND not in o
     ]
 
     def flat(obj):

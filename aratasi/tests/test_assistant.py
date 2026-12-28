@@ -313,6 +313,10 @@ def every_tool():
         ("read_skill", {"skill": "modeling"}),
         ("plan", {"parts": [{"name": "Shelf", "size": [1, 0.3, 0.02], "bottom": 1}]}),
         ("compare", {"expect": [{"name": "Cube", "what": "width", "value": 1.0, "tolerance": 100}]}),
+        ("travel", {"name": "Tube", "path": [[2, 0, 0]], "seconds": 1}),
+        ("simulate", {"kind": "SNOW"}),
+        ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
+        ("act", {"name": "Walker", "motion": "NOD"}),
     )
     from ui_aratasi import project, state
     folder = os.path.join(common.out_folder(), "tool files")

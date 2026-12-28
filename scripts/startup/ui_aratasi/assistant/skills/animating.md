@@ -1,13 +1,18 @@
 title: Animating
 for: making things and cameras move
 stage: ANIMATE
-words: animat, make it move, moving, movement, bounc, spin, spinning, fly, flying, float, swing, jump, hop, hopping, walk, walking, rolling, falling, shake, shaking, waving, keyframe, loop, orbit, seconds
+words: animat, make it move, moving, movement, bounc, spin, spinning, fly, flying, float, swing, jump, hop, hopping, walk, walking, rolling, falling, shake, shaking, waving, keyframe, loop, orbit, seconds, run, running, runs, walks, drive, driving, drives, dance, dancing, sit down, sits, stairs, chase, travel, ride
 here: move, rotat, turn, roll, fall, slide, grow, open, close, wave
 ---
 1. get_scene first. Animate the object that is there; do not add another one.
 2. For a usual movement use animate with motion: BOUNCE, HOP, SPIN, SWING, FLOAT, SHAKE or GROW. Give times and seconds
    if the person said them. It fits the object by itself, and is complete after one call.
-3. Anything else: animate with poses. 24 frames are one second. Give every pose the full location, also the numbers that do
+3. A person made with add_person: act. One call for each thing it does, in order: WALK to the chair, SIT on it, WAVE. Each begins
+   where the last one ended. It finds its way, takes stairs and gets a skeleton by itself. Never move a person with animate.
+4. A car, boat, plane, ball or animal that goes somewhere: travel with path. Name its wheels, so that they roll, and its other
+   parts in together. A plane gets ground false and lean 30.
+5. Falling, crashing, cloth, water, smoke, fire, rain: simulate. Do not pose what nature does by itself.
+6. Anything else: animate with poses. 24 frames are one second. Give every pose the full location, also the numbers that do
    not change.
 
 Make it look right:
@@ -21,4 +26,5 @@ Make it look right:
   are tied to it where they are. Never tie them with a script, which makes them jump.
 - A camera moves slowly: 4 seconds or longer, in one direction.
 
-If the result has a WARNING, correct it with a second call. The person sees it played as soon as you finish.
+Look at it with moments 6, and with focus on what moves: one picture shows whether feet stand, things touch and nothing
+passes through anything. If a result has a WARNING, correct it with a second call. The person sees it played as soon as you finish.

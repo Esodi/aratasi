@@ -19,11 +19,11 @@ import time
 
 import bpy
 
-from .. import hooks, state
+from .. import brand, hooks, state
 
 TAG = "aratasi_studio"  # On the workspace the studio uses.
 STAGE = "aratasi_stage"
-NAME = "Studio"
+NAME = "Studio"  # In the layout file. On screen it is called brand.STUDIO.
 LAYOUT_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "studio.blend")  # See build_studio.py.
 
 _place = {"value": 'SCENE', "changing": False, "off": "", "since": 0.0, "tries": 0, "again": 0.0}
@@ -112,6 +112,7 @@ def stage(context=None):
 def _ensure_workspace(window):
     for workspace in bpy.data.workspaces:
         if is_studio(workspace):
+            workspace.name = brand.STUDIO  # Files from before had another name on this tab.
             return workspace
     try:
         with bpy.data.libraries.load(LAYOUT_FILE, link=False) as (source, target):
@@ -127,6 +128,7 @@ def _ensure_workspace(window):
         found = window.workspace
     found[TAG] = True
     found[STAGE] = 'MODEL'
+    found.name = brand.STUDIO
     _place["fresh"] = True
     return found
 
