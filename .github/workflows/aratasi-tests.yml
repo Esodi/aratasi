@@ -20,6 +20,8 @@ concurrency:
 env:
   BLENDER_SERIES: "5.2"
   BLENDER_VERSION: "5.2.6"
+  # As published in download.blender.org/release/Blender5.2/blender-5.2.6.sha256, for the Linux x64 file.
+  BLENDER_SHA256: "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e"
 
 jobs:
   tests:
@@ -42,13 +44,16 @@ jobs:
             libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxext6 libxkbcommon0 libsm6 libice6 \
             libgl1 libegl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
 
+      # download.blender.org turns these machines away (403), so the file comes from one of Blender's mirrors
+      # and is checked against the checksum above.
       - name: Download Blender and check it
         run: |
-          base="https://download.blender.org/release/Blender$BLENDER_SERIES"
           file="blender-$BLENDER_VERSION-linux-x64.tar.xz"
-          curl --fail --silent --show-error --location --retry 3 -O "$base/$file"
-          curl --fail --silent --show-error --location --retry 3 -O "$base/blender-$BLENDER_VERSION.sha256"
-          grep " $file\$" "blender-$BLENDER_VERSION.sha256" | sha256sum --check -
+          for mirror in https://mirrors.ocf.berkeley.edu/blender/release https://mirror.clarkson.edu/blender/release \
+              https://ftp.nluug.nl/pub/graphics/blender/release; do
+            curl --fail --silent --show-error --location --retry 3 -o "$file" "$mirror/Blender$BLENDER_SERIES/$file" && break
+          done
+          echo "$BLENDER_SHA256  $file" | sha256sum --check -
           mkdir "$RUNNER_TEMP/blender"
           tar -xJf "$file" -C "$RUNNER_TEMP/blender" --strip-components=1
           rm "$file"
