@@ -4,6 +4,7 @@
 
 """
 Land, fog and a sky in the window: what the studio draws itself must not be in their way.
+Needs ``run.ps1 ... -Window``.
 
     aratasi --enable-event-simulate --factory-startup --python-exit-code 1 --python test_studio_outdoors.py -- <output folder>
 """
