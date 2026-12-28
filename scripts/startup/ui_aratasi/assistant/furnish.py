@@ -27,6 +27,7 @@ SIZES = {  # Width, depth and height of a usual one.
     'TABLE': (1.6, 0.9, 0.74), 'DESK': (1.4, 0.7, 0.74), 'BED': (1.66, 2.12, 1.05), 'SHELF': (0.9, 0.3, 1.9), 'CABINET': (1.2, 0.45, 0.8),
     'LAMP': (0.42, 0.42, 1.6), 'PENDANT': (0.42, 0.42, 0.8), 'STREET_LAMP': (0.45, 1.3, 4.8), 'RUG': (2.4, 1.6, 0.012), 'PICTURE': (0.8, 0.035, 0.6), 'CURTAINS': (1.8, 0.12, 2.3),
     'SCREEN': (1.23, 0.06, 0.71), 'POT_PLANT': (0.6, 0.6, 1.1), 'STAIRS': (1.0, 3.2, 2.7), 'FENCE': (6.0, 0.09, 1.0), 'ROOM': (5.0, 4.0, 2.6), 'HOUSE': (10.0, 8.0, 6.2)}
+SEAT = "aratasi_seat"  # On what somebody can sit on.
 HUNG = {'PICTURE': 1.2, 'CURTAINS': 0.03, 'SCREEN': 0.95}  # How high above the floor they hang on a wall.
 WALLS = ('FRONT', 'RIGHT', 'BACK', 'LEFT')
 _TURNS = {'BACK': 0, 'LEFT': 90, 'FRONT': 180, 'RIGHT': -90}  # Of a thing with its back to that wall.
@@ -518,15 +519,16 @@ def _doors(house, name, wide, deep, thick, openings, o, seed):
 
 def _room(name, w, d, h, o, args, seed):
     kit, thick = Kit(seed), min(0.12, 0.08 * min(w, d))
-    left_out = set(args.get("open", ('FRONT', 'TOP')))
     asked = args.get("openings")
+    left_out = set(args["open"]) if "open" in args else {'FRONT', 'TOP'} - {hole.get("wall") for hole in asked or ()}  # A wall that is to have a window is there.
     if asked is None:
         asked = [{"kind": 'WINDOW', "wall": 'LEFT'}, {"kind": 'DOOR', "wall": 'BACK', "at": min(0.28 * w, w / 2 - thick - 0.6)}]
         asked = [a for a in asked if a["wall"] not in left_out]
     openings = _openings(asked, w, d, thick, 0.0, h)
     for hole in openings:
         if hole["wall"] in left_out:
-            raise ToolError("the {:s} side is left open, so it cannot have a door or window. Say in open which sides are open".format(hole["wall"]))
+            raise ToolError("the {0:s} side is left open, so it cannot have a door or window. Put that into another wall ({1:s}), or take {0:s} out of open".format(
+                hole["wall"], ", ".join(wall for wall in WALLS if wall not in left_out)))
     holes = {side: [(_along(side, a["at"]) - a["width"] / 2, _along(side, a["at"]) + a["width"] / 2, a["low"], a["high"]) for a in openings if a["wall"] == side] for side in WALLS}
     carpentry.walls(kit, w, d, 0.0, h, thick, holes, o.wall, o.wall, left_out)
     x0, x1 = -w / 2 + (0 if 'LEFT' in left_out else thick * 0.5), w / 2 - (0 if 'RIGHT' in left_out else thick * 0.5)
@@ -771,15 +773,17 @@ def _art(color):
     return carpentry._once("art {!s}".format(color), make)
 
 
-def _under(x, y, z):
-    """What a thing with its foot near ``z`` would stand on: the highest surface from half a metre above down to half a metre below."""
+def _under(x, y, z, wide=None):
+    """What a thing with its foot near ``z`` would stand on: the highest surface from half a metre above down to half a metre below.
+    What is ``wide`` as two numbers, such as a rug, does not lie on what is smaller than itself."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
     origin = Vector((x, y, z + 0.5))
     for _ in range(20):
         hit, at, normal, _index, thing, _matrix = bpy.context.scene.ray_cast(depsgraph, origin, (0, 0, -1), distance=origin.z - z + 0.5)
         if not hit:
             return None
-        if normal.z > 0.7 and not soft(thing.original) and not thing.original.get("aratasi_plant"):
+        small = wide is not None and thing.original.dimensions.x < wide[0] and thing.original.dimensions.y < wide[1]
+        if normal.z > 0.7 and not small and not soft(thing.original) and not thing.original.get("aratasi_plant"):
             return at.z
         origin.z = at.z - 1e-4
     return None
@@ -933,6 +937,12 @@ def furnish(args):
     stages.set_mode('OBJECT')
     look = _look(kind, args)
     turn, note, spots = float(args.get("turn", 0)), "", None
+    if args.get("around") and ROOM in find(args["around"]):  # A room has its chairs inside.
+        room = find(args["around"])
+        args = {key: value for key, value in args.items() if key not in {"around", "count"}}
+        count, note = 1, ". NOTE: around is for tables, so one was put into {:s}. Move it with location, or give room and wall".format(one_line(room.name))
+        if "location" not in args:
+            args["location"] = list(room.matrix_world @ Vector((0.0, 0.0, 0.0)))
     if args.get("around"):
         if kind not in {'CHAIR', 'STOOL', 'ARMCHAIR', 'BENCH'}:
             raise ToolError("around is for seats around a table")
@@ -967,7 +977,7 @@ def furnish(args):
         place = vector(args.get("location", (0, 0, 0)), "location")
         level = None
         if not (kind in HUNG and place.z > 0 or kind == 'PENDANT'):
-            level = _under(place.x, place.y, place.z)
+            level = _under(place.x, place.y, place.z, size[:2] if kind == 'RUG' else None)
         if kind in {'ROOM', 'HOUSE'} and level is not None:
             here = land.of(bpy.context.scene)
             around = [land.height_at(here, place.x + a * size[0] / 2, place.y + b * size[1] / 2) for a in (-1, 0, 1) for b in (-1, 0, 1)] if here is not None else []
@@ -991,6 +1001,8 @@ def furnish(args):
         said, made = look.words, [obj]
         if look.round:
             obj["aratasi_round"] = True
+        if kind in {'CHAIR', 'STOOL', 'ARMCHAIR', 'SOFA', 'BENCH', 'BED'}:
+            obj[SEAT] = kind
         for i in range(1, len(spots)):
             other = bpy.data.objects.new("{:s} {:d}".format(name, i + 1), obj.data)
             bpy.context.scene.collection.objects.link(other)
@@ -1005,6 +1017,8 @@ def furnish(args):
         x, y = (low.x + high.x) / 2, (low.y + high.y) / 2  # In the middle there may be a groove.
         top = max((z for z in (_under(x + a, y + b, made[0].location.z + 0.45) for a, b in ((0, 0), (0.08, 0), (0, 0.08))) if z is not None), default=None)
         said = "its seat is {:.3g} m high".format(top - made[0].location.z) if top and kind != 'BED' else said
+        if top and kind in {'CHAIR', 'SOFA', 'ARMCHAIR'} and top - made[0].location.z < 0.36:
+            said += ". NOTE: that is too low for a grown person to sit on well. The last number of size is the height with the back, {:g} m as a rule; leave size out for the usual one".format(SIZES[kind][2])
     if look.light:
         said = "it is lit by {:s} light, {:.0f} W".format(one_line(made[0].name), look.light[3]) if args.get("lit", True) else "it is off"
     words = "made {:s}{:s}, {:.3g} by {:.3g} by {:.3g} m".format(", ".join(one_line(o.name) for o in made[:12]), " and more" if len(made) > 12 else "", *(size if look.line is None else high - low))

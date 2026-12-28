@@ -371,6 +371,33 @@ def movement():
     check("tied the way it says, all is right", not work.faults(), work.faults())
 
 
+def a_film_with_somebody():
+    empty()
+    tools.run("furnish", {"kind": "CHAIR", "name": "Chair"})
+    told = tools.run("add_person", {"kind": "WOMAN", "name": "Eva", "location": [0, 0, 0]})[0]
+    check("somebody who is put into a chair is noticed", "WARNING: Eva stands where Chair is" in told, told[-300:])
+    tools.run("update_object", {"name": "Eva", "location": [0, -2, 0]})
+    told = tools.run("add_person", {"kind": "MAN", "name": "Tom", "location": [2, -2, 0]})[0]
+    check("beside it is fine", "WARNING" not in told, told[-300:])
+    tools.run("delete_objects", {"names": ["Tom"]})
+    shot = ("film", {"subject": "Eva", "framing": "WHOLE", "first_frame": 1, "seconds": 16})
+    request = "Make a film of Eva who sits down on the chair"
+    faults, work = after(request, ("act", {"name": "Eva", "motion": "SIT", "on": "Chair"}), shot)
+    check("a film that goes on when all is over is found", ("film", "tail") in faults and "small_motion ALIVE" in faults["film", "tail"], faults)
+    do(work, ("small_motion", {"kind": "ALIVE", "name": "Eva"}))
+    check("not when she lives on", ("film", "tail") not in work.faults(), work.faults())
+    if sys.platform == "win32":
+        told = tools.run("speak", {"text": "Good evening, my friends."})[0]
+        check("a voice from nowhere is told of at once", 'name "Eva"' in told, told)
+        faults, work = after("Eva says: Good evening, my friends.", ("speak", {"text": "Good evening, my friends."}))
+        check("and found at the end", ("sound", "nobody") in faults, faults)
+        faults, _work = after("A narrator says good evening, my friends", ("speak", {"text": "Good evening, my friends."}))
+        check("a narrator needs no mouth", ("sound", "nobody") not in faults, faults)
+        do(work, ("speak", {"text": "Good evening, my friends.", "name": "Eva"}))
+        from ui_aratasi.assistant import mixing
+        check("said by her it takes its place", len(mixing.ours()) == 1 and ("sound", "nobody") not in work.faults(), (len(mixing.ours()), work.faults()))
+
+
 def broken_shapes():
     empty()
     tools.run(*box("Box", [1, 1, 1], [0, 0, 0.5]))
@@ -525,6 +552,6 @@ def it_waits():
         agent.person_is_busy = real
 
 
-for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, without_material, movement, broken_shapes, the_loop, every_model_gets_them, it_waits):
+for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, without_material, movement, a_film_with_somebody, broken_shapes, the_loop, every_model_gets_them, it_waits):
     common.section(part)
 common.finish()

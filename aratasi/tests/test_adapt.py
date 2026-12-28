@@ -189,7 +189,14 @@ def a_forgetful_one():
     said = received[1]["messages"][-1]
     check("a call without values is told what the tool takes, and costs no step", said["role"] == "tool" and "It takes" in said["content"] and '"location"' in said["content"] and session.steps == 2,
           (said, session.steps))
-    check("from then on it is described in full", "add_light" in in_full(received[1]) and "Flame" in bpy.data.objects and not errors(session), session.log)
+    check("the work is done", "Flame" in bpy.data.objects and not errors(session), session.log)
+    check("what is said of the tools stays the same during a request, so that it is read once", received[0]["tools"] == received[1]["tools"] == received[2]["tools"])
+    talk(provider, "Another one", local("Done."))
+    check("with the next request what was used is described in full", "add_light" in in_full(received[0]), in_full(received[0]))
+    session = talk(ollama(), "Add a lamp", local(calls=[("draw", {"dialogue": "Hello"})]), local("Done."), local("Done."), local("Done."))
+    check("a word the tool does not know is answered with those it knows", "It takes" in received[1]["messages"][-1]["content"], received[1]["messages"][-1])
+    text = tools.run("set_camera", {"place": "here"})[0]
+    check("and so it is if it was described in full", "set_camera takes" in text or "has no place" in text, text)
     provider = ollama()
     session = talk(provider, "Add a lamp", local(calls=[("add_light", {"kind": "POINT", "name": "Known", "location": [0, 0, 2]})]), local("Done."))
     check("one that knows what it takes is let do it", "Known" in bpy.data.objects and session.steps == 2, session.log)

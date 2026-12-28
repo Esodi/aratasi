@@ -91,6 +91,9 @@ class Shelf:
     The tools for a model that cannot keep all their descriptions in mind and work as well. Those the work needs are described in full:
     the most common ones, those the request and its guides name, and those it used. Of all others it is told in a line that they are
     there; it can call them just the same, and is told what they take when it does.
+
+    What is said of the tools comes before the conversation. If it changed at every step, the model would have to read everything anew
+    each time, and would keep a copy of what it had read before. So it only changes with a new request.
     """
 
     _ALWAYS = ("get_scene", "look", "add_object", "update_object", "set_material", "plan", "place", "delete_objects", "check_scene", "read_skill", "create_mesh", "set_lighting", "undo")
@@ -100,6 +103,8 @@ class Shelf:
         self.tools = {tool["name"]: tool for tool in tools}
         self.wanted = []  # The latest last.
         self.full = frozenset(self.tools)
+        self._told = None  # What was laid out last, and for how much room.
+        self._renew = False
         self._sizes = {name: tokens(json.dumps(tool)) + 12 for name, tool in self.tools.items()}
         self._brief = {name: self._in_short(tool) for name, tool in self.tools.items()}
         self._names = re.compile(r"(?<![\w@])(?:{:s})(?!\w)".format("|".join(sorted(map(re.escape, self.tools), key=len, reverse=True))))
@@ -121,8 +126,19 @@ class Shelf:
         """The tools a text speaks of, the first one as the most wanted."""
         return list(dict.fromkeys(self._names.findall(text)))[::-1]
 
+    def begin(self, text):
+        """A new request with its guides."""
+        names = self.named_in(text)
+        self.want(names)
+        self._renew = self._renew or not set(self.wanted) <= self.full
+
     def laid_out(self, room):
         """All tools in their order, as many as fit into ``room`` in full."""
+        if self._told is None or self._renew or self._told[0] != room:
+            self._told, self._renew = (room, self._lay_out(room)), False
+        return self._told[1]
+
+    def _lay_out(self, room):
         if sum(self._sizes.values()) <= room:
             self.full = frozenset(self.tools)
             return list(self.tools.values())
@@ -142,7 +158,8 @@ class Shelf:
         if tool is None or name in self.full:
             return ""
         takes = tool["parameters"]
-        if isinstance(arguments, dict) and (arguments or not takes.get("properties")) and all(key in arguments for key in takes.get("required", ())):
+        known = takes.get("properties", {})
+        if isinstance(arguments, dict) and (arguments or not known) and set(arguments) <= set(known) and all(key in arguments for key in takes.get("required", ())):
             return ""
         return "Nothing was done yet. {:s}: {:s}\nIt takes: {:s}\nCall it again with these values.".format(name, tool["description"], json.dumps(takes))
 

@@ -17,7 +17,7 @@ import wave
 import bpy
 import numpy as np
 
-from . import mixing, noises, programs, skeleton
+from . import acting, mixing, noises, programs, skeleton
 from .base import ToolError, meant, one_line
 
 VOICE = "aratasi_voice"  # On a figure: the voice it has, so that it always speaks with the same one.
@@ -372,7 +372,7 @@ def speak(args):
     twice, answer_to = [], ""
     if thing is not None:  # Said from nowhere before, because the figure was called something else then.
         spoken = _bare(text)
-        twice = [strip for strip, how in mixing.ours() if how["role"] == 'SPEECH' and not how.get("who") and how.get("speaker") and _bare(how.get("text", "")) in spoken]
+        twice = [strip for strip, how in mixing.ours() if how["role"] == 'SPEECH' and not how.get("who") and _bare(how.get("text", "")) in spoken]
         if twice:
             args = {"first_frame": min(mixing.named(strip.name)[1]["first"] for strip in twice), **args}
             answer_to = " It takes the place of the same words, which a voice from nowhere said before."
@@ -380,7 +380,11 @@ def speak(args):
                 mixing.take_off(strip)
     if args.get("room") and args["room"] != 'NONE':
         x = noises.room(x, args["room"]).mean(axis=1)
-    rate, first = mixing.rate(), float(args.get("first_frame", mixing.after_speech()))
+    rate, first, waits = mixing.rate(), float(args.get("first_frame", mixing.after_speech())), ""
+    if thing is not None and "first_frame" not in args:
+        arrives = acting.arrives(thing)
+        if arrives is not None and arrives > first:
+            first, waits = float(arrives), " It waits until {:s} has done what it does before; give first_frame if it talks meanwhile.".format(one_line(thing.name))
     title = one_line(args.get("label") or "{:s}: {:s}".format(speaker or "Voice", text))[:50].strip()
     known = mixing.named(title)
     if known is not None and abs(known[1]["first"] - first) >= 1:  # The same words again, at another moment.
@@ -405,7 +409,12 @@ def speak(args):
         answer += " The computer only stands in: tell the person to press the microphone on this line in the film strip of Animate and to say it themselves. The words then get new frames."
     if speaker and thing is None:
         answer += " There is no object called {:s}, so it is a voice from nowhere, such as a narrator.".format(speaker)
-    answer += answer_to + _lips()
+    if not speaker:
+        seen = [one_line(o.name) for o in bpy.context.scene.objects if "aratasi_kind" in o and not o.hide_render]
+        if seen:
+            answer += " NOTE: no mouth moves with it, because nobody was named. If {:s} says it, call speak again with name {:s} and the same text, which takes the place of this.".format(
+                seen[0] if len(seen) == 1 else "one of " + ", ".join(seen[:5]), "\"{:s}\"".format(seen[0]) if len(seen) == 1 else "of who it is")
+    answer += waits + answer_to + _lips()
     if over:
         answer += " WARNING: at the same time as {:s}; give a later first_frame if they should not talk at once.".format(", ".join(map(one_line, over[:3])))
     return answer + longer + " " + mixing.told(mixing.balance())

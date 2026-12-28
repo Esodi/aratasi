@@ -170,6 +170,13 @@ def last_frame(rig):
     return round(max(found)) if found else None
 
 
+def arrives(figure):
+    """The frame after which a figure walks, sits down or turns no more, or None. What comes next in a story begins there."""
+    rig = skeleton.of(figure)
+    rows = [row for row in json.loads(rig.get("aratasi_acts", "[]")) if row[2] in WHOLE and row[1] <= (last_frame(rig) or 0) + 1] if rig is not None else []
+    return max(row[1] for row in rows) if rows else None
+
+
 # -----------------------------------------------------------------------------
 # The figure at one moment
 
@@ -178,6 +185,7 @@ class Figure:
 
     def __init__(self, rig, frame):
         self.rig, self.first = rig, frame
+        self.careful = ()  # Motions that must not end inside a thing.
         self.height = float(rig["aratasi_height"])
         self.k = self.height / 1.8
         scene = bpy.context.scene
@@ -240,6 +248,19 @@ class Figure:
                     way = way.normalized() * max((origin + way - at).length - 1e-3, 1e-6)
                     origin = at + way.normalized() * 1e-3
         return found
+
+
+    def stands_in(self, goal, names, low=None):
+        """Which of the things ``names`` is where somebody would stand, and how high it is there, or None."""
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        least = _STEP_UP if low is None else 0.1
+        low = self.ground(goal[0], goal[1], self.low) if low is None else low
+        for x, y in ((0, 0), (0.05, 0), (-0.05, 0), (0, 0.05), (0, -0.05)):
+            origin = self.place @ Vector((goal[0] + x * self.height, goal[1] + y * self.height, low + 0.9 * self.height))
+            hit, at, _n, _i, thing, _m = bpy.context.scene.ray_cast(depsgraph, origin, Vector((0, 0, -1)), distance=(0.9 - least) * self.height)
+            if hit and thing.original.name in names:
+                return thing.original, (self.into @ at).z - low
+        return None
 
 
 # -----------------------------------------------------------------------------
@@ -524,7 +545,17 @@ def _went(figure, kind, points, facing, seconds):
     said = []
     line = None
     if points:
-        points, avoided, through = _around(figure, points)
+        goal = points[-1]
+        seats = {o.name for o in bpy.context.scene.objects if "aratasi_seat" in o} if kind in figure.careful else ()
+        there = figure.stands_in(goal, seats, figure.low) if seats else None
+        if there is None:
+            points, avoided, through = _around(figure, points)
+            there = figure.stands_in(goal, through) if through and kind in figure.careful else None
+        if there is not None:
+            thing, high = there
+            named = one_line(thing.name)
+            sit = "To sit down on it, call act with motion SIT and on \"{:s}\": it walks there by itself. ".format(named) if 0.12 * figure.height < high < 0.52 * figure.height else ""
+            raise ToolError("{:s} stands where it is to go, so it would walk into it. Nothing was done. {:s}To stop beside it, give a place next to it".format(named, sit))
         if avoided:
             said.append("It goes around {:s}.".format(", ".join(map(one_line, avoided[:5]))))
         for name, at in list(through.items())[:3]:
@@ -1363,6 +1394,7 @@ def act(args):
                 raise ToolError("give at, the place [x, y, z] it turns to")
             points = []
         if kind in {'WALK', 'RUN', 'TURN'}:
+            figure.careful = ('WALK', 'RUN')
             last, words, warned, contacts = _go(figure, kind, points, facing, args.get("seconds"))
         elif kind == 'SIT':
             last, words, warned, contacts = _sit(figure, args)

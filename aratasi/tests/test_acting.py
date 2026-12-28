@@ -136,6 +136,13 @@ def around_things():
     nearest = min(max(abs(p.x) - 0.5, abs(p.y + 5) - 0.5) for p in (joint("hips", f) for f in range(first, last(), 3)))
     check("it goes around what stands in its way", nearest > 0.1, nearest)
     check("and still arrives", (joint("hips", last()) - Vector((0, -7, joint("hips", last()).z))).length < 0.12)
+    end = last()
+    told = refused("act", name="Man", motion="WALK", to=[0.1, -5, 0])
+    check("it does not walk into a thing", "Block stands where" in told and "next to it" in told and "SIT" not in told and last() == end, told)
+    box("Low", [0.5, 0.5, 0.45], [2, -7, 0.225])
+    told = refused("act", name="Man", motion="WALK", to=[2, -7, 0])
+    check("to a seat it is told how to sit", 'motion SIT and on "Low"' in told and last() == end, told)
+    bpy.data.objects.remove(bpy.data.objects["Low"])
     for i in range(4):
         box("Step {:d}".format(i), [1.4, 0.3, 0.17 * (i + 1)], [3, -8 - 0.3 * i, 0.085 * (i + 1)])
     box("Landing", [1.4, 2, 0.68], [3, -9.95 - 0.1, 0.34])

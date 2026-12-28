@@ -165,6 +165,12 @@
 - Glass is see-through in quick pictures too.
 - When a person is deleted, their eyes and hair go with them.
 - The assistant can read a timeline of what happens at which frame, and sets sounds, gestures and cuts to it.
+- A request that touches several kinds of work gets several guides, the ones that fit best first.
+- What local models are told about the tools stays the same during a request, so they read it once instead of at every step.
+- Small slips of an assistant no longer spoil a film: nobody walks through a chair to sit on it, a smile or a sentence waits until the
+  figure has arrived, a shot that is told again takes its own place instead of a new one, a rug goes under the chair, and a wall that is
+  to have a window is not left open.
+- The test at the end of a request notices a film that runs on when all is over, and words that nobody in the picture says.
 
 ## 1.0.0 (2026-12-27)
 

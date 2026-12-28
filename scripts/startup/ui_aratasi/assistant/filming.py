@@ -392,6 +392,7 @@ def film(args):
     """The tool ``film``."""
     scene = bpy.context.scene
     stages.set_mode('OBJECT')
+    ended = max((row[1] for row in shots()), default=None)
     if args.get("remove"):
         gone = [row for row in shots() if "first_frame" not in args or row[0] <= args["first_frame"] <= row[1]]
         if not gone:
@@ -401,11 +402,43 @@ def film(args):
         _cuts()
         if scene.camera is None:
             scene.camera = next((o for o in scene.objects if o.type == 'CAMERA'), None)
-        return "took {:d} shot{:s} away; {:d} left".format(len(gone), "" if len(gone) == 1 else "s", len(shots()))
+        return "took {:d} shot{:s} away; {:d} left{:s}".format(len(gone), "" if len(gone) == 1 else "s", len(shots()), _shorter(ended))
     from . import footage
     footage.refuse("a shot with another camera")
+    known, changes = shots(), ""
+    if known and "first_frame" not in args:
+        def same(how):
+            return {key: value for key, value in how.items() if key not in {"seconds", "name", "first_frame"}}
+        begins, _ends, camera = next((row for row in known if row[2].name == args.get("name")), known[-1])
+        if camera.name == args.get("name"):  # That shot, told anew, stays where it is in the film.
+            args = {**args, "first_frame": begins}
+        elif same(json.loads(camera[TAG]).get("args", {})) == same(args):  # Nobody cuts from a picture to the same picture.
+            changes = "\nThis is the same as {:s} but for its length, so it takes its place. For another shot, change framing, angle or move".format(one_line(camera.name))
+            args = {**args, "first_frame": begins}
     with _light_scene() as people:
-        return _shoot(args, people)
+        text = _shoot(args, people)
+    return text + changes + _shorter(ended) + _idle()
+
+
+def _shorter(ended):
+    """The film ends with its last shot again, if it did before."""
+    scene, now = bpy.context.scene, max((row[1] for row in shots()), default=None)
+    if ended is None or now is None or now >= ended or scene.frame_end != ended:
+        return ""
+    from . import timeline
+    scene.frame_end = max(now, math.ceil(timeline.over() or now), scene.frame_start + 1)
+    return ". The film now ends at frame {:d}".format(scene.frame_end)
+
+
+def _idle():
+    """What to say of a last shot in which nobody does anything."""
+    from . import timeline
+    begins, ends, camera = shots()[-1]
+    last = timeline.over() if begins > bpy.context.scene.frame_start else None
+    if last is None or begins < last or ends - last < 2 * _rate():
+        return ""
+    return ("\nNOTE: nothing happens in {0:s}: all is over at frame {1:.0f}. To show what happens from there too, take this shot away (remove, first_frame {2:d}) and film with a "
+            "first_frame before {1:.0f}: the shot before then ends there. Or let somebody do something in these frames").format(one_line(camera.name), last, begins)
 
 
 def _shoot(args, people):

@@ -534,7 +534,9 @@ def _wanted_shot(args):
 
     def made():
         known = filming.shots()
-        return next((row for row in known if row[0] == args["first_frame"]), None) if "first_frame" in args else known[-1] if known else None
+        if "first_frame" in args:
+            return next((row for row in known if row[0] == args["first_frame"]), None)
+        return next((row for row in known if row[2].name == args.get("name")), known[-1] if known else None)
 
     def cut():
         row = made()

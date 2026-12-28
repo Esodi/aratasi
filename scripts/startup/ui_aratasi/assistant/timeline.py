@@ -12,7 +12,7 @@ import json
 import bpy
 import numpy as np
 
-from . import acting, breeze, bursts, effects, filming, footage, mixing, picture, skeleton, sounds
+from . import acting, breeze, bursts, effects, face, filming, footage, mixing, physics, picture, skeleton, sounds
 from .base import ToolError, find, one_line
 
 _MOST = 60  # Things that are looked at, the largest first.
@@ -84,6 +84,28 @@ def _acts(rig, first, last):
         if row[1] >= first and row[0] <= last and row[1] <= (acting.last_frame(rig) or 0) + 1:
             said.append((row[0], "{:s}: {:s}, until {:.0f}".format(one_line((skeleton.body(rig) or rig).name), row[2].lower().replace("_", " "), row[1])))
     return said
+
+
+def over():
+    """The last frame at which anything happens in a film with people, or None if that cannot be said: water and wind never end."""
+    scene, rate = bpy.context.scene, mixing.rate()
+    figures = [o for o in scene.objects if "aratasi_kind" in o and not o.hide_render]
+    if not figures or any(physics.TAG in o for o in scene.objects):
+        return None
+    lasts = [scene.frame_start]
+    for figure in figures:
+        rig = skeleton.of(figure)
+        if rig is not None:
+            kept = json.loads(rig[face.TAG]) if face.TAG in rig else {}
+            lasts += [row[0] + rate for key in ("faces", "blinks", "looks") for row in kept.get(key, ())]
+            lasts.append(acting.last_frame(rig) or 0)  # Its skeleton stands still: the bones move.
+    keep = scene.frame_current
+    lasts += [spans[-1][1] for spans in rests(_moving(), scene.frame_start, scene.frame_end).values() if spans]
+    if scene.frame_current != keep:
+        scene.frame_set(keep)
+    lasts += [how["first"] + how["seconds"] * rate for _strip, how in mixing.ours() if how["role"] == 'SPEECH']
+    lasts += [row["last"] for row in effects.known()]
+    return max(lasts)
 
 
 def _list(frames, most=24):

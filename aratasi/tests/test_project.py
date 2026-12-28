@@ -220,7 +220,7 @@ def the_skills():
     def fits(text, stage='MODEL', given=("x",)):
         return [skill.key for skill in skills.choose(text, stage, given)]
     for text, stage, wanted in (
-            ("make a simple wooden chair", 'MODEL', "modeling"), ("make the ball bounce twice", 'MODEL', "animating"),
+            ("make a simple wooden chair", 'MODEL', "indoors"), ("make a mug with a round handle", 'MODEL', "modeling"), ("make the ball bounce twice", 'MODEL', "animating"),
             ("shape this into a friendly face", 'SCULPT', "sculpting"), ("paint it like old copper", 'PAINT', "materials"),
             ("make this drum rusty and dirty", 'MODEL', "textures"), ("use my textures for it", 'PAINT', "textures"),
             ("bake it for a game", 'MODEL', "textures"), ("make it of gold", 'MODEL', "materials"),
@@ -228,6 +228,11 @@ def the_skills():
             ("move it to the door", 'ANIMATE', "animating")):
         check("{!r} gets {:s}".format(text, wanted), fits(text, stage)[:1] == [wanted], fits(text, stage))
     check("a logo on a bottle brings the guide for labels along", "textures" in fits("put our logo on the bottle"), fits("put our logo on the bottle"))
+    check("the general guide for building comes with a chair", "modeling" in fits("make a simple wooden chair"), fits("make a simple wooden chair"))
+    long = "Make a short film of a woman in a small room who walks to a chair, sits down, smiles and says: Good evening."
+    check("a request of many trades gets a guide for each", set(fits(long)) == {"animating", "indoors", "filming"}, fits(long))
+    check("and is told of the others", set(skills.besides(long, 'MODEL')) >= {"people", "closeups", "sound"}, skills.besides(long, 'MODEL'))
+    check("a small one is told of none", not skills.besides("make this drum rusty and dirty", 'MODEL'), skills.besides("make this drum rusty and dirty", 'MODEL'))
     check("moving a thing is no film", "animating" not in fits("move the chair a little to the left"), fits("move the chair a little to the left"))
     check("a car is not in care", fits("take care of it") == [], fits("take care of it"))
     check("a plain yes gets nothing new", fits("yes") == [])

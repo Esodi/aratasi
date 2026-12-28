@@ -318,6 +318,7 @@ class Ollama(_Patient):
     def mark(self):
         """The last message is what the person asks for: it is never forgotten."""
         self.asked = self.messages[-1]
+        self.shelf.begin(self.asked["content"])
 
     def _make_room(self):
         room = min(self.about["room"] or _ROOM, _ROOM)
@@ -332,7 +333,6 @@ class Ollama(_Patient):
         return room
 
     def add_user(self, text, pictures=()):
-        self.shelf.want(self.shelf.named_in(text))
         message = {"role": "user", "content": text}
         if pictures:
             message["content"] = "\n".join([words for words, _data in pictures] + [text])
@@ -343,8 +343,6 @@ class Ollama(_Patient):
         pictures = []
         for result in results:
             text = result.text or "done"
-            if result.call.name == "read_skill":
-                self.shelf.want(self.shelf.named_in(text))
             if result.is_error:
                 text = "ERROR: " + text
             self.messages.append({"role": "tool", "tool_name": result.call.name, "content": text})

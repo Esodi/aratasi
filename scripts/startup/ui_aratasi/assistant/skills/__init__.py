@@ -25,7 +25,8 @@ import functools
 import os
 import re
 
-_AT_ONCE = 2
+_AT_ONCE = 3
+_ANYTHING, _WEAK = frozenset(("model", "build", "make a", "make an", "make me", "create")), 0.3  # Said of a film or a song as well.
 
 
 class Skill:
@@ -62,23 +63,44 @@ def overview():
 
 
 def _said(word, text):
-    """Short words must stand alone, or a car would be found in care."""
-    return re.search(r"(?<![\w@]){:s}{:s}".format(re.escape(word), r"(?:s|es)?(?!\w)" if len(word) <= 4 else ""), text) is not None
+    """Where a word is said. Short ones must stand alone, or a car would be found in care."""
+    return [found.span() for found in re.finditer(r"(?<![\w@]){:s}{:s}".format(re.escape(word), r"(?:s|es)?(?!\w)" if len(word) <= 4 else ""), text)]
+
+
+def _ranked(text, stage):
+    """The skills that have to do with a request, the best first: after it those that are about what none before them is about."""
+    said, hits = text.lower(), {}
+    for key, skill in known().items():
+        spans = {span: _WEAK if word in _ANYTHING else 1.0
+                 for word in skill.words + (skill.here if skill.stage == stage else []) for span in _said(word, said)[:1]}
+        if spans:
+            hits[key] = spans
+    found, covered = [], []
+    while hits:
+        def fresh(key):
+            new = sum(weight for (a, b), weight in hits[key].items() if not any(a < d and c < b for c, d in covered))
+            return new + (0.5 if new and known()[key].stage == stage else 0.0)
+        best = max(hits, key=lambda key: (fresh(key), -min(hits[key])[0]))
+        if fresh(best) <= 0:
+            break
+        found.append((best, fresh(best)))
+        covered += hits.pop(best)
+    return found
 
 
 def choose(text, stage, given=()):
     """The skills that fit a request and were not sent before, the best first."""
-    said = text.lower()
-    scores = {}
-    for key, skill in known().items():
-        hits = sum(_said(word, said) for word in skill.words + (skill.here if skill.stage == stage else []))
-        if hits:
-            scores[key] = hits + (0.5 if skill.stage == stage else 0.0)
-    best = sorted(scores, key=lambda key: -scores[key])[:_AT_ONCE]
-    best = [key for key in best if scores[key] >= scores[best[0]] * 0.6]
+    found = _ranked(text, stage)
+    best = [key for key, score in found if score >= found[0][1] * 0.5][:_AT_ONCE]
     if not best and not given:
         best = [key for key, skill in known().items() if skill.stage == stage][:1]
     return [known()[key] for key in best if key not in given]
+
+
+def besides(text, stage, given=()):
+    """What else a request is about, as keys: guides that are not sent along, to keep it short, but worth reading before that part."""
+    sent = {skill.key for skill in choose(text, stage)}
+    return [key for key, score in _ranked(text, stage) if key not in sent and key not in given and score >= 0.9][:4]
 
 
 def read(key):

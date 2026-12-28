@@ -416,6 +416,10 @@ def small_motion(args):
     elif kind == 'EXPRESSION':
         if "expression" not in args:
             raise ToolError("give expression, one of " + ", ".join(face.EXPRESSIONS))
+        arrives = acting.arrives(figure) if "first_frame" not in args else None
+        if arrives is not None and arrives > scene.frame_start and args["expression"] != 'NEUTRAL':
+            args = {**args, "first_frame": arrives}
+            said.append("It begins when {:s} has done what it does before; give first_frame if that face is seen meanwhile, too.".format(one_line(figure.name)))
         first, last = _window(args, 0.5)
         _film(first, max(last, first + int(rate)))
         if "jaw" in face.EXPRESSIONS[args["expression"]]:

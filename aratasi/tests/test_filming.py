@@ -185,6 +185,29 @@ def cuts():
     check("without a subject it asks for one", "subject" in text, text)
 
 
+def the_same_again():
+    """A shot that is told again with another length is that shot, and the film ends with it."""
+    from ui_aratasi.assistant import filming, timeline
+    fresh()
+    scene = bpy.context.scene
+    run("add_person", kind="WOMAN", name="Eva", height=1.7, location=[0, 0, 0])
+    run("act", name="Eva", motion="WALK", to=[0, -2, 0], seconds=2.5)
+    over = timeline.over()
+    check("when all is over is known", 50 < over < 70, over)
+    run("film", subject="Eva", framing="WHOLE", seconds=3)
+    text = run("film", subject="Eva", framing="FACE", seconds=6)
+    check("a shot in which nothing happens is told", "nothing happens in Shot 2" in text and "first_frame 73" in text, text)
+    text = run("film", subject="Eva", framing="FACE", seconds=2)
+    check("the same again takes its place", [row[:2] for row in filming.shots()] == [(1, 72), (73, 120)] and "takes its place" in text and scene.frame_end == 120, ([row[:2] for row in filming.shots()], scene.frame_end, text))
+    text = run("film", remove=True, first_frame=73)
+    check("and taken away the film is shorter", scene.frame_end == 72 and "now ends at frame 72" in text, (scene.frame_end, text))
+    run("film", subject="Eva", framing="WHOLE", seconds=1, angle=90)
+    check("from another side it is another shot", len(filming.shots()) == 2, filming.shots())
+    name = filming.shots()[0][2].name
+    run("film", name=name, subject="Eva", framing="HALF", seconds=3)
+    check("a shot that is told anew by its name stays where it is", [row[0] for row in filming.shots()] == [1, 73] and filming.shots()[0][2].name == name, [(row[0], row[2].name) for row in filming.shots()])
+
+
 def people():
     from ui_aratasi.assistant import filming
     scene = fresh()
@@ -351,7 +374,7 @@ def day():
     check("another light takes its place, and stands still", len(left) == 1 and bpy.data.objects[left[0].name].data.energy == first, [o.name for o in left])
 
 
-for part in (moves, travels, cuts, people, lights, lives, day):
+for part in (moves, travels, cuts, the_same_again, people, lights, lives, day):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

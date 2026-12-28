@@ -17,6 +17,7 @@ import math
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 from . import details
 from .base import ToolError, one_line
@@ -417,6 +418,16 @@ def _eyeball(name, radius, color):
     return material
 
 
+def _stands_in(place, height):
+    """The name of what already is where a figure is to stand, or \"\". Floors and ceilings are not in its way."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for x, y in ((0, 0), (0.06, 0), (-0.06, 0), (0, 0.06), (0, -0.06)):
+        hit, _at, _n, _i, thing, _m = bpy.context.scene.ray_cast(depsgraph, place + Vector((x, y, 0.95)) * height, Vector((0, 0, -1)), distance=0.85 * height)
+        if hit:
+            return thing.original.name
+    return ""
+
+
 def add_person(args):
     """The tool ``add_person``."""
     height = args.get("height", 1.75 if args.get("kind", "MAN") == 'MAN' else 1.63)
@@ -425,6 +436,7 @@ def add_person(args):
     name = args.get("name") or "Person"
     if bpy.context.scene.objects.get(name) is not None:
         raise ToolError("there already is an object called {!r}".format(name))
+    inside = _stands_in(Vector(args.get("location", (0, 0, 0))), height)
     figure = Figure(args.get("kind", "MAN"), args.get("build", "AVERAGE"))
     points, quads = figure.skin(0.003)
     middle = points[quads].mean(axis=1)
@@ -473,4 +485,5 @@ def add_person(args):
         "without hair or clothes, standing with the arms a little away from the body, facing -Y. Landmarks (x, y, z), those off the " \
         "middle for its left side, the right side has -x:\n{:s}".format(
             one_line(body.name), args.get("kind", "MAN").lower(), height, len(mesh.vertices), one_line(names[1]), one_line(names[2]),
-            "\n".join("- {:s}: {!s}".format(word, [round(v + b, 4) for v, b in zip(place, base)]) for word, place in marks.items()))
+            "\n".join("- {:s}: {!s}".format(word, [round(v + b, 4) for v, b in zip(place, base)]) for word, place in marks.items())) + (
+                "\nWARNING: {:s} stands where {:s} is. Move the figure to a free place with update_object, before it acts".format(one_line(body.name), one_line(inside)) if inside else "")

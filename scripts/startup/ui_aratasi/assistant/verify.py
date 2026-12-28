@@ -27,7 +27,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, motion, state
-from . import effects, experts, face, feedback, filming, footage, labels, meshes, mixing, plan, precision, repeating, skeleton, tools
+from . import effects, experts, face, feedback, filming, footage, labels, meshes, mixing, plan, precision, repeating, skeleton, timeline, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -51,6 +51,8 @@ _TO_HEAR = (
     ("music", 'MUSIC', re.compile(r"\b(music|soundtrack|melody|song)\b", re.I)),
     ("speech", 'SPEECH', re.compile(r"\b(narrat\w+|voice-?\s?over|tts|text[- ]to[- ]speech|dialogu?e|(?:says?|saying|tells?|asks?|shouts?|speaks?|talks?)\b[^.!?\n]{0,30}[\"\u201c\u2018':])", re.I)),
     ("sound", "", re.compile(r"\b(sounds? (?:of|effects?)|sound ?effects?|footsteps?|with sounds?|add (?:some )?sounds?|audio)\b", re.I)))
+_SAYS = re.compile(r"\b(says?|saying|speaks?|speaking|talks?|talking|tells?|asks?|answers?|greets?|whispers?|shouts?)\b", re.I)
+_NARRATED = re.compile(r"\b(narrat\w*|voice[- ]?over|off[- ]screen|commentary|speaker)\b", re.I)
 _FILM = re.compile(r"\b(films?|movie|video|footage|trailer|commercial|cinematic|music clip)\b(?! (?:grain|strip|camera))", re.I)
 _NOT_HEARD = re.compile(r"\b(no|without|remove|delete|mute|silent)\b[^.!?\n]{0,24}\b(sounds?|music|audio|voices?|speech)\b", re.I)
 
@@ -84,6 +86,10 @@ _HEAD = "(This is aratasi checking the work. The person did not write it and doe
 
 def _length(value):
     return "{:.6g} m".format(value)
+
+
+def _capital(text):
+    return text[:1].upper() + text[1:]
 
 
 def _listed(names, most=4):
@@ -932,6 +938,11 @@ class Check:
                         word, {"music": "add_music", "speech": "speak"}.get(word, "add_sound"))
         if not known:
             return found
+        figures = [o.name for o in bpy.context.scene.objects if "aratasi_kind" in o and not o.hide_render]
+        nobody = [how for _strip, how in known if how["role"] == 'SPEECH' and not how.get("who") and not how.get("speaker")]
+        if figures and nobody and _SAYS.search(self.request) and not _NARRATED.search(self.request):
+            found["sound", "nobody"] = ("Somebody is to say {!r}, but no mouth moves with it: it is a voice from nowhere. Call speak again with the same text and name, one of {:s}. "
+                                        "It takes the place of this.".format(one_line(nobody[0].get("text", ""))[:60], _listed([one_line(n) for n in figures])))
         rate, talk = mixing.rate(), []
         for strip, how in known:
             who = how.get("who")
@@ -982,6 +993,23 @@ class Check:
                                                one_line(name), "sees it from behind" if any(seen) else "is not in the picture", rounded(place + looks), rounded(place + looks * 1.5), rounded(place)))
             scene.frame_set(keep)
         return found
+
+    def _tail(self, new, altered):
+        """A film that goes on although nobody in it does anything any more."""
+        scene, rate, shots = bpy.context.scene, mixing.rate(), filming.shots()
+        if not shots or not new + altered:
+            return {}
+        last, end = timeline.over(), scene.frame_end
+        if last is None or end - last <= max(3 * rate, 0.3 * (end - scene.frame_start)):
+            return {}
+        until, ways = round(last + rate), []
+        for begins, ends, camera in shots:
+            if begins >= last:
+                ways.append("take {:s} away: film with remove true and first_frame {:d}".format(one_line(camera.name), begins))
+            elif ends > until:
+                ways.append("make {:s} shorter: film again with first_frame {:d} and seconds {:.1f}".format(one_line(camera.name), begins, (until - begins) / rate))
+        return {("film", "tail"): "Nothing happens any more after frame {:.0f}, but the film goes on for {:.0f} s, to frame {:d}. {:s}. Or let somebody go on doing something there: act, or "
+                                  "small_motion ALIVE.".format(last, (end - last) / rate, end, _capital("; ".join(ways[:6]) or "set the last frame to {:d}".format(until)))}
 
     def _still(self, now, new, altered):
         moving = [n for n in new + altered if now[n]["poses"] and (n not in self.before or self.before[n]["poses"] != now[n]["poses"]
@@ -1040,6 +1068,7 @@ class Check:
             found["film", ""] = "The request is for a film, but there is no camera, so nothing of it would be seen. Use film with the subject{:s}.".format(
                 "" if any(o.type == 'LIGHT' for o in bpy.context.scene.objects) else ", and set_lighting, because there is no light either")
         found.update(self._faces(new, altered))
+        found.update(self._tail(new, altered))
         doctor.scan(bpy.context)
         found.update({("scene", issue.key): issue.text for issue in doctor.issues
                       if issue.key.startswith(("inside:", "images")) and issue.key not in self._issues})

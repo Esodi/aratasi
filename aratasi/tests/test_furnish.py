@@ -146,6 +146,34 @@ def rooms():
     check("a lamp hangs from the ceiling", abs(high.z - 2.6) < 0.008 and abs((low.x + high.x) / 2 + 12) < 0.01, (low, high))
 
 
+def as_it_is_said():
+    """What small models say, and what they mean by it."""
+    from ui_aratasi.assistant import acting, face, mixing, skeleton
+    fresh()
+    text = run("furnish", kind="ROOM", name="Den", size=[4, 4, 2.6], openings=[{"kind": "WINDOW", "wall": "FRONT", "width": 2}])
+    check("a wall that gets a window is there", "FRONT window" in text and "left open to look in: TOP" in text, text)
+    text = run("furnish", kind="ROOM", name="Other", open=["FRONT"], openings=[{"kind": "WINDOW", "wall": "FRONT"}], _fails=True)
+    check("if it is to be open too, it says what to do", "LEFT" in text and "take FRONT out of open" in text, text)
+    text = run("furnish", kind="CHAIR", name="Seat", around="Den", count=1, size=[0.5, 0.5, 0.5])
+    low, high = bounds("Seat")
+    check("a chair around a room is in it", low.y > -1.9 and high.y < 1.9 and "around is for tables" in text, (low, high, text))
+    check("a chair that is too low is told", "too low" in text and "0.86 m" in text, text)
+    run("furnish", kind="RUG", name="Rug", size=[1.6, 1.6, 0.01], location=[0, 0, 0])
+    check("a rug goes under the chair, not on it", bounds("Rug")[1].z < 0.05, bounds("Rug"))
+    run("add_person", kind="WOMAN", name="Eva", height=1.65, location=[0, -1.4, 0])
+    text = run("act", name="Eva", motion="WALK", to=[0, 0, 0], _fails=True)
+    check("nobody walks onto a low chair", "motion SIT" in text, text)
+    text = run("act", name="Eva", motion="SIT", on="Seat")
+    check("but sits on it", "sits down on Seat" in text, text)
+    text = run("small_motion", kind="EXPRESSION", name="Eva", expression="SMILE")
+    rig = skeleton.of(bpy.data.objects["Eva"])
+    begins = acting.arrives(bpy.data.objects["Eva"])
+    check("what it does next waits until it sits", begins > 24 and json.loads(rig[face.TAG])["faces"][-1][0] == begins and "has done what it does before" in text, (begins, text))
+    if sys.platform == "win32":
+        text = run("speak", name="Eva", text="Good evening.")
+        check("also what it says", mixing.ours()[0][1]["first"] == begins and "It waits until Eva" in text, text)
+
+
 def tables():
     fresh()
     run("furnish", kind="TABLE", name="Table", location=[3, 2, 0], turn=25)
@@ -274,7 +302,7 @@ def no_false_alarms():
     check("nor does the check at the end of a request", not found, found)
 
 
-for part in (every_kind, rooms, in_the_walls, tables, houses, people, sitting, sitting_too, no_false_alarms):
+for part in (every_kind, rooms, as_it_is_said, in_the_walls, tables, houses, people, sitting, sitting_too, no_false_alarms):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

@@ -268,7 +268,9 @@ What a model or its service cannot do is made up for in `ui_aratasi/assistant/ad
 | Limit | What aratasi does |
 |---|---|
 | A local model forgets the beginning of a long job | Shortens the oldest steps. Your request, the instructions and the plan always stay |
-| The descriptions of 66 tools fill two thirds of a local model's memory | Describes in full those the work needs, and the others in a line each until the model reaches for them |
+| The descriptions of 66 tools fill two thirds of a local model's memory | Describes in full those the work needs, and the others in a line each until the model reaches for them. The list only changes with a new request, so it is read once |
+| A small model orders a film wrongly | What a figure says or shows on its face waits until it has arrived, a shot told again takes its own place, and the test at the end finds a film that runs on when all is over |
+| A word that a tool does not know | Says which words it knows, instead of leaving it out without a word |
 | Too small a memory, or no use of tools at all | Says so at once and asks for another model |
 | A service is busy | Waits and asks again, up to three times; not when a daily limit or the credit is used up |
 | A service does not take the way a tool is described | Describes all tools more plainly and reads the answers accordingly |

@@ -316,7 +316,7 @@ TOOLS = [
         "Let somebody say something in the film, or a narrator. text is exactly what is said; name is the figure or thing that speaks, or a word like Narrator. voice: MAN, "
         "WOMAN, CHILD, DEEP, MONSTER, ROBOT, RADIO, or the name of an installed voice; left out, a figure gets one that fits and keeps it. PERSON is for a line that the person "
         "wants to say in their own voice: the computer stands in until they have recorded it. file is a recording they already have (with text, its words get frames too). It begins at first_frame, or "
-        "after what was said last. speed in percent, pitch in half tones, room for an echo. The mouth of a figure from add_person moves with its words by itself, for recordings "
+        "after what was said last and what the figure does before. speed in percent, pitch in half tones, room for an echo. The mouth of a figure from add_person moves with its words by itself, for recordings "
         "too: never animate lips. The answer gives the frame of every word, so that gestures, looks and cuts can be set to them. One call for each sentence or each turn of a conversation. remove takes it away again."),
      "parameters": _object({
          "text": _TEXT, "name": _TEXT, "voice": _TEXT, "file": _TEXT, "language": {"type": "string", "description": "such as en or de-DE"}, "first_frame": _INTEGER, "speed": _NUMBER, "pitch": _NUMBER,
@@ -405,7 +405,7 @@ TOOLS = [
         "shifts its weight, and its hair swings; use it for every figure that is seen for longer than a moment. BLINK (side for a wink), GAZE (its eyes "
         "follow thing or rest on at), EXPRESSION, HAIR (swings with the head; needs hair of 12 mm or more), SWEAT (beads that grow and run down; where), "
         "TEARS, BLUSH. WIND blows through all plants and hair, wind in metres a second: 2 a breeze, 6 moves branches, 20 a storm; name is not needed. "
-        "strength in percent, 0 takes it away. It begins at first_frame and lasts seconds; without them, the whole film."),
+        "strength in percent, 0 takes it away. It begins at first_frame and lasts seconds; without them, the whole film (EXPRESSION: from when the figure has arrived)."),
      "parameters": _object({
          "kind": _choice(*alive.KINDS), "name": _TEXT, "expression": _choice(*face.EXPRESSIONS), "strength": _NUMBER, "first_frame": _INTEGER, "seconds": _NUMBER,
          "times": _INTEGER, "side": _choice('LEFT', 'RIGHT'), "at": _VECTOR, "thing": _TEXT, "where": _choice(*wet.WHERE), "wind": _VECTOR, "seed": _INTEGER}, ["kind"])},
@@ -1636,6 +1636,8 @@ def execute(name, arguments):
         watch = None
 
     def failed(message, partial):
+        if ignored:  # Most likely that was what is missing now.
+            message += "\n{:s} has no {:s}. {:s}".format(name, ", ".join(ignored), signature(name))
         # What went wrong comes last, where it is looked for.
         try:
             told = watch.report(failed=True) if watch else ""

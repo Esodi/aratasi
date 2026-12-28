@@ -366,12 +366,15 @@ def send(text):
         # Small models tend to begin without looking, and then add what is there already.
         notes.append("(The scene right now, so use these names:\n{:s})".format(tools.run("get_scene", {})[0][:6000]))
     # Last, and marked off: a guide is about how to work, not about what is wanted.
+    others = skills.besides(text, _stage(), current.skills)
+    if others:
+        notes.append("(There are guides for other parts of this too: {:s}. Read each with read_skill before you begin that part.)".format(", ".join(others)))
     notes += ["<skill name=\"{:s}\">\n{:s}\n</skill>".format(skill.key, skill.text) for skill in fitting]
     if current.ask(text, note="\n".join(notes)):
         current.skills.update(skill.key for skill in fitting)
         if fitting:
             current.log.append(("action", "Working by the guide for {:s}".format(
-                " and ".join(skill.title.lower() for skill in fitting))))
+                " and ".join(", ".join(skill.title.lower() for skill in fitting).rsplit(", ", 1)))))
     _start_timer()
     return ""
 
