@@ -48,6 +48,12 @@ def _surface(obj):
         mesh.loop_triangles.foreach_get("vertices", corners)
         areas = np.empty(count, dtype=np.float32)
         mesh.loop_triangles.foreach_get("area", areas)
+        inside = mesh.attributes.get("aratasi_inside")
+        if inside is not None and inside.domain == 'FACE':  # Nothing grows inside a mouth.
+            hidden, whose = np.empty(len(mesh.polygons), dtype=np.int32), np.empty(count, dtype=np.int32)
+            inside.data.foreach_get("value", hidden)
+            mesh.loop_triangles.foreach_get("polygon_index", whose)
+            areas[hidden[whose] != 0] = 0
     finally:
         evaluated.to_mesh_clear()
     corners = corners.reshape(-1, 3)
@@ -126,10 +132,19 @@ def _lashes(obj, count, length, random):
     along = random.random(count) * 2 - 1
     side = np.where(random.random(count) < 0.5, 1.0, -1.0)
     upper = random.random(count) < 0.68
-    bow = np.sqrt(np.maximum(1 - along ** 2, 0))
-    x, z = 0.0005 + 0.0112 * along, np.where(upper, 0.0004 + 0.0062 * bow ** 1.2, 0.0004 - 0.006 * bow ** 1.2)
-    y = -np.sqrt(np.maximum(0.0143 ** 2 - x ** 2 - z ** 2, 1e-6)) - 0.0001
-    root = np.stack([(0.032 + x) * side, -0.0685 + y, 1.6415 + z], axis=1) * scale
+    from . import face
+    centre, ball = face._EYE * scale, face._BALL * scale
+    lids = face._opening(face._Skin(obj.data).near(centre, 0.034 * scale), centre, ball)
+    if lids is None:
+        raise ToolError("the eyes of {:s} are not where they were made, so its lids are not known. Say where: around (a point) and radius".format(one_line(obj.name)))
+    across, top, low = lids
+    open_ = across[np.flatnonzero(top - low > 2.0)]
+    kernel = np.array((1, 2, 3, 2, 1)) / 9  # Without the small steps of the skin.
+    top, low = (np.convolve(np.pad(edge, 2, mode="edge"), kernel, mode="valid") for edge in (top, low))
+    x = (open_[0] + open_[-1]) / 2 + (open_[-1] - open_[0]) / 2 * along
+    angle = np.radians(np.where(upper, np.interp(x, across, top) + 2.5, np.interp(x, across, low) - 2.5))
+    out = np.sqrt(np.maximum((ball + 0.0012 * scale) ** 2 - x ** 2, 1e-9))
+    root = np.stack([(centre[0] + x) * side, centre[1] - np.cos(angle) * out, centre[2] + np.sin(angle) * out], axis=1)
     way = np.stack([side * (0.55 * along), np.full(count, -1.0), np.where(upper, -0.05, -0.5)], axis=1)
     way = _unit(way + random.normal(0, 0.09, (count, 3)))
     bend = np.stack([np.zeros(count), np.zeros(count), np.where(upper, 1.0, -0.25)], axis=1)
@@ -324,6 +339,14 @@ def add_hair(args):
     if old is not None and old.type != 'CURVES':
         raise ToolError("there already is an object called {!r}".format(name))
     random = np.random.default_rng(int(args.get("seed", 1)))
+    if "around" not in args and "above" not in args:  # It knows its place on the face the figure was made with.
+        from . import likeness
+        with likeness.as_made(body):
+            return _hair_added(args, body, kind, name, old, random)
+    return _hair_added(args, body, kind, name, old, random)
+
+
+def _hair_added(args, body, kind, name, old, random):
     from . import skeleton
     rig = skeleton.of(body)
     if rig is not None and skeleton.body(rig) != body:
@@ -370,6 +393,7 @@ def add_hair(args):
 # -----------------------------------------------------------------------------
 # Skin
 
+_LIPS = (0.0255, 0.024, 0.0112)  # Half of their width, depth and height.
 MARKS = {
     # kind: usual width in metres, height of the bump, colour it takes on, how much
     'PIMPLE': (0.0032, 0.0007, (0.62, 0.13, 0.1), 0.75),
@@ -468,6 +492,29 @@ def _placed(obj, marks, random):
     return found
 
 
+def go_along(obj, there):
+    """The face under a skin was moved: its marks and the colour of its lips go to where ``there`` takes them."""
+    from . import likeness
+    size = max(obj.matrix_world.median_scale, 1e-9)
+    for slot in obj.material_slots:
+        if slot.material is None or _SKIN not in slot.material or not slot.material.node_tree:
+            continue
+        known, nodes = json.loads(slot.material[_SKIN]), slot.material.node_tree.nodes
+        if known["marks"]:
+            places = there(np.array([at for _kind, at, _width in known["marks"]], float))
+            spots = [node for node in nodes if node.type == 'GROUP' and node.name.startswith("Spot")]
+            for i, (mark, place) in enumerate(zip(known["marks"], places)):
+                mark[1] = [float(v) for v in place]
+                if len(spots) == len(places):
+                    spots[i].inputs["Centre"].default_value = [float(v) * size for v in place]
+            slot.material[_SKIN] = json.dumps(known)
+        if "Lips middle" in nodes and "Lips size" in nodes:
+            marks, scale = _marks(obj)
+            wide, high = likeness.lips(obj)
+            nodes["Lips middle"].inputs[1].default_value = [float(v) for v in (marks["mouth"] + np.array((0, 0.004, -0.0003)) * scale) * size]
+            nodes["Lips size"].inputs[1].default_value = [float(v) * scale * size for v in (_LIPS[0] * wide, _LIPS[1], _LIPS[2] * high)]
+
+
 def add_skin(args):
     """The tool ``add_skin``: give a mesh skin, or change the skin it has."""
     obj = find_mesh(args["name"])
@@ -544,8 +591,11 @@ def add_skin(args):
         # A flattened ball round the mouth, whose edge follows the lips.
         middle = marks["mouth"] * size
         moved, shaped, away = new("VectorMath", operation='SUBTRACT'), new("VectorMath", operation='DIVIDE'), new("VectorMath", operation='LENGTH')
+        moved.name, shaped.name = "Lips middle", "Lips size"
+        from . import likeness
+        wide, high = likeness.lips(obj)
         moved.inputs[1].default_value = [float(v) for v in middle + np.array((0, 0.004, -0.0003)) * scale * size]
-        shaped.inputs[1].default_value = [float(v) * scale * size for v in (0.0255, 0.024, 0.0112)]
+        shaped.inputs[1].default_value = [float(v) * scale * size for v in (_LIPS[0] * wide, _LIPS[1], _LIPS[2] * high)]
         edge = new("MapRange", interpolation_type='SMOOTHSTEP', in_From_Min=1.04, in_From_Max=0.8, in_To_Min=0.0, in_To_Max=min(known.get("lips", 0.55), 1.0))
         lips = new("Mix", data_type='RGBA')
         lips.inputs[7].default_value = (min(color[0] * 0.92, 1), color[1] * 0.42, color[2] * 0.47, 1)
@@ -561,6 +611,7 @@ def add_skin(args):
         spot = new("Group")
         spot.node_tree = _spot()
         spot.label = kind.lower()
+        spot.name = "Spot"
         for key, value in (("Centre", [v * size for v in at]), ("Radius", width / 2), ("Height", high * width / _usual), ("Amount", amount),
                            ("Tint", (*stain, 1))):
             spot.inputs[key].default_value = value

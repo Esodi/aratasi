@@ -55,6 +55,8 @@ def _reference(which=None, args=None):
         said = "page {:d} of {:d} of the person's PDF {:s}".format(page, count, title)
     elif kind != 'PICTURE':
         raise ToolError("{:s} is not a picture".format(one_line(os.path.basename(path))))
+    if args and args.get("region"):
+        return _closer(path, args["region"], said or "the person's reference picture {:s}".format(title))
     image = bpy.data.images.load(path, check_existing=False)
     try:
         width, height = image.size
@@ -70,6 +72,67 @@ def _reference(which=None, args=None):
     finally:
         bpy.data.images.remove(image)
     return said or "the person's reference picture {:s}, {:d} by {:d}".format(title, width, height), _encoded(target)
+
+
+def _closer(path, region, title):
+    """A part of a picture, large, with rulers that count in shares of the whole picture."""
+    if len(region) != 4:
+        raise ToolError("region is [left, top, right, bottom], as shares of the picture from 0 to 1")
+    left, top, right, bottom = (min(max(float(v), 0.0), 1.0) for v in region)
+    if right - left < 0.005 or bottom - top < 0.005:
+        raise ToolError("region is [left, top, right, bottom], as shares of the picture from 0 to 1: right has to be more than left, and bottom more than top")
+    rows = pixels(path, 4096)
+    high, wide = (bottom - top) * rows.shape[0], (right - left) * rows.shape[1]
+    factor = 1180 / max(high, wide)
+    high, wide = max(int(high * factor), 60), max(int(wide * factor), 60)
+    margin, gap = 26, 64
+    sheet = np.ones((high + margin, wide + gap, 4), np.float32)
+    part = sheet[margin:, gap:, :3]
+    part[:] = cut_out(rows, (left, top, right, bottom), wide, high)
+    for low, span, many, down in ((left, right - left, wide, False), (top, bottom - top, high, True)):
+        step = next(s for s in (0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2) if span / s <= 11 or s == 0.2)
+        for number in range(math.ceil(low / step - 1e-6), int((low + span) / step + 1e-6) + 1):
+            at = min(int((number * step - low) / span * many), many - 1)
+            line = part[at] if down else part[:, at]
+            line[:] = line * 0.55 + (0.0 if line.mean() > 0.45 else 0.45)
+            text = "{:.{:d}f}".format(number * step, 3 if step < 0.01 else 2)
+            if down:
+                _write_number(sheet, text, 4, min(margin + at - 7, high + margin - 16))
+            else:
+                _write_number(sheet, text, min(gap + at - 6 * len(text), wide + gap - 12 * len(text)), 6)
+    return "{:s}, from {:.3g} to {:.3g} of its width and {:.3g} to {:.3g} of its height. The rulers and lines count in shares of the whole picture, from its left and its top".format(
+        title, left, right, top, bottom), encoded(sheet, "assistant_reference.png")
+
+
+def cut_out(rows, region, wide, high):
+    """The part [left, top, right, bottom] of a picture (shares of it) in ``wide`` by ``high`` pixels; what lies outside is grey."""
+    left, top, right, bottom = region
+    many = max(1, min(4, math.ceil(max((right - left) * rows.shape[1] / wide, (bottom - top) * rows.shape[0] / high))))
+    x = (left + (np.arange(wide * many) + 0.5) / (wide * many) * (right - left)) * rows.shape[1] - 0.5
+    y = (top + (np.arange(high * many) + 0.5) / (high * many) * (bottom - top)) * rows.shape[0] - 0.5
+    a, b = np.clip(np.floor(x).astype(int), 0, rows.shape[1] - 1), np.clip(np.floor(y).astype(int), 0, rows.shape[0] - 1)
+    a2, b2 = np.minimum(a + 1, rows.shape[1] - 1), np.minimum(b + 1, rows.shape[0] - 1)
+    u, v = np.clip(x - a, 0, 1)[None, :, None], np.clip(y - b, 0, 1)[:, None, None]
+    three = rows[:, :, :3]
+    found = (three[b][:, a] * (1 - u) + three[b][:, a2] * u) * (1 - v) + (three[b2][:, a] * (1 - u) + three[b2][:, a2] * u) * v
+    found[(y < -0.5) | (y > rows.shape[0] - 0.5)] = 0.5
+    found[:, (x < -0.5) | (x > rows.shape[1] - 0.5)] = 0.5
+    return found.reshape(high, many, wide, many, 3).mean(axis=(1, 3)) if many > 1 else found
+
+
+_DIGITS = {  # Five rows of three dots each.
+    "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7), "2": (7, 1, 7, 4, 7), "3": (7, 1, 7, 1, 7), "4": (5, 5, 7, 1, 1), "5": (7, 4, 7, 1, 7), "6": (7, 4, 7, 5, 7),
+    "7": (7, 1, 1, 2, 2), "8": (7, 5, 7, 5, 7), "9": (7, 5, 7, 1, 7), ".": (0, 0, 0, 0, 2)}
+
+
+def _write_number(rows, text, left, top, dot=3):
+    for sign in text:
+        for row, bits in enumerate(_DIGITS[sign]):
+            for column in range(3):
+                if bits >> (2 - column) & 1:
+                    y, x = max(top + row * dot, 0), max(left + column * dot, 0)
+                    rows[y:y + dot, x:x + dot, :3] = 0.0
+        left += (4 if sign != "." else 3) * dot
 
 
 def _page(args):

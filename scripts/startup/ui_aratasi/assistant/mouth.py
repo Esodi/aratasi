@@ -26,7 +26,7 @@ from .base import ToolError, one_line
 
 TAG = "aratasi_mouth"  # On the skeleton: which points are the middle of the lips.
 _INSIDE = "aratasi_inside"  # On the faces of the skin that are inside the mouth.
-_LINE, _CORNER, _WIDE = 1.5729, -0.0882, 0.0198  # Where the lips meet, for a height of 1.75 m, as in person.py.
+_LINE, _CORNER, _WIDE = 1.5729, -0.0893, 0.0202  # Where the lips meet, for a height of 1.75 m, as in person.py.
 _HINGE = Vector((0.0, -0.002, 1.602))
 _TWINS = ("mouth.L", "mouth.R", "cheek.L", "cheek.R", "lip top", "lip low")  # These lie on both jaws.
 
@@ -205,7 +205,7 @@ def _slot(mesh):
     for number, material in enumerate(mesh.materials):
         if material is not None and _INSIDE in material:
             return number
-    mesh.materials.append(_material("Inside of a mouth", (0.32, 0.055, 0.05), 0.35, 0.2))
+    mesh.materials.append(_material("Inside of a mouth", (0.36, 0.075, 0.065), 0.55, 0.2))
     return len(mesh.materials) - 1
 
 
@@ -222,7 +222,7 @@ def _material(name, color, rough, deep):
     shader.inputs["Subsurface Weight"].default_value = deep
     shader.inputs["Subsurface Radius"].default_value = (1.0, 0.4, 0.25)
     shader.inputs["Subsurface Scale"].default_value = 0.002
-    shader.inputs["Coat Weight"].default_value = 0.25  # It is wet.
+    shader.inputs["Coat Weight"].default_value = 0.25 if rough < 0.3 else 0.07  # It is wet.
     shader.inputs["Coat Roughness"].default_value = 0.12
     return material
 
@@ -318,7 +318,7 @@ def _thing(name, figure, points, faces, materials, second=None):
 
 def _fill(rig, figure, scale, front):
     """Teeth on both jaws, and the tongue."""
-    enamel, flesh = _material("Teeth", (0.78, 0.71, 0.6), 0.22, 0.12), _material("Inside of a mouth", (0.32, 0.055, 0.05), 0.35, 0.2)
+    enamel, flesh = _material("Teeth", (0.78, 0.71, 0.6), 0.22, 0.12), _material("Inside of a mouth", (0.36, 0.075, 0.065), 0.55, 0.2)
     narrow = 0.95 if figure.get("aratasi_kind") == 'WOMAN' else 1.0
     name = figure.name
     for sizes, wide, deep, upper, back, high, word, bone in ((_UPPER, 25.5 * narrow, 49.0, True, 0.0080, -0.0012, "upper", "head"),
@@ -340,7 +340,13 @@ def give(rig):
     if TAG in rig:
         return json.loads(rig[TAG])
     face.give(rig)
+    from . import likeness
     figure = skeleton.body(rig)
+    with likeness.as_made(figure):
+        return _given(rig, figure)
+
+
+def _given(rig, figure):
     scale = float(figure.get("aratasi_scale", 1.0))
     keep = skeleton._at_rest(rig)
     try:

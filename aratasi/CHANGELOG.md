@@ -28,6 +28,15 @@
   the air, sink into each other or lie at the feet of what should carry them, for broken shapes, for movement that
   cannot be seen and for changes nobody asked for. What it finds goes back to the assistant to put right, then the result
   is compared with the request. It ends after a few rounds, and says what is left.
+- Faces after a photograph: attach one, and the assistant shapes a figure's face to its proportions, with rulers over the picture to
+  read places by and both side by side to judge it. Single measures can be changed by millimetres too. It is alike, not a portrait.
+- New heads for the figures, at the real measures of men and women. Jaw, neck and nose were too heavy, the ears flat, and there was a
+  hole beside the nose.
+- Models on your own computer have about three times as much memory left for the work: tools they do not need for it are described in
+  one line each, and in full when they reach for them.
+- The same thing breaks into the same pieces each time. Their rough edges used to depend on the time of the day.
+- Lashes grow from the edge of the lids, and stubble no longer inside the mouth.
+- The assistant can look at a part of an attached picture large, with rulers.
 - People move: the assistant can let a figure walk, run, climb stairs, sit, jump, wave, point, reach and more. It gets a
   skeleton by itself, its feet hold the ground, and it finds its way around things.
 - Cars, planes, boats and balls travel along a way, look where they go, follow the ground and lean into bends. Wheels roll

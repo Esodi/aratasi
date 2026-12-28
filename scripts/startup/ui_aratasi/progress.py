@@ -13,7 +13,7 @@ _TOOLS = {
     "Making a figure": ("add_person",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
     "Painting": ("paint",), "Drawing": ("draw",), "Reading": ("read_reference",),
     "Sculpting": ("sculpt",), "Animating": ("animate",), "Directing": ("act",), "Bringing to life": ("small_motion",), "Letting it drive": ("travel",),
-    "Working out the physics": ("simulate",), "Shaping the land": ("landscape",), "Growing plants": ("grow",), "Furnishing": ("furnish",), "Choosing materials": ("set_material", "edit_nodes"),
+    "Working out the physics": ("simulate",), "Shaping the land": ("landscape",), "Growing plants": ("grow",), "Shaping the face": ("shape_face",), "Furnishing": ("furnish",), "Choosing materials": ("set_material", "edit_nodes"),
     "Laying on textures": ("use_textures",), "Letting time pass on it": ("weather",), "Putting on a label": ("add_label",), "Finishing the textures": ("bake_textures",),
     "Lighting": ("set_lighting", "add_light", "move_light"), "Speaking": ("speak",), "Adding sounds": ("add_sound",), "Composing": ("add_music",), "Making effects": ("effect",), "Finishing the picture": ("picture_effect",), "Matching the film": ("real_film",), "Placing the camera": ("set_camera",), "Filming": ("film",),
     "Preparing the picture": ("set_render",), "Looking at it": ("look", "get_scene", "timeline"), "Checking": ("check_scene",),

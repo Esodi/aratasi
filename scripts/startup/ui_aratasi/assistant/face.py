@@ -25,7 +25,7 @@ from .base import ToolError, one_line
 from .skeleton import SIDES
 
 TAG = "aratasi_face"  # On the skeleton: what the face does, and how far the lids go.
-_EYE, _BALL = Vector((0.032, -0.0685, 1.6415)), 0.0122  # For a height of 1.75 m, as in person.py.
+_EYE, _BALL = Vector((0.032, -0.0685, 1.6415)), 0.0125  # For a height of 1.75 m, as in person.py.
 _OVER = 3.5  # Degrees that closed lids go beyond each other, so that no gap is left.
 FARTHEST = (34.0, 26.0, 34.0)  # Degrees an eye turns to the side, up and down before the head has to go along.
 
@@ -245,6 +245,12 @@ def give(rig):
     figure = skeleton.body(rig)
     if figure is None:
         raise ToolError("only a figure made with add_person has a face that can move")
+    from . import likeness
+    with likeness.as_made(figure):
+        return _given(rig, figure)
+
+
+def _given(rig, figure):
     scale = float(figure.get("aratasi_scale", 1.0))
     keep = skeleton._at_rest(rig)
     try:
@@ -300,7 +306,8 @@ def _directions(rig, kept, frames, rate):
     looks = sorted(kept["looks"], key=lambda l: l[0])
     if not looks:
         return turned, beyond
-    scale = float(skeleton.body(rig).get("aratasi_scale", 1.0))
+    from . import likeness
+    eyes = [likeness.eye(skeleton.body(rig), sign)[0] for sign in (1.0, -1.0)]
     scene, view = bpy.context.scene, bpy.context.view_layer
     aimed = [look for look in looks if look[1] in {"AT", "THING"}]
     heads, things = {}, {}
@@ -325,12 +332,12 @@ def _directions(rig, kept, frames, rate):
         mine = np.flatnonzero((frames >= first) & (frames < until))
         wander = _wander(mine, rate, seed, 3.0 if kind == "WANDER" else 0.35)
         for i, (aside, up) in zip(mine.tolist(), wander):
-            for e, sign in enumerate((1.0, -1.0)):
+            for e in range(2):
                 left, high = 0.0, 0.0
                 if kind in {"AT", "THING"} and i in heads:
                     place = things.get((i, what)) if kind == "THING" else Vector(what)
                     if place is not None:
-                        way = heads[i] @ place - Vector((_EYE.x * sign, _EYE.y, _EYE.z)) * scale
+                        way = heads[i] @ place - eyes[e]
                         left, high = math.degrees(math.atan2(way.x, -way.y)), math.degrees(math.atan2(way.z, math.hypot(way.x, way.y)))
                 beyond = max(beyond, abs(left) - limits[0], high - limits[1], -high - limits[2])
                 turned[i, e] = np.clip(left, -limits[0], limits[0]) + aside, np.clip(high, -limits[2], limits[1]) + up
@@ -434,6 +441,7 @@ def _shift(rig, name, frames, table):
 
 def uncovered(rig, frame):
     """The share of what is seen of each eye at rest that is still seen at a frame: 0 is closed."""
+    from . import likeness
     figure = skeleton.body(rig)
     scale = float(figure.get("aratasi_scale", 1.0))
     scene = bpy.context.scene
@@ -446,9 +454,9 @@ def uncovered(rig, frame):
     skin.points = skin.points @ back[:3, :3].T + back[:3, 3]
     found = []
     for sign in (1.0, -1.0):
-        centre = Vector((_EYE.x * sign, _EYE.y, _EYE.z)) * scale
-        places = np.linspace(-0.9, 0.9, 37) * _BALL * scale, np.radians(np.arange(30, -31, -2.0))
-        open_, now = (_seen(one.near(centre, 0.034 * scale), centre, _BALL * scale, *places) for one in (rest, skin))
+        centre, ball = likeness.eye(figure, sign)
+        places = np.linspace(-0.9, 0.9, 37) * ball, np.radians(np.arange(30, -31, -2.0))
+        open_, now = (_seen(one.near(centre, 0.034 * scale), centre, ball, *places) for one in (rest, skin))
         found.append(float((now & open_).sum()) / max(float(open_.sum()), 1.0))
     scene.frame_set(keep)
     return found

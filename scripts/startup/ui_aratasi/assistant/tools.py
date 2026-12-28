@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -88,6 +88,17 @@ TOOLS = [
      "parameters": _object({
          "name": _TEXT, "kind": _choice("MAN", "WOMAN"), "build": _choice("SLIM", "AVERAGE", "MUSCULAR", "HEAVY"), "height": _NUMBER,
          "location": _VECTOR, "eye_color": _COLOR, "skin_color": _COLOR}, ["kind"])},
+    {"name": "shape_face", "description": (
+        "Change the face of a figure from add_person. FROM_PHOTO gives it the proportions of a face in a photograph the person attached: look at it with view REFERENCE and "
+        "region [left, top, right, bottom] close around the face, which shows rulers, then give places, each a part and at [from the left, from the top] as shares of the "
+        "whole photograph from 0 to 1. LEFT and RIGHT are sides of the picture. Give all that can be seen, 20 to 30; EYE is the middle of the pupil, CHEEK_EDGE and "
+        "MOUTH_EDGE where the face ends at the height of the nose and the mouth. expression says how the face looks there. It answers with a picture: correct "
+        "the places it calls off, with only those in places, or forget them. Another photograph, from the side, adds what the first cannot tell. CHANGE: change, a list of "
+        "part and by in millimetres (NOSE_WIDTH 2, JAW_WIDTH -4); EYE_SIZE and EYE_OPEN in percent, EYE_TILT in degrees. AS_MADE takes it all back."),
+     "parameters": _object({
+         "name": _OBJECT, "kind": _choice('FROM_PHOTO', 'CHANGE', 'AS_MADE'), "reference": _TEXT,
+         "places": _list(_object({"part": _choice(*likeness.PLACES), "at": _PLACE}, ["part", "at"])), "expression": _choice('NEUTRAL', 'SMILE', 'LAUGHING'),
+         "forget": _list(_choice(*likeness.PLACES)), "change": _list(_object({"part": _choice(*likeness.CHANGES), "by": _NUMBER}, ["part", "by"]))}, ["name", "kind"])},
     {"name": "add_hair", "description": (
         "Grow single strands of hair on a mesh, at real thickness. On a figure from add_person SCALP, EYEBROWS, LASHES, BEARD, STUBBLE and "
         "BODY know their places. On other things use FUR or GRASS, or say where: around (a point) and radius, or above (a height). Again "
@@ -423,14 +434,15 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
-        "are straight-on views without perspective; REFERENCE is a picture, film or page the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page). style SOLID shows only the "
+        "are straight-on views without perspective; REFERENCE is a picture, film or page the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
+        "region [left, top, right, bottom] in shares from 0 to 1 shows a part of it large, with rulers). style SOLID shows only the "
         "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
          "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
          "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
-         "around": _THREE, "width": _NUMBER, "reference": _TEXT, "page": _INTEGER})},
+         "around": _THREE, "width": _NUMBER, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
     {"name": "compare_picture", "description": (
         "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
         "wide or too narrow, in metres. For a picture with a plain or transparent background that shows the thing straight from one side. "
@@ -1427,7 +1439,7 @@ def _with_skeleton(tool):
 
 
 _RUN = {
-    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "add_hair": details.add_hair, "add_skin": details.add_skin,
+    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
@@ -1594,7 +1606,7 @@ def _instead(wanted, before):
 
 
 # Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
-_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "name_part"}
+_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part"}
 
 
 def execute(name, arguments):
@@ -1716,7 +1728,7 @@ def describe(name, arguments):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
         "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "plan": "Planning the measures", "add_person": "Making a figure", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "plan": "Planning the measures", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {

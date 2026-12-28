@@ -12,6 +12,7 @@ so it goes along with the face. Skin that sweats shines more and more.
 All of that follows from the time alone, so any frame is right at once and nothing has to be stored.
 """
 
+import functools
 import json
 import math
 
@@ -249,6 +250,17 @@ def _parts(figure):
     return rig, float(figure.get("aratasi_scale", 1.0))
 
 
+def _on_the_face_as_made(tool):
+    """Where a face sweats, weeps and reddens is known for the one a figure was made with."""
+    @functools.wraps(tool)
+    def run(figure, *args, **kwargs):
+        from . import likeness
+        with likeness.as_made(figure):
+            return tool(figure, *args, **kwargs)
+    return run
+
+
+@_on_the_face_as_made
 def sweat(figure, first, last, strength, where, seed):
     """Beads of sweat from frame ``first`` to ``last``. ``strength`` 0 to 1. Returns the object and what is on it."""
     scene = bpy.context.scene
@@ -293,6 +305,7 @@ def sweat(figure, first, last, strength, where, seed):
     return obj, beads, len(lines) - beads, float(size.min()) * 2000 * scale, max(line[6] for line in lines) * 2000 * scale
 
 
+@_on_the_face_as_made
 def tears(figure, first, last, strength, seed):
     """Tears that well up at the lower lids and run down the cheeks."""
     scene = bpy.context.scene
@@ -362,6 +375,7 @@ def _over_time(tree, value, rows):
         tree.keyframe_insert(path, frame=frame)
 
 
+@_on_the_face_as_made
 def shine(figure, first, last, strength, where, word="Wet"):
     """The skin gets wet from ``first`` to ``last``. Returns whether it had to get skin first."""
     material, shader, fresh = _skin_material(figure)
@@ -386,6 +400,7 @@ def shine(figure, first, last, strength, where, word="Wet"):
     return fresh
 
 
+@_on_the_face_as_made
 def blush(figure, first, last, strength):
     """Cheeks, nose and ears redden from ``first`` to ``last``."""
     material, shader, fresh = _skin_material(figure)

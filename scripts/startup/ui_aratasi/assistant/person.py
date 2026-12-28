@@ -102,12 +102,13 @@ class Figure:
         self.egg((0.088 * wide, 0.05, 1.29), (0.082 * m * wide, 0.05 * m, 0.14), 0.035, both=True)  # Back.
         self.egg((0.085 * wide, 0.082, 1.375), (0.05, 0.022, 0.065), 0.025, both=True, turn=_turned(y=-10))  # Shoulder blade.
         self.bar((0, 0.115 * f ** 0.4, 1.36), (0, 0.108 * f ** 0.6, 1.02), 0.006, 0.006, 0.03, cut=True)  # Furrow of the spine.
-        self.bar((0.022, 0.024, 1.545), (0.16 * wide, 0.012, 1.462), 0.036 * m, 0.037 * m, 0.05, both=True)
+        self.bar((0.014, 0.05, 1.56), (0.062 * wide, 0.028, 1.478), 0.018 * m, 0.024 * m, 0.03, both=True)  # From the neck to the shoulder.
+        self.bar((0.062 * wide, 0.028, 1.478), (0.16 * wide, 0.012, 1.452), 0.024 * m, 0.031 * m, 0.04, both=True)
         self.bar((0.018, -0.058, 1.446), (0.165 * wide, -0.012, 1.468), 0.006, 0.006, 0.022, both=True)  # Collarbone.
-        self.bar((0, 0.022, 1.45), (0, 0.004, 1.575), 0.056 * (0.88 if w else m ** 0.6), 0.051 * (0.88 if w else m ** 0.4), 0.03)
-        self.bar((0.012, -0.05, 1.452), (0.056 * wide, 0.012, 1.578), 0.011, 0.012, 0.014, both=True)
+        self.bar((0, 0.022, 1.45), (0, 0.006, 1.575), 0.054 * (0.86 if w else m ** 0.6), 0.049 * (0.86 if w else m ** 0.4) * f ** 0.5, 0.03)
+        self.bar((0.011, -0.046, 1.452), (0.047 * wide, 0.016, 1.585), 0.0085, 0.0095, 0.018, both=True)
         if not w:
-            self.egg((0, -0.052, 1.507), (0.009, 0.011, 0.014), 0.014)
+            self.egg((0, -0.0385, 1.5), (0.0085, 0.0095, 0.014), 0.016)
         self.marks.update({"navel": (0, -0.1 * f ** 1.3, 1.06), "chest": (0, -0.103, 1.32), "neck front": (0, -0.05, 1.5)})
         self.egg((0, -0.108 * f ** 1.35, 1.062), (0.005, 0.01, 0.007), 0.008, cut=True)
 
@@ -188,57 +189,90 @@ class Figure:
 
     def _head(self):
         w = self.woman
-        self.egg((0, 0.014, 1.656), (0.075, 0.094, 0.092), 0.02)
-        self.egg((0, -0.036, 1.682), (0.061, 0.05, 0.05), 0.025)
-        self.egg((0, -0.03, 1.603), (0.057, 0.055, 0.07), 0.025)
-        jaw = 0.92 if w else 1.0
-        self.bar((0.052 * jaw, -0.002, 1.588), (0.043 * jaw, -0.02, 1.553), 0.012, 0.011, 0.02, both=True)
-        self.bar((0.043 * jaw, -0.02, 1.553), (0.013, -0.074, 1.532), 0.011, 0.012, 0.02, both=True)
-        self.egg((0, -0.079, 1.536), (0.017 * jaw, 0.013, 0.013), 0.022)
-        self.egg((0.039 * jaw, -0.03, 1.582), (0.018, 0.031, 0.028), 0.022, both=True)  # Chewing muscle.
-        self.egg((0, -0.036, 1.545), (0.04 * jaw, 0.036, 0.015), 0.025)  # Floor of the mouth.
-        self.egg((0.047, -0.055, 1.617), (0.02, 0.018, 0.012), 0.02, both=True, turn=_turned(z=30))
-        self.egg((0.034, -0.062, 1.588), (0.023, 0.019, 0.028), 0.024, both=True)  # Cheek.
-        brow = 0.0065 if w else 0.0085
-        self.bar((0.01, -0.0855, 1.661), (0.048, -0.066, 1.664), brow, brow * 0.8, 0.014, both=True)
-        self.egg((0, -0.075, 1.575), (0.028, 0.018, 0.022), 0.02)
+        f = self.fat
+        full_ = max(f - 1, -0.1)  # Heavy people have fuller cheeks and chins.
+        # Skull.
+        self.egg((0, 0.016, 1.659), (0.0755, 0.091, 0.0885), 0.02)
+        self.egg((0, -0.034, 1.682), (0.0615, 0.0505, 0.0515), 0.025)
+        self.egg((0, -0.03, 1.606), ((0.051 if w else 0.0545), 0.053, 0.062), 0.022)
+        # Jaw: the corner below the ear, along to the chin.
+        side = 0.0345 if w else 0.0390
+        corner = (side, -0.010, 1.560 if w else 1.557)
+        self.bar((side + 0.005, 0.0, 1.592), corner, 0.0095, 0.0095, 0.02, both=True)
+        self.bar(corner, (0.010 if w else 0.0155, -0.0735, 1.5355), 0.0095, 0.0105, 0.02, both=True)
+        self.egg((0, -0.0775, 1.5365), (0.0120 if w else 0.0165, 0.012, 0.0125), 0.02)
+        self.egg((0, -0.036, 1.5475), (side - 0.004, 0.038, 0.014 + 0.02 * full_), 0.025)  # Floor of the mouth.
+        self.egg((side - 0.004, -0.028, 1.583), (0.0145, 0.028, 0.026), 0.022, both=True)  # Chewing muscle.
+        # Cheekbone and cheek.
+        self.egg((0.0465 if w else 0.048, -0.0505, 1.6165), (0.0165, 0.0185, 0.0105), 0.02, both=True, turn=_turned(z=32))
+        self.egg((0.0325, -0.0625, 1.594), (0.0205 + 0.03 * full_, 0.0185 + 0.02 * full_, 0.0235 + 0.02 * full_), 0.024, both=True)
+        self.egg((0, -0.0745, 1.578), (0.0275, 0.0185, 0.0235), 0.018)  # The teeth behind the lips.
+        # Brow.
+        ridge = 0.004 if w else 0.0052
+        ahead = 0.0032 if w else 0.0012
+        self.bar((0.0105, -0.0815 + ahead, 1.6645), (0.029, -0.0785 + ahead, 1.6695), ridge * 0.9, ridge, 0.02, both=True)
+        self.bar((0.029, -0.0785 + ahead, 1.6695), (0.0480, -0.0600, 1.6650), ridge, ridge * 0.9, 0.02, both=True)
 
         # Eyes: a hollow, then lids round the ball, then the opening between them.
-        eye, ball = np.array((0.032, -0.0685, 1.6415)), 0.0122
-        self.egg(eye + (0.0005, -0.02, 0.0), (0.0185, 0.0125, 0.0125), 0.012, cut=True, both=True)
-        self.egg(eye, (ball + 0.0021,) * 3, 0.005, both=True)
-        self.bar(eye + (-0.0095, -0.0082, 0.0066), eye + (0.0005, -0.0118, 0.0084), 0.0014, 0.0017, 0.004, both=True)  # Fold of the lid.
-        self.bar(eye + (0.0005, -0.0118, 0.0084), eye + (0.0112, -0.0068, 0.0058), 0.0017, 0.0012, 0.004, both=True)
-        inner, outer = eye + (-0.0118, -0.0095, -0.0012), eye + (0.0122, -0.0085, 0.0006)
-        middle = eye + (0.0005, -0.0165, 0.0004)
-        self.bar(inner, middle, 0.0021, 0.0062, 0.0014, cut=True, both=True)
-        self.bar(middle, outer, 0.0062, 0.0022, 0.0014, cut=True, both=True)
-        self.egg(eye + (-0.0128, -0.0098, -0.0014), (0.0022, 0.002, 0.0017), 0.0012, both=True)  # Inner corner.
+        eye, ball = np.array((0.032, -0.0685, 1.6415)), 0.0125
+        self.egg(eye + (0.0, -0.021, 0.0025), (0.0195, 0.0115, 0.0105), 0.014, cut=True, both=True)
+        self.egg(eye, (ball + 0.0018,) * 3, 0.006, both=True)
+        fold = [eye + at for at in ((-0.0125, -0.0092, 0.0066), (-0.004, -0.0120, 0.0098), (0.0055, -0.0113, 0.0100), (0.0142, -0.0060, 0.0068))]
+        for one, two in zip(fold, fold[1:]):
+            self.bar(one, two, 0.0007, 0.0007, 0.0035, cut=True, both=True)  # Fold of the lid.
+        tilt = 0.0008 if w else 0.0
+        inner, outer = eye + (-0.0138, -0.0088, -0.0016), eye + (0.0132, -0.0066, 0.0012 + tilt)
+        one, two = eye + (-0.0060, -0.0145, -0.0004), eye + (0.0066, -0.0145, 0.0002)
+        self.bar(inner, one, 0.0019, 0.0047, 0.0012, cut=True, both=True)
+        self.bar(one, two, 0.0047, 0.0046, 0.0012, cut=True, both=True)
+        self.egg(eye + (0.0004, -0.0145, -0.0004), (0.0062, 0.006, 0.0052), 0.0016, cut=True, both=True)
+        self.bar(two, outer, 0.0046, 0.0018, 0.0012, cut=True, both=True)
+        self.egg(eye + (-0.0126, -0.0072, -0.0018), (0.0026, 0.0022, 0.0019), 0.001, both=True)  # Inner corner.
         self.eye, self.ball = eye, ball
 
-        small = 0.9 if w else 1.0
-        self.bar((0, -0.0835, 1.655), (0, -0.1055, 1.609), 0.0062 * small, 0.0085 * small, 0.011)
-        self.egg((0, -0.1085, 1.6055), (0.0098 * small, 0.0095, 0.0088), 0.007)
-        self.egg((0.0108 * small, -0.0965, 1.6035), (0.0062, 0.0105, 0.0068), 0.0095, both=True)
-        self.bar((0.0066, -0.1025, 1.5945), (0.0062, -0.0985, 1.6035), 0.0033, 0.0022, 0.002, cut=True, both=True)
-        self.bar((0, -0.0985, 1.595), (0, -0.0962, 1.5855), 0.0012, 0.002, 0.004, cut=True)
+        # Nose: the bridge, its sides that run into the cheeks, the tip and the wings.
+        s = 0.9 if w else 1.0
+        up = 0.0015 if w else 0.0
+        self.egg((0, -0.0785, 1.619), (0.0125 * s, 0.0145, 0.026), 0.012)
+        self.bar((0, -0.0790 + up * 0.5, 1.654), (0, -0.0912 + up, 1.6315), 0.0052 * s, 0.0058 * s, 0.009)
+        self.bar((0, -0.0915 + up, 1.6315), (0, -0.1035 + up, 1.6095 + up), 0.0058 * s, 0.0072 * s, 0.007)
+        self.egg((0, -0.1055 + up, 1.6068 + up), (0.0082 * s, 0.0082, 0.0074), 0.006)
+        self.egg((0.0104 * s, -0.0930, 1.6030), (0.0054 * s, 0.0100, 0.0062), 0.009, both=True)
+        self.bar((0.0058 * s, -0.1012, 1.5945), (0.0066 * s, -0.0945, 1.6035), 0.0031, 0.0026, 0.0018, cut=True, both=True)
+        self.bar((0, -0.0985, 1.5975), (0, -0.0915, 1.5955), 0.0024, 0.003, 0.004)  # Between the nostrils.
+        self.bar((0, -0.0985, 1.5935), (0, -0.0985, 1.5852), 0.0014, 0.0022, 0.004, cut=True)  # Groove above the lip.
 
-        full = 1.12 if w else 1.0
-        self.bar((-0.005, -0.0935, 1.5782), (0.005, -0.0935, 1.5782), 0.0046 * full, 0.0046 * full, 0.006)
-        self.bar((0.005, -0.0935, 1.5782), (0.0238, -0.0795, 1.5732), 0.0044 * full, 0.0012, 0.005, both=True)
-        self.bar((-0.008, -0.092, 1.5668), (0.008, -0.092, 1.5668), 0.0056 * full, 0.0056 * full, 0.007)
-        self.bar((0.008, -0.0918, 1.5668), (0.0225, -0.0795, 1.5724), 0.0052 * full, 0.0012, 0.005, both=True)
-        self.bar((-0.008, -0.0992, 1.5729), (0.008, -0.0992, 1.5729), 0.0012, 0.0012, 0.003, cut=True)
-        self.bar((0.008, -0.0992, 1.5729), (0.0232, -0.0855, 1.5727), 0.0012, 0.0003, 0.0025, cut=True, both=True)
+        # Lips.
+        full = 1.18 if w else 1.0
+        self.bar((0.0036, -0.0915, 1.5785), (0.0135, -0.0882, 1.5776), 0.0040 * full, 0.0036 * full, 0.005, both=True)
+        self.bar((0.0135, -0.0882, 1.5776), (0.0248, -0.0792, 1.5735), 0.0036 * full, 0.0011, 0.004, both=True)
+        self.bar((-0.0065, -0.0900, 1.5667), (0.0065, -0.0900, 1.5667), 0.0051 * full, 0.0051 * full, 0.006)
+        self.bar((0.0065, -0.0900, 1.5667), (0.0145, -0.0873, 1.5683), 0.0050 * full, 0.0044 * full, 0.005, both=True)
+        self.bar((0.0145, -0.0873, 1.5683), (0.0238, -0.0792, 1.5724), 0.0044 * full, 0.0011, 0.004, both=True)
+        line = [(0.0, -0.0950), (0.008, -0.0947), (0.0145, -0.0929), (0.0195, -0.0901), (0.0243, -0.0868)]  # On the skin, where the lips meet.
+        ahead = -0.0007 if w else 0.0
+        for (x, y), (x2, y2), thick in zip(line, line[1:], (0.0012, 0.0011, 0.0010, 0.0008)):
+            self.bar((x, y + ahead, 1.5729), (x2, y2 + ahead * (x2 < 0.02), 1.5730), thick, thick * 0.85, 0.0022, cut=True, both=True)
+        self.egg((0, -0.0985, 1.5535), (0.016, 0.0065, 0.0045), 0.008, cut=True)  # Below the lower lip.
 
-        lean = _turned(x=-10, z=-22)
-        self.egg((0.0785, 0.014, 1.634), (0.0062, 0.0175, 0.0315), 0.004, both=True, turn=lean)
-        self.egg((0.0845, 0.0105, 1.6375), (0.0058, 0.0105, 0.0195), 0.004, cut=True, both=True, turn=lean)
-        self.egg((0.0775, 0.007, 1.606), (0.0048, 0.008, 0.009), 0.004, both=True)
-        self.egg((0.0785, 0.002, 1.628), (0.0035, 0.004, 0.0065), 0.004, both=True)
+        # Ears: a plate, the rim round it, the fold inside, the hollow, and the lobe.
+        lean = _turned(x=-12, z=-24)
+        middle = np.array((0.0755, 0.014, 1.634))
+
+        def ear(y, z, out=0.0):
+            return middle + lean @ np.array((out, y, z))
+        self.egg(ear(0.002, 0.0015, 0.0005), (0.0034, 0.0185, 0.0325), 0.004, both=True, turn=lean)
+        rim = [(-0.0105, 0.004, 0.0015), (-0.0115, 0.0135, 0.003), (-0.0065, 0.0245, 0.0035), (0.0025, 0.0292, 0.004), (0.0125, 0.0255, 0.0045), (0.0172, 0.014, 0.0045), (0.0158, 0.0, 0.004), (0.0105, -0.0135, 0.003), (0.0035, -0.0225, 0.002)]
+        for a, b in zip(rim, rim[1:]):
+            self.bar(ear(*a), ear(*b), 0.0023, 0.0023, 0.0022, both=True)
+        self.bar(ear(0.0025, 0.0165, 0.002), ear(0.0085, 0.004, 0.0035), 0.0019, 0.0023, 0.003, both=True)
+        self.bar(ear(0.0085, 0.004, 0.0035), ear(0.0035, -0.0115, 0.003), 0.0023, 0.0021, 0.003, both=True)
+        self.egg(ear(-0.0015, -0.0025, 0.0035), (0.0048, 0.0068, 0.0085), 0.0025, cut=True, both=True, turn=lean)
+        self.egg(ear(-0.0085, -0.004, 0.0025), (0.0028, 0.0034, 0.0055), 0.003, both=True, turn=lean)
+        self.egg(ear(-0.0025, -0.0245, 0.0005), (0.0032, 0.0068, 0.0075), 0.004, both=True, turn=lean)
         self.marks.update({
-            "top of the head": (0, 0.014, 1.748), "hairline": (0, -0.078, 1.705), "middle of the brow": (0.03, -0.086, 1.664),
-            "eye": eye, "tip of the nose": (0, -0.118, 1.606), "mouth": (0, -0.1, 1.573), "corner of the mouth": (0.025, -0.086, 1.573),
+            "top of the head": (0, 0.014, 1.748), "hairline": (0, -0.078, 1.705), "middle of the brow": (0.03, -0.086, 1.667),
+            "eye": eye, "tip of the nose": (0, -0.114, 1.606), "mouth": (0, -0.1, 1.573), "corner of the mouth": (0.025, -0.086, 1.573),
             "chin": (0, -0.095, 1.535), "underside of the chin": (0, -0.068, 1.519), "ear": (0.083, 0.012, 1.634), "cheek": (0.045, -0.076, 1.6)})
 
     # The surface.

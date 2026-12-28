@@ -470,6 +470,12 @@ def give(figure):
     if figure.data.shape_keys is not None or any(m.type == 'ARMATURE' for m in figure.modifiers):
         raise ToolError("{:s} already is moved in another way".format(one_line(figure.name)))
     stages.set_mode('OBJECT')
+    from . import likeness
+    with likeness.as_made(figure):
+        return _given(figure)
+
+
+def _given(figure):
     marks = {key: list(value) for key, value in figure[LANDMARKS].items()}
     height = marks["top of the head"][2]
     scale = figure.matrix_world.to_scale()

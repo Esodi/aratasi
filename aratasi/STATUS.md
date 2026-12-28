@@ -115,6 +115,19 @@ Where it ends:
   Fine strokes spread over a whole huge thing are still too coarse, and aratasi says so.
 - How well a complex thing is designed depends on the model. The tools make its work exact, not its ideas good.
 
+### Faces
+
+- A figure starts with a face at the average measures of an adult man or woman. The head was made anew: jaw, neck, nose and ears had been
+  far too heavy, and a man and a woman looked the same.
+- **After a photograph:** attach one and say who should look like it. The assistant reads the places of eyes, nose, mouth and chin off
+  rulers that aratasi lays over the picture. aratasi works out how the head was turned, shapes the face, shows both side by side and
+  names the places that cannot be right. A second photograph from the side tells what the first cannot.
+- **Without one:** jaw, chin, cheeks, brows, eyes, nose, mouth and ears change by millimetres.
+- Hair, moles, lids, lips and teeth go along, also when the figure already moves and speaks. Everything can be taken back exactly.
+- **Limits:** it is alike in proportions, not a portrait: a front view brings the face to about 2 mm of the real one on test faces whose
+  measures were known. It was not tested with photographs of real people. Left and right are made the same, wrinkles and the look
+  of the skin are not taken over, and the photograph itself is never laid on the face. Beards and hair over the face hide what it needs.
+
 ### Movement and physics
 
 - **People act.** A figure gets a skeleton by itself and walks, runs, takes stairs, goes around what is in its way, sits, jumps,
@@ -244,7 +257,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 65 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 66 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -255,6 +268,7 @@ What a model or its service cannot do is made up for in `ui_aratasi/assistant/ad
 | Limit | What aratasi does |
 |---|---|
 | A local model forgets the beginning of a long job | Shortens the oldest steps. Your request, the instructions and the plan always stay |
+| The descriptions of 66 tools fill two thirds of a local model's memory | Describes in full those the work needs, and the others in a line each until the model reaches for them |
 | Too small a memory, or no use of tools at all | Says so at once and asks for another model |
 | A service is busy | Waits and asks again, up to three times; not when a daily limit or the credit is used up |
 | A service does not take the way a tool is described | Describes all tools more plainly and reads the answers accordingly |
@@ -456,6 +470,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_scale.py              # a millimetre to 100 km, thousands of parts
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_likeness.py           # faces after a photograph
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_textures.py           # own pictures, age, labels, baking
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sound.py              # speech, sounds, music, balance, timeline

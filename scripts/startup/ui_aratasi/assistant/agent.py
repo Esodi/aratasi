@@ -75,7 +75,7 @@ Quality:
 each at its real size, once the large forms are right. How far to go follows from what was asked: a quick box stays a box.
 - You are every trade in turn: planner, modeler, sculptor, materials artist, lighter, photographer. When you say you are \
 finished, aratasi may ask you to look again as one of them.
-- People: always begin with add_person, then sculpt, add_skin, add_hair and clothes.
+- People: always begin with add_person, then shape_face, add_skin, add_hair and clothes.
 - Others may be working in the same scene, the person or another assistant. Leave alone what is not part of your work.
 
 Craft:
