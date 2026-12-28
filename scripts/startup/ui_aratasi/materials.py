@@ -8,6 +8,7 @@ memory and need no downloaded pictures.
 """
 
 import bpy
+import numpy as np
 
 # key: (label, base colour as sRGB hex, roughness, metallic, pattern, extra inputs)
 PRESETS = {
@@ -26,6 +27,7 @@ PRESETS = {
 }
 
 _TAG = "aratasi_material"
+_OTHER = "aratasi_other_glass"  # The name of the same glass for thinner or thicker things.
 
 
 def srgb_to_linear(value):
@@ -145,10 +147,63 @@ def preset(key):
     return material
 
 
+def _lets_through(material):
+    """Whether one looks through it, as through glass or water."""
+    shader = next((n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if material is not None and material.node_tree is not None else None
+    return shader is not None and not shader.inputs["Transmission Weight"].is_linked and shader.inputs["Transmission Weight"].default_value > 0.3
+
+
+def _is_thin(obj):
+    """Whether there is little inside: a pane, or a glass to drink from. A ball of glass bends what is behind it, those do not."""
+    if obj.type != 'MESH' or not len(obj.data.polygons) or len(obj.data.loop_triangles) > 1_000_000:
+        return False
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    points = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", points)
+    points = (points.reshape(-1, 3) - points.reshape(-1, 3).mean(axis=0)).astype(np.float64) * np.array(obj.matrix_world.to_scale())
+    corners = np.empty(len(mesh.loop_triangles) * 3, np.int32)
+    mesh.loop_triangles.foreach_get("vertices", corners)
+    a, b, c = (points[corners.reshape(-1, 3)[:, i]] for i in range(3))
+    across = np.cross(b - a, c - a)
+    area, volume = np.linalg.norm(across, axis=1).sum() / 2, abs((a * np.cross(b, c)).sum() / 6)
+    return area > 0 and 2 * volume / area < 0.1 * float(np.sort(np.ptp(points, axis=0))[1])
+
+
+def see_through(material):
+    """In quick pictures too, what is behind glass and water is seen through it, and not only the sky."""
+    material.use_raytrace_refraction = True
+    for scene in {bpy.context.scene} - {None}:
+        if not scene.eevee.use_raytracing:
+            scene.eevee.use_raytracing = True
+            scene.eevee.ray_tracing_options.resolution_scale = '1'
+
+
+def _for_shape(obj, material):
+    """Glass as thick as the thing: the same one is not right for a pane and for a ball."""
+    see_through(material)
+    wanted = 'SLAB' if _is_thin(obj) else 'SPHERE'
+    if material.thickness_mode == wanted:
+        return material
+    others = [o for o in bpy.data.objects if o != obj and o.data != obj.data and any(slot.material == material for slot in o.material_slots)]
+    if others:
+        name = material.get(_OTHER, "")
+        if name in bpy.data.materials and bpy.data.materials[name].thickness_mode == wanted:
+            return bpy.data.materials[name]
+        first, material = material, material.copy()
+        if _TAG in material:
+            del material[_TAG]
+        first[_OTHER], material[_OTHER] = material.name, first.name
+    material.thickness_mode = wanted
+    return material
+
+
 def assign(obj, material):
     """Give the whole object one material."""
     if obj.data is None or not hasattr(obj.data, "materials"):
         raise ValueError("{:s} cannot have a material".format(obj.name))
+    if _lets_through(material):
+        material = _for_shape(obj, material)
     materials = obj.data.materials
     if not materials:
         materials.append(material)

@@ -306,7 +306,7 @@ def follow():
             else:
                 if how["kind"] == 'FILE' and not os.path.exists(how["file"]):
                     continue
-                x = mixing.read(how["file"]) if how["kind"] == 'FILE' else noises.once(how["kind"], how["much"], how["seed"], how["asked"].get("seconds"))
+                x = mixing.read(how["file"]) if how["kind"] == 'FILE' else noises.once(how["kind"], how["much"], how["seed"], how["asked"].get("seconds"), how.get("stuff"), how.get("size"))
                 x, first, words, marks = _tied(x, things[0], how["asked"]["when"])
                 what = how["what"]
         except ToolError as error:
@@ -418,7 +418,9 @@ def add_sound(args):
             x = _around(how)
         how["what"], end = kind.lower(), kind == 'THUNDER' and not how.get("loops")
     else:
-        x = noises.once(kind, much, seed, seconds)
+        if kind == 'SHATTER':
+            how["stuff"] = args.get("material") or (_stuff(things[0]) if things else 'GLASS')
+        x = noises.once(kind, much, seed, seconds, how.get("stuff"), how.get("size"))
         if things:
             x = x.mean(axis=1) if x.ndim == 2 else x
             if kind == 'WHOOSH' and "first_frame" not in args and not when:

@@ -12,7 +12,7 @@ import json
 import bpy
 import numpy as np
 
-from . import acting, breeze, filming, mixing, skeleton, sounds
+from . import acting, breeze, bursts, effects, filming, mixing, picture, skeleton, sounds
 from .base import ToolError, find, one_line
 
 _MOST = 60  # Things that are looked at, the largest first.
@@ -23,7 +23,7 @@ def _moving():
     """What moves as a whole: not what is only carried along by something else that does."""
     found = []
     for obj in bpy.context.scene.objects:
-        if obj.type in {'CAMERA', 'LIGHT'} or not obj.visible_get() or obj.hide_render:
+        if obj.type in {'CAMERA', 'LIGHT'} or bursts.TAG in obj or (not obj.visible_get() or obj.hide_render) and "aratasi_hidden_by" not in obj:
             continue
         rig = obj if obj.type == 'ARMATURE' else None
         if rig is None and (obj.parent is not None or skeleton.of(obj) is not None):
@@ -126,6 +126,12 @@ def timeline(args):
             flashes = [f for f in sounds._flashes(lamp) if first <= f <= last] if breeze._bag_of(lamp.data) is not None and lamp.get("aratasi_light", "") == 'LIGHTNING' else []
             if flashes:
                 rows.append((flashes[0], "{:s} flashes at {:s}".format(one_line(lamp.name), _list(flashes))))
+    for row in effects.known():
+        if row["last"] >= first and row["first"] <= last:
+            rows.append((row["first"], "effect {:s}{:s}, until {:.0f}".format(row["title"], " of " + ", ".join(map(one_line, row["names"][:4])) if row["names"] else "", row["last"])))
+    for row in picture.listed():
+        if "first" in row and row["first"] <= last and row.get("last", last) >= first:
+            rows.append((row["first"], "on the picture: " + picture.told(row)))
     for strip, how in mixing.ours():
         a, b = how["first"], how["first"] + how["seconds"] * rate
         if b < first or a > last:

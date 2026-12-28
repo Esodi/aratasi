@@ -16,7 +16,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from .. import copies, lighting, motion, sky, stages, weave
+from .. import copies, lighting, materials, motion, sky, stages, weave
 from . import travel
 from .base import ToolError, one_line, rounded
 
@@ -242,7 +242,7 @@ def _water_look(wide):
     if wide > 500:
         waves = w.math('ADD', waves, w.math('MULTIPLY', w.noise(where, 0.04, 2.0), 1.2))
     w.tree.links.new(w.out('ShaderNodeBump', (("Strength", 0.35), ("Distance", 1.0), ("Height", waves))), shader.inputs["Normal"])
-    made.use_raytrace_refraction = True
+    materials.see_through(made)
     sky.hazy(made, w)
     return made
 

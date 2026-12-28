@@ -426,6 +426,8 @@ def every_tool():
         ("bake_textures", {"names": ["Tube"], "size": 256}),
         ("add_sound", {"kind": "KNOCK", "first_frame": 5}),
         ("add_music", {"mood": "CALM", "seconds": 3}),
+        ("effect", {"kind": "SPARKS", "at": [5, 5, 1], "seconds": 1}),
+        ("picture_effect", {"kind": "VIGNETTE", "strength": 30}),
         ("timeline", {}),
     )
     if sys.platform == "win32":

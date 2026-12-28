@@ -44,7 +44,8 @@ def told(frames):
 def pose_frames(obj):
     """The frames at which a pose is saved."""
     obj = _led_by(obj)
-    return sorted({round(point.co.x) for curve in fcurves(obj) for point in curve.keyframe_points})
+    # Whether it is seen is no movement.
+    return sorted({round(point.co.x) for curve in fcurves(obj) if not curve.data_path.startswith("hide_") for point in curve.keyframe_points})
 
 
 def save_pose(obj, frame):

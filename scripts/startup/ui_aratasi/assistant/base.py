@@ -147,7 +147,7 @@ def out_of_sight(objects):
     floor meet at the same height, and a ray that starts there misses both.
     """
     view = bpy.context.view_layer
-    hidden = [obj for obj in {*objects, *(o for o in view.objects if soft(o))} if obj.name in view.objects and not obj.hide_get()]
+    hidden = [obj for obj in {*objects, *(o for o in view.objects if o is not None and soft(o))} if obj.name in view.objects and not obj.hide_get()]
     active = view.objects.active
     try:
         for obj in hidden:

@@ -122,8 +122,8 @@ Where it ends:
 - **Nature is worked out**: things that fall, topple and are thrown, cloth, flags in the wind, jelly, water, smoke, fire, rain and
   snow. aratasi measures what came of it: where things came to rest, and whether something fell through or burst.
 - The assistant sees up to twelve moments of a movement in one picture, so it can judge it.
-- **Limits:** the hands have no single fingers, and mouths do not open yet, so nobody speaks. Water, smoke and fire are made for a room or a yard, not
-  for a sea. Things do not break into pieces yet. Sound and effects on real film are not there yet either.
+- **Limits:** the hands have no single fingers. Water, smoke and fire are made for a room or a yard, not
+  for a sea.
 
 ### Small movements
 
@@ -191,6 +191,21 @@ Where it ends:
   and recording need Windows, and only the languages installed there can be spoken (Settings, Time and language, Speech). Lip
   shapes follow English spelling; other languages in Latin letters come close, all others open and close with the loudness. Nobody sings. The microphone was tested with a pretended one only.
 
+### Effects
+
+- **Things break**: glass, clay, stone, wood and metal, each into pieces of its own shape. It happens when the thing lands, or when something
+  strikes it: a ball leaves a hole in the pane, and what is far from the hole stays in its frame. The pieces fall by real physics.
+- **Explosions** with fire, light on everything around, sparks, smoke, pieces and a trembling camera. Also dust, sparks, fireworks, confetti.
+- **Magic and energy**: beams, lightning between two things, balls of energy, shields that light up where they are hit, portals, trails, auras,
+  holograms. A person can dissolve into motes from the feet up, or come out of nothing, with clothes and hair.
+- **The finished picture**: glow, ten looks such as warm, cold, old film or black and white, dark corners, grain, cinema bars, fades, titles,
+  and subtitles of what is spoken, at the moment it is spoken.
+- Each effect is one thing on the list, with one name. Doing it again takes the place of the old one, and taking it away leaves nothing behind. If a
+  movement is changed later, the assistant is told which effect no longer fits it.
+- Glass is see-through in quick pictures too. Before, only the slow way of rendering showed what is behind a pane.
+- **Limits:** pieces break once and not again when they land. An explosion does not push other things over. Shots go into each other through
+  black or white only. Effects on real film are not there yet.
+
 ### Landscapes
 
 - **Land**: plains, hills, mountains, dunes, islands, canyons and valleys from 5 m to 50 km wide, going on to the horizon, with
@@ -215,7 +230,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 62 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 64 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -431,6 +446,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_textures.py           # own pictures, age, labels, baking
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sound.py              # speech, sounds, music, balance, timeline
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_mouth.py              # mouths that move with the words
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_effects.py            # breaking, explosions, magic, looks, titles
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_filming.py            # cameras that move, cuts, moods and living light
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles

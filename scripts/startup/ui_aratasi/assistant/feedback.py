@@ -25,7 +25,7 @@ import numpy
 from mathutils import Euler, Vector
 
 from .. import copies, desk, lighting, materials, motion
-from . import acting, commands, precision, skeleton
+from . import acting, breaking, bursts, commands, effects, picture, precision, skeleton
 from .base import ToolError, figure, find, one_line, touch
 
 _LINES = 10  # Changed things told one by one.
@@ -73,7 +73,7 @@ def snapshot():
     exact = sum(len(o.data.vertices) for o in scene.objects if o.type == 'MESH') <= _MANY_POINTS
     found = {}
     for obj in scene.objects:
-        if lighting.FLOOR_TAG in obj:
+        if lighting.FLOOR_TAG in obj or bursts.TAG in obj:  # Of an effect and its hundreds of pieces its own answer tells.
             continue
         low, high = motion._bounds(obj)
         light = obj.data if obj.type == 'LIGHT' else None
@@ -505,6 +505,11 @@ def _wanted(name, args, before, new):
         found += _wanted_shot(args)
     elif name in {"speak", "add_sound", "add_music"} and not args.get("remove"):
         found += _wanted_sound(name, args)
+    elif name == "effect" and not args.get("remove"):
+        found += _wanted_effect(args)
+    elif name == "picture_effect" and not args.get("remove"):
+        found.append(Expected("the picture", "has the effect", args["kind"], lambda: next((r["kind"] for r in reversed(picture.listed()) if r["kind"] == args["kind"]), "none")))
+        found.append(Expected("the picture", "effects are switched on", True, lambda: bpy.context.scene.render.use_compositing))
     elif name == "move_light" and args.get("name") and args.get("strength", 100):
         def lives(lamp=args["name"]):
             obj = _obj(lamp)
@@ -543,6 +548,32 @@ def _wanted_shot(args):
             scene.frame_set(keep)
             return there
         found.append(Expected("the shot", "shows the point", True, seen))
+    return found
+
+
+def _wanted_effect(args):
+    """What an effect has to be in the end: at its frame, and really to be seen there."""
+    scene, found = bpy.context.scene, []
+
+    def row():
+        return next((r for r in reversed(effects.known()) if r["kind"] == args["kind"]), None)
+    if "first_frame" in args:
+        found.append(Expected("the effect", "begins at frame", float(args["first_frame"]), lambda: row()["first"] if row() else None, near=0.51))
+    if args["kind"] == 'SHATTER' and args.get("names"):
+        def broken(name, after):
+            keep = scene.frame_current
+            try:
+                scene.frame_set(int(row()["first"]) + after)
+                whole = not _obj(name).hide_render
+                pieces = any(breaking.TAG in o and o[breaking.TAG] == name and not o.hide_render for o in bpy.data.objects)
+                return "whole" if whole and not pieces else "in pieces" if pieces and not whole else "both at once" if pieces else "gone"
+            finally:
+                scene.frame_set(keep)
+        for name in args["names"][:6]:
+            found.append(Expected(name, "is before it breaks", "whole", lambda name=name: broken(name, 0)))
+            found.append(Expected(name, "is after it broke", "in pieces", lambda name=name: broken(name, 1)))
+    elif args["kind"] in {'DISSOLVE', 'APPEAR', 'HOLOGRAM'} and args.get("names"):
+        found.append(Expected(args["names"][0], "has the effect", True, lambda: any("aratasi_effect_on" in o for o in (_obj(args["names"][0]), *_obj(args["names"][0]).children_recursive))))
     return found
 
 
@@ -726,7 +757,7 @@ class Watch:
                 one_line(self.args["name"])))
         text = "MEASURED{:s}: ".format(", all {:d} values as expected".format(len(wanted)) if wanted and not wrong else "")
         text += "\n- " + "\n- ".join(told) if told else \
-            "it is in the film; no object was changed." if self.name in {"speak", "add_sound", "add_music"} else \
+            "it is in the film; no object was changed." if self.name in {"speak", "add_sound", "add_music", "effect", "picture_effect"} else \
             "no object changed its place, size, shape, material, modifiers or movement."
         same = [n for n in after if n in self.before and moved(self.before[n], after[n])]
         for name, other, gap in lost_footing(self.before, after, same)[:6]:

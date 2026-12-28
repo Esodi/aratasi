@@ -446,6 +446,24 @@ def _explosion(rng, much):
     return np.tanh(1.4 * out)
 
 
+def _shatter(rng, much, stuff='GLASS', size=0.5):
+    """A thing breaks: the crack itself, and then all its pieces that come down, the many small ones later and higher."""
+    out = np.zeros((count(2.4 + 0.8 * much), 2))
+    lay(out, 0, struck(stuff, size, 1.0, rng), 0.8)
+    crack = burst(0.09, 300, {'WOOD': 5200, 'STONE': 4200, 'SOFT': 900}.get(stuff, 13000), rng, 0.0005)
+    lay(out, 0, crack, 0.9)
+    if stuff in {'WOOD', 'PLASTIC'}:  # It splinters: some more cracks right after the first.
+        for _ in range(4 + int(6 * much)):
+            lay(out, abs(rng.normal(0, 0.09)), burst(0.03, 500, 6500, rng, 0.0004), 0.55 * rng.uniform(0.3, 1), rng.uniform(-0.4, 0.4))
+    if size > 0.6 and stuff in {'STONE', 'WOOD'}:
+        lay(out, 0, ring([58, 91, 133], [0.4, 0.3, 0.2], [1, 0.7, 0.4], 0.7), 0.7)
+    for _ in range(int({'GLASS': 60, 'METAL': 18, 'WOOD': 22}.get(stuff, 36) * (0.6 + 1.3 * much))):
+        later = rng.gamma(2.0, 0.17) + 0.02
+        piece = size * rng.uniform(0.03, 0.28) * math.exp(-0.5 * later)
+        lay(out, later, struck(stuff, max(piece, 0.012), rng.uniform(0.15, 0.7), rng), 0.42 * math.exp(-1.5 * later) * rng.uniform(0.15, 1), rng.uniform(-0.8, 0.8))
+    return fades(np.tanh(1.2 * out), 0.0003, 0.4)
+
+
 def _bell(rng, _much, pitch=520.0):
     parts = (0.5, 1, 1.183, 1.506, 2, 2.514, 2.662, 3.011, 4.166, 5.433)
     lasts = (6, 4.4, 3.4, 3.0, 2.4, 1.6, 1.4, 1.2, 0.8, 0.5)
@@ -546,14 +564,16 @@ def _applause(rng, much, seconds=5.0):
     return fades(room(out, 'HALL', 0.2, tail=False), 0.3, 1.2)
 
 
-ONCE = {'SPLASH': _splash, 'EXPLOSION': _explosion, 'BELL': _bell, 'DOOR': _door, 'CREAK': _creak, 'KNOCK': _knock, 'CLICK': _click, 'BEEP': _beep, 'HEARTBEAT': _heartbeat,
+ONCE = {'SPLASH': _splash, 'EXPLOSION': _explosion, 'SHATTER': _shatter, 'BELL': _bell, 'DOOR': _door, 'CREAK': _creak, 'KNOCK': _knock, 'CLICK': _click, 'BEEP': _beep, 'HEARTBEAT': _heartbeat,
         'CLOCK': _tick, 'WHOOSH': _whoosh, 'MAGIC': _magic, 'SIREN': _siren, 'APPLAUSE': _applause}
 LASTS = {'HEARTBEAT', 'CLOCK'}  # These go on, over and over, for as long as is asked for.
 STRETCHES = {'SIREN', 'APPLAUSE', 'WHOOSH'}
 
 
-def once(kind, much, seed, seconds=None):
+def once(kind, much, seed, seconds=None, stuff=None, size=None):
     rng = np.random.default_rng(seed)
+    if kind == 'SHATTER':
+        return _shatter(rng, much, stuff or 'GLASS', float(np.clip(size or 0.5, 0.05, 6)))
     if kind in STRETCHES and seconds:
         return ONCE[kind](rng, much, seconds)
     one = ONCE[kind](rng, much)

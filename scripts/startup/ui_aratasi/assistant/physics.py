@@ -20,7 +20,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from .. import lighting, motion, stages
+from .. import lighting, materials, motion, stages
 from .base import ToolError, find, one_line, rounded, vector
 
 KINDS = ('FALL', 'CLOTH', 'JELLY', 'WATER', 'SMOKE', 'FIRE', 'RAIN', 'SNOW')
@@ -663,7 +663,7 @@ def _look_of(tank, kind, thick):
         shader = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
         for key, value in (("Base Color", (0.45, 0.72, 0.8, 1)), ("Roughness", 0.02), ("IOR", 1.333), ("Transmission Weight", 0.8)):
             shader.inputs[key].default_value = value
-        material.use_raytrace_refraction = True
+        materials.see_through(material)
         tank.data.shade_smooth()
     else:
         tree.nodes.clear()
@@ -841,6 +841,11 @@ def simulate(args):
         return "{:s} falls over {:.3g} by {:.3g} m around {!s}, {:d} {:s}, {:d} of them in the air now and the others under a roof or landed; it falls all the time, at every frame.{:s}".format(
             "rain" if kind == 'RAIN' else "snow", wide, wide, rounded(middle)[:2], many, "drops" if kind == 'RAIN' else "flakes", alive,
             "" if alive else " WARNING: nothing is in the air; tell the person it did not work.")
+    if not args.get("names"):
+        raise ToolError("say in names what {:s}".format({'FALL': "falls", 'CLOTH': "is cloth", 'JELLY': "is soft"}.get(kind, "the {:s} comes from".format(kind.lower()))))
+    things = _meshes(args["names"], "do that")
+    if any("aratasi_landmarks" in obj for obj in things) and kind in {'FALL', 'CLOTH', 'JELLY'}:
+        raise ToolError("a person does not {:s} like a thing; use act".format(kind.lower()))
     first = int(args.get("first_frame", scene.frame_start))
     frames = np.arange(first, first + max(round(seconds * _rate()), 3) + 1)
     others = any(o.animation_data and o.animation_data.action for o in scene.objects if o.name not in (args.get("names") or ()))
@@ -848,11 +853,6 @@ def simulate(args):
     scene.frame_end = max(int(frames[-1]), scene.frame_end if others else 0)
     scene.frame_set(first)
     bpy.context.view_layer.update()
-    if not args.get("names"):
-        raise ToolError("say in names what {:s}".format({'FALL': "falls", 'CLOTH': "is cloth", 'JELLY': "is soft"}.get(kind, "the {:s} comes from".format(kind.lower()))))
-    things = _meshes(args["names"], "do that")
-    if any("aratasi_landmarks" in obj for obj in things) and kind in {'FALL', 'CLOTH', 'JELLY'}:
-        raise ToolError("a person does not {:s} like a thing; use act".format(kind.lower()))
     still = _still(things, args)
     said = []
     if kind in {'FALL', 'CLOTH', 'JELLY'} and not _below(things, still) and not (kind == 'CLOTH' and args.get("pin", 'NONE') != 'NONE'):

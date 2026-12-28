@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, commands, details, dressing, face, feedback, files, filming, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -312,7 +312,7 @@ TOOLS = [
     {"name": "add_sound", "description": (
         "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of somebody who walks (ground is found out), "
         "IMPACTS of things that fall or strike something (names for several), ENGINE of what drives. All around, in the whole film unless seconds is given: RAIN, WIND, SEA, RIVER, "
-        "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: SPLASH, EXPLOSION, BELL, DOOR, CREAK, KNOCK, CLICK, BEEP, "
+        "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: SPLASH, EXPLOSION, SHATTER (material), BELL, DOOR, CREAK, KNOCK, CLICK, BEEP, "
         "HEARTBEAT, CLOCK, WHOOSH (with name, when it goes by), MAGIC, SIREN, APPLAUSE. Or file, a sound of the person's own. With name it comes from there: louder when the "
         "camera is near. when sets one of these, or file, to what name does, and it follows if that changes: LANDS, EACH_BLOW, EACH_STEP, STARTS, STOPS, GOES_BY. strength from 0 to 100 is how hard, room gives an echo. remove takes it away."),
      "parameters": _object({
@@ -326,6 +326,25 @@ TOOLS = [
      "parameters": _object({
          "mood": _choice(*music.MOODS), "file": _TEXT, "first_frame": _INTEGER, "seconds": _NUMBER, "tempo": _NUMBER, "key": _choice(*music.KEYS), "seed": _INTEGER,
          "volume": {"type": "number", "description": "percent, 100 is balanced"}, "remove": {"type": "boolean"}})},
+    {"name": "effect", "description": (
+        "What films do with tricks, and nothing here is like the real thing by hand: never build pieces, flames or beams yourself. SHATTER breaks names into real pieces that fall and "
+        "lie: when it lands, or when by strikes it (a ball, or a person's hand or foot), or at first_frame; at is the point that is hit, reach lets only what is so near break out, stuff is "
+        "what it breaks like. EXPLOSION: fire, smoke, sparks, a flash and a trembling camera, and names fly apart. PUFF of dust or smoke, SPARKS, FIREWORK (times), CONFETTI. MAGIC: motes "
+        "whirl around names. TRAIL behind what moves. BEAM and BOLT from names or at, to thing or to. ENERGY_BALL, which flies if given thing or to. SHIELD around names, lit where against "
+        "hits it. PORTAL, AURA, HOLOGRAM. DISSOLVE lets names, people too, vanish into motes, APPEAR lets them come out of nothing. SHAKE of the camera alone. "
+        "Let things move first, then add effects. size is in metres, strength in percent, 60 is usual. What shines gets a glow by itself. remove takes it away, and everything is whole again."),
+     "parameters": _object({
+         "kind": _choice(*effects.KINDS), "names": _NAMES, "at": _VECTOR, "thing": _TEXT, "to": _VECTOR, "by": _TEXT, "when": _choice(*effects.WHEN), "first_frame": _INTEGER, "seconds": _NUMBER,
+         "stuff": _choice(*breaking.STUFF), "pieces": _INTEGER, "reach": _NUMBER, "size": _NUMBER, "strength": _NUMBER, "color": _COLOR, "times": _INTEGER, "against": _NAMES,
+         "seed": _INTEGER, "remove": {"type": "boolean"}})},
+    {"name": "picture_effect", "description": (
+        "What is done to the finished picture, in the whole film or from first_frame for seconds: GLOW around bright things, LOOK (look gives the film its colours), VIGNETTE darkens the "
+        "corners, GRAIN of film, LENS parts the colours at the edges, BARS of a wide cinema film, FADE_IN at the start and FADE_OUT at the end, DIP through black at a cut (first_frame is the "
+        "cut), TITLE writes text over the picture, SUBTITLES write everything that is said, at its time. strength in percent, size of letters in percent of the picture's height. "
+        "color is that of the letters or what it fades to. remove takes one away. Shots cannot melt into each other: use DIP."),
+     "parameters": _object({
+         "kind": _choice(*picture.KINDS), "look": _choice(*picture.LOOKS), "text": _TEXT, "place": _choice(*picture.PLACES), "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER,
+         "size": _NUMBER, "color": _COLOR, "remove": {"type": "boolean"}})},
     {"name": "timeline", "description": (
         "What happens in the film and at which frame, measured: who begins to move and stops, what lands, every step, act, cut, flash, spoken word, sound and beat. Read it before you "
         "set one thing to another, such as a gesture to a word, a cut to a beat, or a sound to a blow, and to check that they meet. names limits it to some things."),
@@ -713,7 +732,7 @@ def _get_scene(args):
     scene = bpy.context.scene
     bpy.context.view_layer.update()  # So that positions include changes made a moment ago.
     lines, letters = [], 0
-    chosen = [_find(name) for name in args["names"]] if args.get("names") else list(scene.objects)
+    chosen = [_find(name) for name in args["names"]] if args.get("names") else [o for o in scene.objects if bursts.TAG not in o]
     alike = {}
     if not args.get("names"):
         # Of many copies of one thing the first is listed, and how many there are.
@@ -769,7 +788,7 @@ def _get_scene(args):
     lines.append("render: {:s} {:d}x{:d} at {:d}%".format(
         scene.render.engine, scene.render.resolution_x, scene.render.resolution_y,
         scene.render.resolution_percentage))
-    lines += mixing.listing()
+    lines += effects.listing() + mixing.listing()
     return "\n".join(lines)
 
 
@@ -988,6 +1007,7 @@ def _update_object(args):
         old = obj.name
         obj.name = args["new_name"]
         desk.renamed(old, obj.name)
+        effects.follow(old, obj.name)
     moved = ""
     if args.get("collection"):
         scene = bpy.context.scene
@@ -1132,6 +1152,18 @@ def _delete_objects(args):
     stages.set_mode('OBJECT')
     scene = bpy.context.scene
     ours = {scene.collection, *scene.collection.children_recursive}
+    asked, places = len(objects), {}
+    for obj in list(objects):  # The eyes and the hair of a person go with them. Clothes and what they hold stay where they are.
+        figure = skeleton.body(obj) if obj.type == 'ARMATURE' else obj
+        if figure is None or skeleton.LANDMARKS not in figure:
+            continue
+        rig = skeleton.of(figure)
+        family = {figure, *figure.children_recursive, *((rig, *rig.children_recursive) if rig is not None else ())}
+        objects += [o for o in family if o not in objects and (o in {figure, rig} or o.type == 'CURVES' or o.name.startswith(figure.name + " ") or
+                                                              re.search(r"\b(left|right) eye\b", o.name))]
+    bpy.context.view_layer.update()
+    for obj in objects:
+        places.update({child: child.matrix_world.copy() for child in obj.children if child not in objects})
     for obj in objects:
         if len(obj.users_scene) > 1:
             # Another scene shows it too: take it out of this one only.
@@ -1139,7 +1171,11 @@ def _delete_objects(args):
                 collection.objects.unlink(obj)
         else:
             bpy.data.objects.remove(obj)
-    return "removed {:d}".format(len(objects))
+    for child, place in places.items():  # What was tied to it does not jump.
+        if child.parent is None:
+            child.matrix_world = place
+    text = "removed {:d}".format(asked) + (" and the {:d} things that belong to a person".format(len(objects) - asked) if len(objects) > asked else "")
+    return text + (".{:s}".format(effects.tidy()) if effects.known() else "")
 
 
 def _set_material(args):
@@ -1378,7 +1414,7 @@ _RUN = {
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
-    "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
+    "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "effect": alive.with_layers(effects.effect), "picture_effect": picture.picture_effect, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -1396,7 +1432,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1437,7 +1473,7 @@ def without_script(code):
 
 # What is given in percent.
 _PERCENT = {"small_motion": ("strength",), "move_light": ("strength",), "simulate": ("strength",), "add_sound": ("strength", "volume"), "add_music": ("volume",),
-            "speak": ("volume", "speed"), "film": ("blur", "shake")}
+            "speak": ("volume", "speed"), "film": ("blur", "shake"), "effect": ("strength",), "picture_effect": ("strength",)}
 
 
 def prepare(name, arguments):
@@ -1507,7 +1543,7 @@ def prepare(name, arguments):
     return arguments, ignored
 
 
-_TAKES_MANY = {"timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
+_TAKES_MANY = {"effect", "timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
 _MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
@@ -1616,6 +1652,10 @@ def run(name, arguments):
     return execute(name, arguments)[:3]
 
 
+_EFFECT_WORDS = {'SHATTER': "Breaking", 'EXPLOSION': "Blowing up", 'DISSOLVE': "Letting vanish", 'APPEAR': "Letting appear", 'FIREWORK': "Lighting fireworks", 'SHAKE': "Shaking the camera",
+                 'AURA': "Letting light burn around", 'HOLOGRAM': "Turning into a hologram:"}
+
+
 def describe(name, arguments):
     """
     One line saying what a call does, for the transcript and the approval question.
@@ -1641,7 +1681,9 @@ def describe(name, arguments):
         "weather": "Taking the traces of time off" if args.get("remove") or args.get("amount") == 0 else "Letting time pass on", "add_label": "Taking a label off" if args.get("remove") else "Putting a label on",
         "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "timeline": "Looking at what happens when", "speak": "Taking speech out of" if args.get("remove") else "Speaking", "add_sound": "Taking out a sound" if args.get("remove") else "Adding a sound",
-        "add_music": "Taking the music out" if args.get("remove") else "Composing music", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
+        "add_music": "Taking the music out" if args.get("remove") else "Composing music",
+        "effect": "Taking an effect away" if args.get("remove") else _EFFECT_WORDS.get(args.get("kind"), "Making an effect"),
+        "picture_effect": "Taking something off the picture" if args.get("remove") else "Working on the picture", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
@@ -1658,7 +1700,7 @@ def describe(name, arguments):
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
-    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures"}:
+    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect"}:
         names = args.get("names", [])
         target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
     else:
@@ -1674,6 +1716,11 @@ def describe(name, arguments):
         text = "{:s}: \u201c{:s}\u201d".format("Letting " + target + " speak" if target else "Speaking", one_line(args.get("text", ""))[:120])
     if name in {"add_sound", "add_music"} and (args.get("kind") or args.get("mood") or args.get("file")):
         text = "{:s} ({:s}{:s})".format(words, one_line(args.get("kind") or args.get("mood") or "").lower() or "the file " + one_line(args["file"]), " of " + target if target else "")
+    if name == "effect" and args.get("kind") and (args.get("remove") or args["kind"] not in _EFFECT_WORDS):
+        text += " ({:s})".format(one_line(args["kind"]).lower().replace("_", " "))
+    if name == "picture_effect" and args.get("kind"):
+        text += " ({:s}{:s})".format(one_line(args["kind"]).lower().replace("_", " "), ": " + one_line(args.get("look") or args.get("text") or "")[:60].lower() if args.get("look") else
+                                     ": " + one_line(args["text"])[:60] if args.get("text") else "")
     if name == "weather" and args.get("kind"):
         text += " ({:s})".format(one_line(args["kind"]).lower())
     if name == "use_textures" and isinstance(args.get("files"), list):

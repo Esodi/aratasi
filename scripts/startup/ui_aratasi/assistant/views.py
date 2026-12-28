@@ -18,6 +18,7 @@ import numpy as np
 from mathutils import Euler, Vector
 
 from .. import copies, lighting, materials, motion, quality, stages
+from . import picture
 from .base import ToolError, find, one_line, vector
 
 _DIRECTIONS = {
@@ -310,6 +311,7 @@ def _film(args):
                     _aim(camera, direction, places[i][0] if focus else whole[0], span, span)
                     if focus:  # Nothing that stands before it hides it.
                         camera.data.clip_start = max((camera.location - places[i][0]).length - 0.75 * span, camera.data.clip_start)
+                scene.render.use_compositing = style == "RENDERED" and through and picture.may_be_seen()
                 with _lit(style == "RENDERED"):
                     _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide_, high_)
                 shot = pixels(path)
@@ -337,8 +339,8 @@ def look(args):
         keep = scene.frame_current
         try:
             scene.frame_set(int(args["frame"]))
-            words, picture = look({key: value for key, value in args.items() if key not in {"frame", "last_frame", "moments"}})
-            return "{:s}, at frame {:d}".format(words, int(args["frame"])), picture
+            words, taken = look({key: value for key, value in args.items() if key not in {"frame", "last_frame", "moments"}})
+            return "{:s}, at frame {:d}".format(words, int(args["frame"])), taken
         finally:
             scene.frame_set(keep)
     view = args.get("view", "CAMERA")
@@ -379,6 +381,8 @@ def look(args):
             scene.render.filepath = path
             _wireframe(path, direction, centre, span / 1.15)
         else:
+            # What was done to the picture belongs to it, but only seen as the film is, and never where a node writes files.
+            scene.render.use_compositing = view == "CAMERA" and style == "RENDERED" and focus is None and not close and picture.may_be_seen()
             with _lit(style == "RENDERED") as dark:
                 _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide, high)
     words = "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())

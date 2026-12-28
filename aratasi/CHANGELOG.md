@@ -144,6 +144,11 @@
 - Record your own voice for any line, or bring in recordings, sounds and music. The film strip shows them in rows.
 - Figures move their lips with what they say, also with your own recording, and have teeth and a tongue. They can laugh and shout.
 - The assistant no longer stops when it makes landscapes, plants or furniture.
+- Effects: things break into pieces like glass, clay, stone, wood or metal when they land or are struck; explosions, sparks, smoke, fireworks;
+  beams, lightning, shields, portals and holograms; people that dissolve or appear.
+- For the finished picture: glow, looks, dark corners, grain, cinema bars, fades, titles, and subtitles of what is spoken.
+- Glass is see-through in quick pictures too.
+- When a person is deleted, their eyes and hair go with them.
 - The assistant can read a timeline of what happens at which frame, and sets sounds, gestures and cuts to it.
 
 ## 1.0.0 (2026-12-27)

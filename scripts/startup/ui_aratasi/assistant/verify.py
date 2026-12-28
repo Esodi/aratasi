@@ -27,7 +27,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, motion, state
-from . import experts, face, feedback, filming, labels, meshes, mixing, plan, precision, repeating, skeleton, tools
+from . import effects, experts, face, feedback, filming, labels, meshes, mixing, plan, precision, repeating, skeleton, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -725,7 +725,7 @@ def _frame_kept():
 
 def _something_moves():
     scene = bpy.context.scene
-    return bool(scene.rigidbody_world) or any(
+    return bool(scene.rigidbody_world) or bool(effects.known()) or any(
         data.animation_data and (data.animation_data.action or data.animation_data.drivers or data.animation_data.nla_tracks)
         for obj in scene.objects for data in (obj, obj.data, getattr(obj.data, "shape_keys", None))
         if data is not None and hasattr(data, "animation_data"))
@@ -969,6 +969,7 @@ class Check:
         found.update(_broken([n for n in new + altered if n not in self.before or self.before[n]["mark"] != now[n]["mark"]][:60]))
         found.update(self._still(now, new, altered))
         found.update(self._heard())
+        found.update({("effect", title): text for title, text in effects.faults().items()})
         if _FILM.search(self.request) and (new or altered) and bpy.context.scene.camera is None:
             found["film", ""] = "The request is for a film, but there is no camera, so nothing of it would be seen. Use film with the subject{:s}.".format(
                 "" if any(o.type == 'LIGHT' for o in bpy.context.scene.objects) else ", and set_lighting, because there is no light either")

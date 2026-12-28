@@ -416,7 +416,7 @@ def settle(always=False):
     if not (stale or always) or not ours():
         return []
     stale = False
-    from . import mouth, sounds
+    from . import mouth, picture, sounds
     try:
         for strip, how in ours():
             _by_hand(strip, how)
@@ -427,6 +427,7 @@ def settle(always=False):
         balance()
         with contextlib.suppress(ToolError):
             mouth.follow()
+        picture.follow()
         return said
     except Exception:
         from .. import hooks
