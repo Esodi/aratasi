@@ -31,10 +31,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Besides aratasi's own folders, what two tests read: the version files, and every place
+          # where the program's text is written.
           sparse-checkout: |
             aratasi
-            scripts/startup/ui_aratasi
-            scripts/startup/aratasi_words
+            scripts/startup
+            scripts/modules
+            scripts/addons_core
+            scripts/presets
+            source
+            intern/ghost/intern
+            release/windows/icons
           persist-credentials: false
 
       - name: Libraries Blender needs, and drawing without a graphics card

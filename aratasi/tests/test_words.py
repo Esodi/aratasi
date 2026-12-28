@@ -16,6 +16,9 @@ import words
 
 say = bpy.app.translations
 
+# Compiled into a build under aratasi's name. On a plain Blender they keep Blender's.
+COMPILED = {"About Blender", "Open a window with information about Blender", "Quit Blender"}
+
 
 def on_screen():
     """What the running program reports, as it would be drawn."""
@@ -26,6 +29,8 @@ def on_screen():
         if text not in aratasi_words.KEEP and ("Blender" in shown or "blender installation" in shown):
             left.append(text)
     check("something was looked at", len(found) > 80, len(found))
+    if "Aratasi" not in bpy.ops.wm.quit_blender.get_rna_type().name:
+        left = [text for text in left if text not in COMPILED]
     check("no name or description says Blender", not left, sorted(left)[:10])
 
 
