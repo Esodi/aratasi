@@ -1,0 +1,86 @@
+# Run the tests that need no window, on an ordinary Blender: a few minutes, against hours for a full build.
+
+name: aratasi tests
+
+on:
+  pull_request:
+    branches: [aratasi]
+  push:
+    branches: [aratasi]
+    paths: ["scripts/startup/**", "aratasi/**", ".github/workflows/aratasi-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aratasi-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLENDER_SERIES: "5.2"
+  BLENDER_VERSION: "5.2.6"
+  # As published in download.blender.org/release/Blender5.2/blender-5.2.6.sha256, for the Linux x64 file.
+  BLENDER_SHA256: "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e"
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Besides aratasi's own folders, what two tests read: the version files, and every place
+          # where the program's text is written.
+          sparse-checkout: |
+            aratasi
+            scripts/startup
+            scripts/modules
+            scripts/addons_core
+            scripts/presets
+            source
+            intern/ghost/intern
+            release/windows/icons
+          persist-credentials: false
+
+      - name: Libraries Blender needs, and drawing without a graphics card
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxext6 libxkbcommon0 libsm6 libice6 \
+            libgl1 libegl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
+
+      # download.blender.org turns these machines away (403), so the file comes from one of Blender's mirrors
+      # and is checked against the checksum above.
+      - name: Download Blender and check it
+        run: |
+          file="blender-$BLENDER_VERSION-linux-x64.tar.xz"
+          for mirror in https://mirrors.ocf.berkeley.edu/blender/release https://mirror.clarkson.edu/blender/release \
+              https://ftp.nluug.nl/pub/graphics/blender/release; do
+            curl --fail --silent --show-error --location --retry 3 -o "$file" "$mirror/Blender$BLENDER_SERIES/$file" && break
+          done
+          echo "$BLENDER_SHA256  $file" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/blender"
+          tar -xJf "$file" -C "$RUNNER_TEMP/blender" --strip-components=1
+          rm "$file"
+
+      - name: Tests
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($test in Get-ChildItem aratasi/tests/test_*.py | Sort-Object Name) {
+              # The first lines of a test say whether it needs a window.
+              if ((Get-Content $test -TotalCount 20) -match '-Window') { continue }
+              "::group::$($test.Name)"
+              ./aratasi/tests/run.ps1 -Exe "$env:RUNNER_TEMP/blender/blender" -Test $test.Name `
+                  -UserDir "$env:RUNNER_TEMP/user" -Out "$env:RUNNER_TEMP/out"
+              $code = $LASTEXITCODE
+              "::endgroup::"
+              if ($code -ne 0) {
+                  "::error::$($test.Name) failed"
+                  $failed += $test.Name
+              }
+          }
+          if ($failed) { "Failed: $($failed -join ', ')"; exit 1 }
+          "All passed."

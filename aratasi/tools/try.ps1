@@ -16,7 +16,9 @@ if (Test-Path -LiteralPath $scripts) {
     Remove-Item -LiteralPath $scripts -Recurse -Force
 }
 New-Item -ItemType Directory -Force (Join-Path $scripts "startup") | Out-Null
-Copy-Item -Recurse (Join-Path $repo "scripts\startup\ui_aratasi") (Join-Path $scripts "startup")
+foreach ($name in "ui_aratasi", "aratasi_words") {
+    Copy-Item -Recurse (Join-Path $repo "scripts\startup\$name") (Join-Path $scripts "startup")
+}
 
 $arguments = @($Rest | Where-Object { $_ })
 $before = $env:BLENDER_USER_RESOURCES, $env:BLENDER_SYSTEM_SCRIPTS

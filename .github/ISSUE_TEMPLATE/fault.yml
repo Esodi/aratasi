@@ -1,0 +1,26 @@
+name: Something is wrong
+description: Report a fault in aratasi
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone else make it happen?
+  - type: input
+    id: version
+    attributes:
+      label: Your system, and how you run aratasi
+      placeholder: Windows 11, the built program / Blender 5.2 with try.ps1
+    validations:
+      required: true
+  - type: input
+    id: assistant
+    attributes:
+      label: If it is about the assistant, which choice do you use?
+      description: For example Claude Code, OpenRouter or This computer. Never paste a key or a sign-in code.

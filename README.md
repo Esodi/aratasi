@@ -12,6 +12,12 @@ scenes and add-ons carry over.
 Aratasi is an independent project. It is not affiliated with or endorsed by the
 Blender Foundation. "Blender" is a trademark of the Blender Foundation.
 
+Contributing
+------------
+
+Help is welcome, and a first change need not be code. See [CONTRIBUTING.md](CONTRIBUTING.md): most of aratasi runs on
+an ordinary Blender 5.2, without compiling anything.
+
 Cloning
 -------
 

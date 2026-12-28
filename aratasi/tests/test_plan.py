@@ -4,6 +4,8 @@
 
 """The plan that work is measured against, and several assistants in one scene. No window needed."""
 
+import contextlib
+import io
 import os
 import sys
 import time
@@ -204,7 +206,9 @@ def removed_and_made_again():
         tools.run("delete_objects", dict(names=["Frame"]))
     kept, feedback.Watch.report = feedback.Watch.report, lambda self, failed=False: 1 / 0
     try:
-        text, _image, bad = tools.run("add_object", dict(shape="CUBE", name="Other", size=[1, 1, 1], location=[0, 0, 0.5]))
+        # The fault is printed for whoever looks into it. It is expected here, and run.ps1 fails a test that prints one.
+        with contextlib.redirect_stderr(io.StringIO()):
+            text, _image, bad = tools.run("add_object", dict(shape="CUBE", name="Other", size=[1, 1, 1], location=[0, 0, 0.5]))
     finally:
         feedback.Watch.report = kept
     check("a fault in the measuring does not end the request", not bad and "added Other" in text and "could not be measured" in text, text)
