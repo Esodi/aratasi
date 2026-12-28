@@ -241,7 +241,34 @@ def spoken():
     check("a narrator needs no mouth", True)
 
 
-PARTS = {function.__name__: function for function in (letters, opening, words, grown, spoken)}
+def meant():
+    """What a small model gets nearly right: who is meant, what 0.7 of a smile is, and a camera behind somebody's back."""
+    from ui_aratasi.assistant import base, tools, verify
+    figure, _skeleton = somebody("WOMAN", 1.65)
+    check("the only woman is found as Woman", base.meant("Woman") == "Tom" and base.meant("the person") == "Tom")
+    check("but not as a man", base.meant("man") == "man")
+    check("0.7 of a smile are 70 percent", tools.prepare("small_motion", dict(kind="EXPRESSION", name="Woman", expression="SMILE", strength=0.7))[0]["strength"] == 70)
+    work = verify.Check("a woman smiles")
+    for name, arguments in (("small_motion", dict(kind="EXPRESSION", name="Woman", expression="SMILE", first_frame=1)), ("set_camera", dict(location=[0, 1.5, 1.5], look_at=[0, 0, 1.5]))):
+        work.starts()
+        text, _image, failed = tools.run(name, arguments)
+        work.saw(name, arguments, text, failed, changes=True)
+    check("the camera says that it sees her from behind", "from BEHIND" in text, text)
+    found = work.faults()
+    check("the check at the end finds it", any("never shows the face" in str(said) for said in found.values()), found)
+    text = run("set_camera", location=[0.2, -1.5, 1.5], look_at=[0, 0, 1.5])
+    check("from the front it is well", "seen from the front" in text, text)
+    check("and nothing is found", not any("never shows the face" in str(said) for said in work.faults().values()))
+    check("the inside of the mouth is not taken for the skin", "Inside of a mouth" not in str(verify.feedback.snapshot()["Tom"]["materials"]))
+    if sys.platform == "win32":
+        from ui_aratasi.assistant import mixing
+        run("speak", name="Maria", text="Welcome to my home.", first_frame=12)
+        text = run("speak", name="Tom", text="Welcome to my home. Please come in!")
+        lines = [how for _strip, how in mixing.ours() if how["role"] == 'SPEECH']
+        check("the same words are not said twice", "takes the place" in text and len(lines) == 1 and lines[0]["first"] == 12 and lines[0]["who"] == "Tom", (text, len(lines)))
+
+
+PARTS = {function.__name__: function for function in (letters, opening, words, grown, spoken, meant)}
 chosen = os.environ.get("PARTS", "").split() or list(PARTS)
 for name in chosen:
     common.section(PARTS[name])

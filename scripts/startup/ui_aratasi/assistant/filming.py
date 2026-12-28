@@ -125,6 +125,42 @@ class _Subject:
         return _THING[framing] * self.tall, _THING[framing] * self.wide
 
 
+def face_of(figure):
+    """Where the face of a figure is at this moment, and which way it looks."""
+    rig, scale = skeleton.of(figure), float(figure.get("aratasi_scale", 1.0))
+    turned = rig.matrix_world @ rig.pose.bones["head"].matrix @ rig.data.bones["head"].matrix_local.inverted() if rig is not None else figure.matrix_world
+    return turned @ (Vector((0, -0.075, 1.625)) * (scale if rig is not None else 1.0)), (turned.to_3x3() @ Vector((0, -1, 0))).normalized()
+
+
+def round_face(figure):
+    """How far round the face the camera stands, in degrees: 0 is in front of it, 180 behind. None if it is not in the picture."""
+    from bpy_extras.object_utils import world_to_camera_view
+    scene = bpy.context.scene
+    if scene.camera is None:
+        return None
+    face, looks = face_of(figure)
+    spot = world_to_camera_view(scene, scene.camera, face)
+    if spot.z <= 0 or not (-0.05 <= spot.x <= 1.05 and -0.05 <= spot.y <= 1.05):
+        return None
+    return math.degrees(looks.angle(scene.camera.matrix_world.translation - face, 0.0))
+
+
+def told_faces():
+    """From which side the camera sees the people."""
+    said = []
+    for figure in [o for o in bpy.context.scene.objects if o.type == 'MESH' and "aratasi_kind" in o and o.visible_get()][:6]:
+        round_ = round_face(figure)
+        name = one_line(figure.name)
+        if round_ is None:
+            said.append("the face of {:s} is not in the picture".format(name))
+        elif round_ > 100:
+            face, looks = face_of(figure)
+            said.append("{:s} is seen from BEHIND, without the face; the face looks to {!s}, so a camera at {!s} sees it".format(name, rounded(face + looks), rounded(face + looks * 1.5)))
+        else:
+            said.append("{:s} is seen from {:s}".format(name, "the front" if round_ < 35 else "the side" if round_ > 65 else "the front at an angle"))
+    return "; " + "; ".join(said) if said else ""
+
+
 def _angles(lens, sensor):
     """Half the angle the picture shows, across and up."""
     render = bpy.context.scene.render

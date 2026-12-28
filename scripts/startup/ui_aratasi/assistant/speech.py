@@ -157,6 +157,11 @@ def _who(name):
     return thing.name if thing is not None else name
 
 
+def _bare(text):
+    """Only the words, to compare with others."""
+    return " {:s} ".format(" ".join("".join(c if c.isalnum() else " " for c in text.lower()).split()))
+
+
 def _by_frame(words, first):
     marks = words if len(words) <= 24 else [words[i] for i in sorted({int(i) for i in np.linspace(0, len(words) - 1, 24)})]
     return "{:s} by frame: {:s}.".format("Words" if len(marks) == len(words) else "Some words", ", ".join(
@@ -364,6 +369,15 @@ def speak(args):
     if "pitch" in args:
         voice = [voice[0], round(voice[1] * 2 ** (float(np.clip(args["pitch"], -12, 12)) / 12), 3), *voice[2:]]
     x, words = said(text, voice, speed)
+    twice, answer_to = [], ""
+    if thing is not None:  # Said from nowhere before, because the figure was called something else then.
+        spoken = _bare(text)
+        twice = [strip for strip, how in mixing.ours() if how["role"] == 'SPEECH' and not how.get("who") and how.get("speaker") and _bare(how.get("text", "")) in spoken]
+        if twice:
+            args = {"first_frame": min(mixing.named(strip.name)[1]["first"] for strip in twice), **args}
+            answer_to = " It takes the place of the same words, which a voice from nowhere said before."
+            for strip in twice:
+                mixing.take_off(strip)
     if args.get("room") and args["room"] != 'NONE':
         x = noises.room(x, args["room"]).mean(axis=1)
     rate, first = mixing.rate(), float(args.get("first_frame", mixing.after_speech()))
@@ -391,7 +405,7 @@ def speak(args):
         answer += " The computer only stands in: tell the person to press the microphone on this line in the film strip of Animate and to say it themselves. The words then get new frames."
     if speaker and thing is None:
         answer += " There is no object called {:s}, so it is a voice from nowhere, such as a narrator.".format(speaker)
-    answer += _lips()
+    answer += answer_to + _lips()
     if over:
         answer += " WARNING: at the same time as {:s}; give a later first_frame if they should not talk at once.".format(", ".join(map(one_line, over[:3])))
     return answer + longer + " " + mixing.told(mixing.balance())

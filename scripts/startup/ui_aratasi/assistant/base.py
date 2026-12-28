@@ -17,6 +17,10 @@ class ToolError(Exception):
     pass
 
 
+_PEOPLE = {**dict.fromkeys(("woman", "lady", "girl", "female", "she", "her"), "WOMAN"), **dict.fromkeys(("man", "guy", "boy", "male", "he", "him"), "MAN"),
+           **dict.fromkeys(("person", "figure", "human", "character", "somebody", "someone"), "")}
+
+
 def meant(name):
     """The name of the object that is meant, also with other capitals or spaces, if there is only one like it."""
     objects = bpy.context.scene.objects
@@ -24,6 +28,9 @@ def meant(name):
         return name
     plain = "".join(name.lower().replace("_", " ").split())
     same = [obj.name for obj in objects if "".join(obj.name.lower().replace("_", " ").split()) == plain] if plain else []
+    if not same and plain.removeprefix("the") in _PEOPLE:  # "Woman" for the only woman there is, whatever she is called.
+        kind = _PEOPLE[plain.removeprefix("the")]
+        same = [obj.name for obj in objects if obj.type == 'MESH' and "aratasi_kind" in obj and kind in {"", obj["aratasi_kind"]}]
     return same[0] if len(same) == 1 else name
 
 

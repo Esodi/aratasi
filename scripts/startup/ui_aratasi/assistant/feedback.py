@@ -81,8 +81,8 @@ def snapshot():
             "type": obj.type, "low": low, "high": high, "at": obj.matrix_world.translation.copy(), "size": high - low,
             "own": high - low if copies.TAG in obj else obj.dimensions.copy(), "turn": obj.matrix_world.to_quaternion(), "angles": obj.rotation_euler.copy(),
             "mark": _shape_mark(obj, exact), "poses": motion.pose_frames(obj), "led": goes_along(obj),
-            "materials": [slot.material.name for slot in obj.material_slots if slot.material],
-            "looks": [_look(slot.material) for slot in obj.material_slots if slot.material],
+            "materials": [slot.material.name for slot in obj.material_slots if slot.material and "aratasi_inside" not in slot.material],  # Not what is inside a mouth.
+            "looks": [_look(slot.material) for slot in obj.material_slots if slot.material and "aratasi_inside" not in slot.material],
             "modifiers": [modifier.type for modifier in obj.modifiers],
             "tied": obj.parent.name if obj.parent else "", "shown": obj.visible_get() and not obj.hide_render,
             "light": (round(light.energy, 4), tuple(round(v, 4) for v in light.color)) if light else None}

@@ -1249,7 +1249,8 @@ def _set_camera(args):
         lighting.see_all(context.scene, context.view_layer)
     if "lens" in args:
         camera.data.lens = min(max(args["lens"], 8.0), 300.0)
-    return "camera at {!s}".format(_rounded(camera.location))
+    context.view_layer.update()
+    return "camera at {!s}{:s}".format(_rounded(camera.location), filming.told_faces())
 
 
 def _animate(args):
@@ -1434,6 +1435,11 @@ def without_script(code):
     return "; ".join(found[:3])
 
 
+# What is given in percent.
+_PERCENT = {"small_motion": ("strength",), "move_light": ("strength",), "simulate": ("strength",), "add_sound": ("strength", "volume"), "add_music": ("volume",),
+            "speak": ("volume", "speed"), "film": ("blur", "shake")}
+
+
 def prepare(name, arguments):
     """
     The arguments a call would really run with, and the names of those it ignores.
@@ -1465,6 +1471,9 @@ def prepare(name, arguments):
             ignored = sorted(key for key in arguments if key not in known)
             arguments = {key: value for key, value in arguments.items() if key in known}
         _validate(arguments, tool["parameters"], "arguments")
+        for key in _PERCENT.get(name, ()):
+            if 0 < arguments.get(key, 0) <= 1:  # 0.7 is 70 percent. Nobody asks for less than one.
+                arguments[key] = arguments[key] * 100
     except ToolError as ex:
         raise ToolError("{!s}\n{:s}".format(ex, signature(name))) from None
     except Exception as ex:

@@ -27,7 +27,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, motion, state
-from . import experts, feedback, labels, meshes, mixing, plan, precision, repeating, tools
+from . import experts, face, feedback, filming, labels, meshes, mixing, plan, precision, repeating, skeleton, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -887,6 +887,38 @@ class Check:
             found["sound", ""] = "The sound is too loud at its peak ({:.1f} dB) and will crackle. Give the loudest sounds less volume.".format(facts["peak"])
         return found
 
+    def _faces(self, new, altered):
+        """Somebody whose words or expressions are all filmed from behind."""
+        scene, found = bpy.context.scene, {}
+        if scene.camera is None:
+            return found
+        rate, at = mixing.rate(), {}
+        for _strip, how in mixing.ours():
+            if how["role"] == 'SPEECH' and how.get("who"):
+                at.setdefault(how["who"], []).append(how["first"] + how["seconds"] * rate / 2)
+        for figure in [o for o in scene.objects if o.type == 'MESH' and "aratasi_kind" in o]:
+            rig = skeleton.of(figure)
+            kept = json.loads(rig[face.TAG]) if rig is not None and face.TAG in rig else None
+            if kept and kept["faces"]:
+                at.setdefault(figure.name, []).extend(row[0] + 12 for row in kept["faces"] if row[1] != 'NEUTRAL')
+        at = {name: sorted(frames)[:6] for name, frames in at.items() if frames and name in scene.objects and "aratasi_kind" in scene.objects[name]}
+        if not at or not (set(at) | {scene.camera.name}) & set(new + altered):
+            return found
+        keep = scene.frame_current
+        with filming._light_scene():
+            for name, frames in at.items():
+                seen = []
+                for frame in frames:
+                    scene.frame_set(round(min(max(frame, scene.frame_start), scene.frame_end)))
+                    seen.append(filming.round_face(scene.objects[name]))
+                if all(one is None or one > 100 for one in seen):
+                    place, looks = filming.face_of(scene.objects[name])
+                    found["film", name] = ("The camera never shows the face of {:s} while it speaks or changes: it {:s}. Its face looks to {!s}. Use film with this subject, or "
+                                           "set_camera with location {!s} and look_at {!s}, unless it is meant to be like that.".format(
+                                               one_line(name), "sees it from behind" if any(seen) else "is not in the picture", rounded(place + looks), rounded(place + looks * 1.5), rounded(place)))
+            scene.frame_set(keep)
+        return found
+
     def _still(self, now, new, altered):
         moving = [n for n in new + altered if now[n]["poses"] and (n not in self.before or self.before[n]["poses"] != now[n]["poses"]
                                                                 or feedback.moved(self.before[n], now[n]))]
@@ -940,6 +972,7 @@ class Check:
         if _FILM.search(self.request) and (new or altered) and bpy.context.scene.camera is None:
             found["film", ""] = "The request is for a film, but there is no camera, so nothing of it would be seen. Use film with the subject{:s}.".format(
                 "" if any(o.type == 'LIGHT' for o in bpy.context.scene.objects) else ", and set_lighting, because there is no light either")
+        found.update(self._faces(new, altered))
         doctor.scan(bpy.context)
         found.update({("scene", issue.key): issue.text for issue in doctor.issues
                       if issue.key.startswith(("inside:", "images")) and issue.key not in self._issues})
