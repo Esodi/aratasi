@@ -12,7 +12,7 @@ import json
 import bpy
 import numpy as np
 
-from . import acting, breeze, bursts, effects, filming, mixing, picture, skeleton, sounds
+from . import acting, breeze, bursts, effects, filming, footage, mixing, picture, skeleton, sounds
 from .base import ToolError, find, one_line
 
 _MOST = 60  # Things that are looked at, the largest first.
@@ -126,6 +126,9 @@ def timeline(args):
             flashes = [f for f in sounds._flashes(lamp) if first <= f <= last] if breeze._bag_of(lamp.data) is not None and lamp.get("aratasi_light", "") == 'LIGHTNING' else []
             if flashes:
                 rows.append((flashes[0], "{:s} flashes at {:s}".format(one_line(lamp.name), _list(flashes))))
+    real = footage.known()
+    if real is not None:
+        rows.append((scene.frame_start, "the real film {:s} runs behind the scene".format(real["name"])))
     for row in effects.known():
         if row["last"] >= first and row["first"] <= last:
             rows.append((row["first"], "effect {:s}{:s}, until {:.0f}".format(row["title"], " of " + ", ".join(map(one_line, row["names"][:4])) if row["names"] else "", row["last"])))

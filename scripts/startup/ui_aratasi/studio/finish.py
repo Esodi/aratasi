@@ -235,6 +235,11 @@ def _start(context, kind):
     scene = context.scene
     preferences = context.preferences.view
     _job.update(kind=kind, started=time.monotonic(), progress=0.0, ended="", note="", sketch=None)
+    try:
+        from ..assistant import footage
+        footage.follow()  # The light may have been changed by hand since the scene was put into a real film.
+    except Exception:
+        hooks.record_error("real film")
     _job["display"] = preferences.render_display_type
     preferences.render_display_type = 'NONE'  # The studio shows it, not a second window.
     try:

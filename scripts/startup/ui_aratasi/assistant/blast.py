@@ -174,6 +174,8 @@ def shake(title, first, seconds, degrees, *, at=None, size=None):
     rate = bursts.rate()
     for camera in [o for o in scene.objects if o.type == 'CAMERA']:
         much = degrees
+        if camera.get("aratasi_footage"):  # It moves as the real one did. The film behind it does not tremble.
+            continue
         if at is not None:
             away = max((camera.matrix_world.translation - Vector(at)).length, size)
             much = float(np.clip(degrees * (3.0 * size / away) ** 0.8, 0, 2.2 * degrees))

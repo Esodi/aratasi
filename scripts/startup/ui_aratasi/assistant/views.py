@@ -11,13 +11,14 @@ Nothing in the scene or the view is left changed.
 
 import base64
 import contextlib
+import math
 import os
 
 import bpy
 import numpy as np
 from mathutils import Euler, Vector
 
-from .. import copies, lighting, materials, motion, quality, stages
+from .. import copies, lighting, materials, motion, project, quality, stages
 from . import picture
 from .base import ToolError, find, one_line, vector
 
@@ -38,11 +39,16 @@ def _encoded(path):
         return base64.b64encode(handle.read()).decode("ascii")
 
 
-def _reference(which=None):
+def _reference(which=None, args=None):
     from . import attach
-    path = attach.path_of(which, 'PICTURE')
+    path = attach.path_of(which) if which not in (None, "") else attach.to_look_at()
+    kind = project.kind_of(path)
     if not os.path.isfile(path):
-        raise ToolError("the reference picture is no longer there")
+        raise ToolError("the reference {:s} is no longer there".format(project.words_for(kind)))
+    if kind == 'FILM':
+        return _reel(path, args or {})
+    if kind != 'PICTURE':
+        raise ToolError("{:s} is not a picture".format(one_line(os.path.basename(path))))
     image = bpy.data.images.load(path, check_existing=False)
     try:
         width, height = image.size
@@ -58,6 +64,30 @@ def _reference(which=None):
     finally:
         bpy.data.images.remove(image)
     return "the person's reference picture {:s}, {:d} by {:d}".format(one_line(os.path.basename(path)), width, height), _encoded(target)
+
+
+def _reel(path, args):
+    """Moments of a film the person attached, in one picture."""
+    from . import reels
+    fact = reels.facts(path)
+    many = int(np.clip(args.get("moments", 1 if "frame" in args and "last_frame" not in args else 6), 1, 12))
+    first, last = int(np.clip(args.get("frame", 1), 1, fact.count)), int(np.clip(args.get("last_frame", fact.count), 1, fact.count))
+    if last < first:
+        raise ToolError("last_frame comes before frame. The film has frames 1 to {:d}".format(fact.count))
+    numbers = [first] if many == 1 else sorted({int(round(n)) for n in np.linspace(first, last, many)})
+    many = len(numbers)
+    tall = fact.size[1] > fact.size[0] * 1.1
+    columns = many if many < 3 or tall and many < 7 else 6 if tall else 2 if many == 4 else 3 if many < 10 else 4
+    shown = reels.pictures(path, numbers, max(int((1280 if many > 1 else 1100) / columns * (0.7 if tall and many < 3 else 1)), 64))
+    high, wide = shown[0].shape[:2]
+    whole = np.ones((math.ceil(many / columns) * (high + 4) - 4, columns * (wide + 4) - 4, 4), np.float32)
+    for i, rows in enumerate(shown):
+        top, left = i // columns * (high + 4), i % columns * (wide + 4)
+        whole[top:top + high, left:left + wide] = rows
+    whole[..., 3] = 1
+    return "the person's film {:s}, {:s}: frame{:s} {:s} of {:d}{:s}".format(
+        fact.told(), "one picture of it" if many == 1 else "{:d} moments, row by row from the top left".format(many), "" if many == 1 else "s", ", ".join("{:d} ({:.2f} s)".format(n, (n - 1) / fact.rate) for n in numbers),
+        fact.count, "" if many == 1 else ". For one of them larger give frame"), encoded(whole, "assistant_reference.png")
 
 
 def _corners(objects=None):
@@ -332,6 +362,8 @@ def _film(args):
 
 def look(args):
     """A picture, as ``(words, base64 PNG)``."""
+    if args.get("view") == "REFERENCE":
+        return _reference(args.get("reference"), args)
     if args.get("moments", 1) > 1:
         return _film(args)
     if "frame" in args:
@@ -344,8 +376,6 @@ def look(args):
         finally:
             scene.frame_set(keep)
     view = args.get("view", "CAMERA")
-    if view == "REFERENCE":
-        return _reference(args.get("reference"))
     focus = find(args["focus"]) if args.get("focus") else None
     # In the quick style rust and labels would be missing, and whoever looks would think that they are.
     surfaces = not args.get("style") and view != "CAMERA" and _textured([focus] if focus else _seen())

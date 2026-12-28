@@ -19,6 +19,7 @@ import wave
 import bpy
 import numpy as np
 
+from .. import project
 from . import breeze, filming, noises, skeleton
 from .base import ToolError, one_line
 
@@ -129,6 +130,8 @@ def read(path):
             sound = sound.resample(RATE, 2)
         x = np.array(sound.data(), np.float32)
     except Exception as error:
+        if project.kind_of(path) == 'FILM':
+            raise ToolError("nothing is heard in the film {:s}".format(one_line(os.path.basename(path)))) from None
         raise ToolError("{:s} could not be read as sound: {!s}".format(one_line(os.path.basename(path)), one_line(str(error)))) from None
     x = x[:, None] if x.ndim == 1 else x
     if not len(x) or not np.abs(x).max() > 1e-5:

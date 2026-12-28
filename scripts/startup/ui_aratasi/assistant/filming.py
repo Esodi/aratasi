@@ -402,6 +402,8 @@ def film(args):
         if scene.camera is None:
             scene.camera = next((o for o in scene.objects if o.type == 'CAMERA'), None)
         return "took {:d} shot{:s} away; {:d} left".format(len(gone), "" if len(gone) == 1 else "s", len(shots()))
+    from . import footage
+    footage.refuse("a shot with another camera")
     with _light_scene() as people:
         return _shoot(args, people)
 

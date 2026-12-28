@@ -16,7 +16,7 @@ from .. import desk, project
 from . import views
 from .base import ToolError, one_line
 
-PATTERNS = ";".join("*" + ending for kind in ('PICTURE', 'TEXT', 'MODEL', 'SCENE', 'DRAWING') for ending in project._KINDS[kind][2])
+PATTERNS = ";".join("*" + ending for kind in ('PICTURE', 'FILM', 'SOUND', 'TEXT', 'MODEL', 'SCENE', 'DRAWING') for ending in project._KINDS[kind][2])
 MOST = 12  # Files in one conversation.
 _LINES, _LETTERS = 300, 8500  # Of a text file, at once.
 _LARGEST = 4_000_000
@@ -66,6 +66,11 @@ def _use(number, path, given):
     kind = project.kind_of(path)
     if kind == 'PICTURE':
         return ("you were given the picture itself; " if given else "") + "look at it with look, view REFERENCE, reference {:d}; compare_picture measures the model against it".format(number)
+    if kind == 'FILM':
+        return ("you were given six moments of it; " if given else "") + ("look at it with look, view REFERENCE, reference {:d}, and frame or moments. real_film puts the scene into it, cuts out who is in it, or "
+                                                                          "shows it on something; add_sound takes what is heard in it".format(number))
+    if kind == 'SOUND':
+        return "add_sound or add_music puts it into the film, with file {:d}; speak lets somebody say it".format(number)
     if _readable(path):
         return "read it with read_reference {:d}".format(number)
     if project.can_bring(kind):
@@ -87,7 +92,7 @@ def pictures(at):
     """The attached pictures a model was not given yet, as ``(what it is, base64 PNG)``, the first few of them."""
     taken = []
     for number, path in enumerate(all_of(at), 1):
-        if path in at.given or project.kind_of(path) != 'PICTURE' or len(taken) == _AT_ONCE:
+        if path in at.given or project.kind_of(path) not in {'PICTURE', 'FILM'} or len(taken) == _AT_ONCE:
             continue
         try:
             with desk.at(at):
@@ -98,6 +103,14 @@ def pictures(at):
             continue
         at.given.add(path)
     return taken
+
+
+def to_look_at():
+    """The last attached file that has something to see."""
+    fitting = [p for p in all_of() if project.kind_of(p) in {'PICTURE', 'FILM'}]
+    if not fitting:
+        raise ToolError("the person has not added a reference picture")
+    return fitting[-1]
 
 
 def path_of(which=None, kind=None):
@@ -127,8 +140,8 @@ def read(args):
     """The tool ``read_reference``."""
     path = path_of(args.get("reference"))
     name = one_line(os.path.basename(path))
-    if project.kind_of(path) == 'PICTURE':
-        raise ToolError("{:s} is a picture; use look with view REFERENCE".format(name))
+    if project.kind_of(path) in {'PICTURE', 'FILM'}:
+        raise ToolError("{:s} is a {:s}; use look with view REFERENCE".format(name, project.words_for(project.kind_of(path))))
     if not _readable(path):
         raise ToolError("{:s} cannot be read as text".format(name))
     if not os.path.isfile(path):

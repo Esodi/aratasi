@@ -27,7 +27,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, motion, state
-from . import effects, experts, face, feedback, filming, labels, meshes, mixing, plan, precision, repeating, skeleton, tools
+from . import effects, experts, face, feedback, filming, footage, labels, meshes, mixing, plan, precision, repeating, skeleton, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -970,6 +970,7 @@ class Check:
         found.update(self._still(now, new, altered))
         found.update(self._heard())
         found.update({("effect", title): text for title, text in effects.faults().items()})
+        found.update({("film", what): text for what, text in footage.faults().items()})
         if _FILM.search(self.request) and (new or altered) and bpy.context.scene.camera is None:
             found["film", ""] = "The request is for a film, but there is no camera, so nothing of it would be seen. Use film with the subject{:s}.".format(
                 "" if any(o.type == 'LIGHT' for o in bpy.context.scene.objects) else ", and set_lighting, because there is no light either")

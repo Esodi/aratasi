@@ -204,7 +204,19 @@ Where it ends:
   movement is changed later, the assistant is told which effect no longer fits it.
 - Glass is see-through in quick pictures too. Before, only the slow way of rendering showed what is behind a pane.
 - **Limits:** pieces break once and not again when they land. An explosion does not push other things over. Shots go into each other through
-  black or white only. Effects on real film are not there yet.
+  black or white only.
+
+### Real film
+
+- **Things in your own video or photo**: attach it and say what should be in it. aratasi finds out how the real camera moved, finds the
+  ground, and gives the scene a camera that moves alike. Things stay where they are put, are lit as brightly as the film, and throw their shadows
+  on the real ground; explosions and lamps shine on it. In tests with films whose truth is known, marks on the ground stayed within 6 cm.
+- **Green screen**: somebody filmed before a green or blue cloth is cut out and stands in the scene in their real height, with their voice.
+- **A film on a television**, phone or wall.
+- A film can also be attached as a reference: the assistant sees moments of it.
+- **Limits:** the test films were made with aratasi, not with a real camera, so try it with yours. Dark, blurred or plain films may not be
+  followed; it says so. People who walk in front of a thing in the film do not hide it. Nothing can be taken out of a film. Up to 20 seconds are taken unless you
+  ask for more.
 
 ### Landscapes
 
@@ -230,7 +242,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 64 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 65 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -447,6 +459,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sound.py              # speech, sounds, music, balance, timeline
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_mouth.py              # mouths that move with the words
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_effects.py            # breaking, explosions, magic, looks, titles
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_real_film.py          # things in a real video, green screen, film on a television
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_filming.py            # cameras that move, cuts, moods and living light
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles

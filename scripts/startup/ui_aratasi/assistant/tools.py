@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -51,6 +51,8 @@ def _list(items):
 
 _NAMES = _list(_TEXT)
 _POINTS = _list(_THREE)
+_PLACE = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+_PLACES = _list(_PLACE)
 _ELEMENT = _choice('VERT', 'EDGE', 'FACE')
 _FREE = {"type": "object"}  # Arguments that depend on the command or node, checked where they are used.
 
@@ -345,6 +347,17 @@ TOOLS = [
      "parameters": _object({
          "kind": _choice(*picture.KINDS), "look": _choice(*picture.LOOKS), "text": _TEXT, "place": _choice(*picture.PLACES), "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER,
          "size": _NUMBER, "color": _COLOR, "remove": {"type": "boolean"}})},
+    {"name": "real_film", "description": (
+        "Real film or a photograph together with what is made here. INTO_FILM puts the scene into file: it finds out how the real camera moved, makes one that moves alike, a ground at z 0 "
+        "that takes shadows, and shows the film behind. camera_height is how high the real camera was (1.6 is held in the hand), known two places on the ground and the metres between them; "
+        "if the ground is wrong give ground, three or more places on it; if the camera stands still, horizon from the top, 0 to 1. start and seconds choose a part. WHERE tells where places of "
+        "the picture are in the scene, on the ground or height above it, or where names are seen. STAND_IN makes names, simple shapes put where a wall or table is in the film, unseen but "
+        "hiding what is behind them. CUT_OUT takes somebody filmed before a green or blue cloth and stands them in the scene, height metres tall at location. ON_SCREEN lets file run on the "
+        "flat side of names, such as a television. Places are [from the left, from the top], each 0 to 1. remove undoes it."),
+     "parameters": _object({
+         "kind": _choice(*footage.KINDS), "file": _TEXT, "names": _NAMES, "name": _TEXT, "start": _NUMBER, "seconds": _NUMBER, "first_frame": _INTEGER, "frame": _INTEGER,
+         "camera": _choice('MOVES', 'STILL'), "camera_height": _NUMBER, "lens": _NUMBER, "horizon": _NUMBER, "ground": _PLACES, "known": _object({"a": _PLACE, "b": _PLACE, "metres": _NUMBER}, ["a", "b", "metres"]),
+         "places": _PLACES, "height": _NUMBER, "location": _VECTOR, "color": _COLOR, "brightness": _NUMBER, "sound": {"type": "boolean"}, "remove": {"type": "boolean"}}, ["kind"])},
     {"name": "timeline", "description": (
         "What happens in the film and at which frame, measured: who begins to move and stops, what lands, every step, act, cut, flash, spoken word, sound and beat. Read it before you "
         "set one thing to another, such as a gesture to a word, a cut to a beat, or a sound to a blow, and to check that they meet. names limits it to some things."),
@@ -411,7 +424,7 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
-        "are straight-on views without perspective; REFERENCE is a picture the person attached (reference: its number or name). style SOLID shows only the "
+        "are straight-on views without perspective; REFERENCE is a picture, film or page the person attached (reference: its number or name; of a film, frame or moments). style SOLID shows only the "
         "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
@@ -572,7 +585,7 @@ def needs_approval(name, ask_first, arguments=None):
         return True
     if name == "bring_file" and files.asks(arguments) or name == "use_textures" and dressing.asks(arguments) or name == "add_label" and dressing.asks({"files": [arguments.get("file") or ""]}):
         return True
-    if name in {"speak", "add_sound", "add_music"} and sounds.asks(arguments):
+    if name in {"speak", "add_sound", "add_music"} and sounds.asks(arguments) or name == "real_film" and footage.asks(arguments):
         return True
     if name == "bake_textures" and baking.asks(arguments):
         return True
@@ -788,7 +801,7 @@ def _get_scene(args):
     lines.append("render: {:s} {:d}x{:d} at {:d}%".format(
         scene.render.engine, scene.render.resolution_x, scene.render.resolution_y,
         scene.render.resolution_percentage))
-    lines += effects.listing() + mixing.listing()
+    lines += footage.listing() + effects.listing() + mixing.listing()
     return "\n".join(lines)
 
 
@@ -1276,6 +1289,7 @@ def _set_camera(args):
     if cut:
         raise ToolError("this film has {:d} shot{:s} with cameras of their own: {:s}. Call film with the first_frame and seconds of a shot to replace it, or film with remove to take them away, "
                         "then set_camera".format(len(cut), "" if len(cut) == 1 else "s", ", ".join("{:s} (frame {:d} to {:d})".format(one_line(c.name), a, b) for a, b, c in cut[:12])))
+    footage.refuse("another place for it")
     camera = lighting.add_framing_camera(context)
     if "location" in args:
         camera.location = _vector(args["location"], "location")
@@ -1414,7 +1428,7 @@ _RUN = {
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
-    "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "effect": alive.with_layers(effects.effect), "picture_effect": picture.picture_effect, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
+    "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "effect": alive.with_layers(effects.effect), "picture_effect": picture.picture_effect, "real_film": footage.real_film, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -1432,7 +1446,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1473,7 +1487,7 @@ def without_script(code):
 
 # What is given in percent.
 _PERCENT = {"small_motion": ("strength",), "move_light": ("strength",), "simulate": ("strength",), "add_sound": ("strength", "volume"), "add_music": ("volume",),
-            "speak": ("volume", "speed"), "film": ("blur", "shake"), "effect": ("strength",), "picture_effect": ("strength",)}
+            "speak": ("volume", "speed"), "film": ("blur", "shake"), "effect": ("strength",), "picture_effect": ("strength",), "real_film": ("brightness",)}
 
 
 def prepare(name, arguments):
@@ -1543,7 +1557,7 @@ def prepare(name, arguments):
     return arguments, ignored
 
 
-_TAKES_MANY = {"effect", "timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
+_TAKES_MANY = {"effect", "real_film", "timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
 _MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
@@ -1626,6 +1640,14 @@ def execute(name, arguments):
         traceback.print_exc()
         return failed("{:s}: {!s}".format(type(ex).__name__, ex), True)
     text, image = result if isinstance(result, tuple) else (result, None)
+    if name not in READ_ONLY:
+        try:
+            length = bpy.context.scene.frame_end
+            footage.follow()
+            if bpy.context.scene.frame_end < length:
+                text = text.rstrip(". ") + ". The real film ends at frame {:d}, so the film stays as long as that".format(bpy.context.scene.frame_end)
+        except Exception:
+            traceback.print_exc()
     if name not in READ_ONLY and name not in {"speak", "add_sound", "add_music"}:
         text += mixing.touched()
     measured = ""
@@ -1682,6 +1704,8 @@ def describe(name, arguments):
         "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "timeline": "Looking at what happens when", "speak": "Taking speech out of" if args.get("remove") else "Speaking", "add_sound": "Taking out a sound" if args.get("remove") else "Adding a sound",
         "add_music": "Taking the music out" if args.get("remove") else "Composing music",
+        "real_film": {'INTO_FILM': "Taking the scene out of the film" if args.get("remove") else "Putting the scene into the film", 'WHERE': "Measuring in the film", 'STAND_IN': "Letting shapes stand for things in the film:",
+                      'CUT_OUT': "Cutting out who is in the film", 'ON_SCREEN': "Showing the film on"}.get(args.get("kind"), "Working with real film"),
         "effect": "Taking an effect away" if args.get("remove") else _EFFECT_WORDS.get(args.get("kind"), "Making an effect"),
         "picture_effect": "Taking something off the picture" if args.get("remove") else "Working on the picture", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
@@ -1700,7 +1724,7 @@ def describe(name, arguments):
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
-    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect"}:
+    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect", "real_film"}:
         names = args.get("names", [])
         target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
     else:
@@ -1721,6 +1745,8 @@ def describe(name, arguments):
     if name == "picture_effect" and args.get("kind"):
         text += " ({:s}{:s})".format(one_line(args["kind"]).lower().replace("_", " "), ": " + one_line(args.get("look") or args.get("text") or "")[:60].lower() if args.get("look") else
                                      ": " + one_line(args["text"])[:60] if args.get("text") else "")
+    if name == "real_film" and args.get("file"):
+        text += " ({:s})".format(one_line(args["file"])[:60])
     if name == "weather" and args.get("kind"):
         text += " ({:s})".format(one_line(args["kind"]).lower())
     if name == "use_textures" and isinstance(args.get("files"), list):

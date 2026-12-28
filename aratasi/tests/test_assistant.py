@@ -428,6 +428,7 @@ def every_tool():
         ("add_music", {"mood": "CALM", "seconds": 3}),
         ("effect", {"kind": "SPARKS", "at": [5, 5, 1], "seconds": 1}),
         ("picture_effect", {"kind": "VIGNETTE", "strength": 30}),
+        ("real_film", {"kind": "ON_SCREEN", "file": "wall_diff.png", "names": ["Cube"]}),
         ("timeline", {}),
     )
     if sys.platform == "win32":

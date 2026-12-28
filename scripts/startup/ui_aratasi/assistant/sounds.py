@@ -199,8 +199,8 @@ def _size(thing):
 
 def _file(text):
     path = files._attached(text) or files._entry(text).path
-    if project.kind_of(path) != 'SOUND':
-        raise ToolError("{:s} is no sound. WAV, MP3, OGG and FLAC can be used".format(one_line(os.path.basename(path))))
+    if project.kind_of(path) not in {'SOUND', 'FILM'}:
+        raise ToolError("{:s} is no sound. WAV, MP3, OGG and FLAC can be used, and films for what is heard in them".format(one_line(os.path.basename(path))))
     return path
 
 

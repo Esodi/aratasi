@@ -25,7 +25,7 @@ import numpy
 from mathutils import Euler, Vector
 
 from .. import copies, desk, lighting, materials, motion
-from . import acting, breaking, bursts, commands, effects, picture, precision, skeleton
+from . import acting, breaking, bursts, commands, effects, footage, picture, precision, skeleton
 from .base import ToolError, figure, find, one_line, touch
 
 _LINES = 10  # Changed things told one by one.
@@ -510,6 +510,9 @@ def _wanted(name, args, before, new):
     elif name == "picture_effect" and not args.get("remove"):
         found.append(Expected("the picture", "has the effect", args["kind"], lambda: next((r["kind"] for r in reversed(picture.listed()) if r["kind"] == args["kind"]), "none")))
         found.append(Expected("the picture", "effects are switched on", True, lambda: bpy.context.scene.render.use_compositing))
+    elif name == "real_film" and args["kind"] == 'INTO_FILM' and not args.get("remove"):
+        found.append(Expected("the scene", "is in the film", True, lambda: footage.known() is not None and not footage.faults()))
+        found.append(Expected("the picture", "effects are switched on", True, lambda: bpy.context.scene.render.use_compositing))
     elif name == "move_light" and args.get("name") and args.get("strength", 100):
         def lives(lamp=args["name"]):
             obj = _obj(lamp)
@@ -757,7 +760,7 @@ class Watch:
                 one_line(self.args["name"])))
         text = "MEASURED{:s}: ".format(", all {:d} values as expected".format(len(wanted)) if wanted and not wrong else "")
         text += "\n- " + "\n- ".join(told) if told else \
-            "it is in the film; no object was changed." if self.name in {"speak", "add_sound", "add_music", "effect", "picture_effect"} else \
+            "it is in the film; no object was changed." if self.name in {"speak", "add_sound", "add_music", "effect", "picture_effect", "real_film"} else \
             "no object changed its place, size, shape, material, modifiers or movement."
         same = [n for n in after if n in self.before and moved(self.before[n], after[n])]
         for name, other, gap in lost_footing(self.before, after, same)[:6]:

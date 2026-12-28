@@ -31,7 +31,8 @@ LOOKS = {
     'OLD_FILM': (0.22, 0.95, (1.2, 1.0, 0.72), (0.012, 0.008, 0.004)), 'NIGHT': (0.5, 1.1, (0.42, 0.6, 1.0), (0, 0, 0)),
     'HORROR': (0.42, 1.22, (0.78, 1.0, 0.82), (-0.003, 0, -0.002)), 'DREAM': (1.1, 0.86, (1.1, 1.0, 1.06), (0.01, 0.006, 0.012)),
     'FADED': (0.72, 0.9, (1.0, 1.0, 1.02), (0.022, 0.02, 0.024)), 'VIVID': (1.38, 1.1, (1.06, 1.06, 1.06), (0, 0, 0))}
-_ORDER = ('LENS', 'GLOW', 'LOOK', 'VIGNETTE', 'GRAIN', 'FADE_IN', 'FADE_OUT', 'DIP', 'BARS')
+_ORDER = ('FILM', 'LENS',  # FILM is a real film behind the scene, see footage.py.
+          'GLOW', 'LOOK', 'VIGNETTE', 'GRAIN', 'FADE_IN', 'FADE_OUT', 'DIP', 'BARS')
 _SAYS = {
     'GLOW': "bright things glow", 'VIGNETTE': "the corners are darker", 'GRAIN': "it has the grain of film", 'LENS': "colours part a little at the edges, as in an old lens",
     'BARS': "it has the bars of a wide cinema film", 'FADE_IN': "it comes out of {color}", 'FADE_OUT': "it goes into {color}", 'DIP': "it goes through {color}"}
@@ -86,7 +87,10 @@ def _group():
 def _put_in(tree):
     """Our group right in front of the end of the picture's nodes."""
     from . import nodes
+    fresh = bpy.context.scene.compositing_node_group is None
     outer, _name = nodes._tree('COMPOSITOR', "")
+    if fresh:
+        outer["aratasi_made"] = True
     ours = next((node for node in outer.nodes if node.type == 'GROUP' and node.node_tree == tree), None)
     if ours is not None:
         _join_writing(outer, ours)
@@ -133,6 +137,10 @@ def _take_out():
         _join_writing(outer, node)
         outer.nodes.remove(node)
     bpy.data.node_groups.remove(tree)
+    if outer is not None and "aratasi_made" in outer and all(node.type in {'R_LAYERS', 'GROUP_OUTPUT'} for node in outer.nodes):
+        scene.compositing_node_group = None  # It was only there for this.
+        if not outer.users:
+            bpy.data.node_groups.remove(outer)
 
 
 def _share(w, frame, row, *, soft=0.25):
@@ -166,7 +174,9 @@ def build():
     light = 2.0 ** -scene.view_settings.exposure  # A dark scene is made brighter afterwards.
     for kind in _ORDER:
         for number, row in enumerate(row for row in rows if row["kind"] == kind):
-            if kind == 'GLOW':
+            if kind == 'FILM':
+                image = _over_film(w, image, light)
+            elif kind == 'GLOW':
                 node = w.node('CompositorNodeGlare', (("Image", image), ("Type", 'Bloom'), ("Quality", 'High'), ("Threshold", 1.0 * light), ("Smoothness", 0.5), ("Clamp", True),
                                                       ("Maximum", 12.0 * light), ("Size", 0.55)))
                 tree.links.new(w.math('MULTIPLY', _share(w, frame, row), 1.3), node.inputs["Strength"])
@@ -215,6 +225,18 @@ def build():
     if TITLES in bpy.data.scenes:
         image = w.node('CompositorNodeAlphaOver', (("Background", image), ("Foreground", given.outputs["Writing"]))).outputs[0]
     w.node('NodeGroupOutput', ((0, image),))
+
+
+def _over_film(w, image, light):
+    """The scene in front of a real film, as large as the picture."""
+    from . import footage
+    row = footage.known()
+    if row["photo"]:
+        film = w.node('CompositorNodeImage', image=bpy.data.images.load(row["file"], check_existing=True))
+    else:
+        film = w.node('CompositorNodeMovieClip', clip=bpy.data.movieclips[row["clip"]])
+    fit = w.node('CompositorNodeScale', (("Image", film.outputs["Image"]), ("Type", 'Render Size'), ("Frame Type", 'Stretch')))
+    return w.node('CompositorNodeAlphaOver', (("Background", w.scaled(fit.outputs[0], light)), ("Foreground", image))).outputs[0]
 
 
 # -----------------------------------------------------------------------------
@@ -360,7 +382,7 @@ def picture_effect(args):
     scene, rows, kind = bpy.context.scene, listed(), args.get("kind")
     first, rate = args.get("first_frame"), bursts.rate()
     if args.get("remove"):
-        gone = [row for row in rows if (not kind or row["kind"] == kind) and (first is None or abs(row.get("first", first) - first) < 1)]
+        gone = [row for row in rows if row["kind"] != 'FILM' and (not kind or row["kind"] == kind) and (first is None or abs(row.get("first", first) - first) < 1)]
         if not gone:
             raise ToolError("there is no such effect on the picture. There {:s}".format("are " + ", ".join(told(row) for row in rows) if rows else "is none at all"))
         keep([row for row in rows if row not in gone])
@@ -440,5 +462,7 @@ def told(row):
         return "{!r} stands {:s}{:s}".format(one_line(row["text"])[:60], {'MIDDLE': "in the middle", 'TOP': "at the top", 'BOTTOM': "at the bottom"}[row["place"]], span)
     if kind == 'SUBTITLES':
         return "subtitles show what is said"
+    if kind == 'FILM':
+        return "the scene stands in a real film"
     text = _SAYS[kind].format(color=_name_of(row.get("color", (0, 0, 0))))
     return "{:s}{:s}{:s}".format(text, " ({:.0f} %)".format(row["strength"]) if kind in {'GLOW', 'VIGNETTE', 'GRAIN', 'LENS'} else "", span)

@@ -147,6 +147,9 @@
 - Effects: things break into pieces like glass, clay, stone, wood or metal when they land or are struck; explosions, sparks, smoke, fireworks;
   beams, lightning, shields, portals and holograms; people that dissolve or appear.
 - For the finished picture: glow, looks, dark corners, grain, cinema bars, fades, titles, and subtitles of what is spoken.
+- Real film: put things into your own video or photo, with a camera that moves like the real one, the right light, and shadows on the real
+  ground. Cut somebody out of a green screen, or let a film run on a television.
+- Films can be attached to a conversation, and the assistant sees moments of them.
 - Glass is see-through in quick pictures too.
 - When a person is deleted, their eyes and hair go with them.
 - The assistant can read a timeline of what happens at which frame, and sets sounds, gestures and cuts to it.
