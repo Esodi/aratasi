@@ -1,0 +1,8 @@
+aratasi is not yet signed with Apple, so macOS stops it the first time.
+
+1. Drag aratasi to Applications.
+2. Open it. macOS says it cannot check it: press Done.
+3. Open System Settings, then Privacy & Security, scroll down and press Open Anyway.
+4. Press Open.
+
+You only do this once. aratasi needs a Mac with Apple silicon (M1 or newer).

@@ -483,6 +483,8 @@ def main():
     app_icon(256).save(png_dir / "app_icon_256.png")
     file_icon(256).save(png_dir / "file_icon_256.png")
     save_ico(png_dir / "aratasi.ico", app_icon)
+    # The macOS icon, each size drawn for itself.
+    app_icon(1024).save(png_dir / "aratasi.icns", append_images=[app_icon(s) for s in (16, 32, 64, 128, 256, 512)])
 
     if not args.install:
         return
