@@ -564,6 +564,7 @@ def weather(args):
         whole = max(float(up.mean()), 0.02) if kind in FALLS else most  # What falls from above lies on what looks up.
         how["level"] = _level(scores, soft, amount / 100 * whole)
         share = _share(scores, how["level"], soft)
+        how["covers"] = round(100 * float(share.mean()), 1)
         found, left = painting.own_materials(obj, strange)
         if not found:
             raise ToolError("{:s} has no ordinary surface that something could lie on ({:s})".format(one_line(obj.name), ", ".join(left)))

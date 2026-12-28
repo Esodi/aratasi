@@ -50,9 +50,8 @@ def _use_tool(name):
 
 
 def _has_pictures():
-    """Whether some material in use shows more than one colour: a texture, a label, or what time left on a thing."""
-    return any(material.users > material.use_fake_user and material.node_tree is not None and any(node.type == 'TEX_IMAGE' and node.image is not None for node in material.node_tree.nodes)
-               for material in bpy.data.materials)
+    """Whether some material in use shows more than one colour."""
+    return any(material.users > material.use_fake_user and materials.has_pictures(material) for material in bpy.data.materials)
 
 
 def _show_surfaces(context, shading, stage):

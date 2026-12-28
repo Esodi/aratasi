@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Vector
 
-from .. import copies, lighting, motion, quality, stages
+from .. import copies, lighting, materials, motion, quality, stages
 from .base import ToolError, find, one_line, vector
 
 _DIRECTIONS = {
@@ -155,6 +155,45 @@ def _kept():
         bpy.data.cameras.remove(data)
         for owner, name, value in kept:
             setattr(owner, name, value)
+
+
+def _seen():
+    return [obj for obj in bpy.context.view_layer.objects if obj.type in _SEEN and obj.visible_get()]
+
+
+def _textured(objects):
+    """Whether something on these can only be seen with their real surfaces."""
+    return any(materials.has_pictures(slot.material) for obj in objects for part in (obj, *obj.children_recursive) for slot in part.material_slots)
+
+
+@contextlib.contextmanager
+def _even_light():
+    """Only for a picture to judge by: even light, whatever the scene is lit like, so that a night does not hide the work."""
+    scene = bpy.context.scene
+    lamps = [obj for obj in scene.objects if obj.type == 'LIGHT' and not obj.hide_render]
+    around = [obj for obj in scene.objects if obj.get(lighting.AROUND) == "FOG" and not obj.hide_render]
+    before, world = scene.world, bpy.data.worlds.new("Assistant light")
+    world.use_nodes = True
+    ground = next(node for node in world.node_tree.nodes if node.type == 'BACKGROUND')
+    ground.inputs["Color"].default_value, ground.inputs["Strength"].default_value = (0.75, 0.78, 0.82, 1.0), 0.5
+    lamp = bpy.data.objects.new("Assistant lamp", bpy.data.lights.new("Assistant lamp", 'SUN'))
+    lamp.data.energy, lamp.data.angle, lamp.data.specular_factor = 2.6, 0.5, 0.3
+    exposure, scene.view_settings.exposure = scene.view_settings.exposure, 0.0
+    try:
+        for obj in lamps + around:
+            obj.hide_render = True
+        scene.world = world
+        scene.collection.objects.link(lamp)
+        yield lamp
+    finally:
+        scene.view_settings.exposure = exposure
+        scene.world = before
+        bpy.data.worlds.remove(world)
+        light = lamp.data
+        bpy.data.objects.remove(lamp)
+        bpy.data.lights.remove(light)
+        for obj in lamps + around:
+            obj.hide_render = False
 
 
 def _aim(camera, direction, centre, span, size):
@@ -305,8 +344,10 @@ def look(args):
     view = args.get("view", "CAMERA")
     if view == "REFERENCE":
         return _reference(args.get("reference"))
-    style = args.get("style") or ("RENDERED" if view == "CAMERA" else "SOLID")
     focus = find(args["focus"]) if args.get("focus") else None
+    # In the quick style rust and labels would be missing, and whoever looks would think that they are.
+    surfaces = not args.get("style") and view != "CAMERA" and _textured([focus] if focus else _seen())
+    style = args.get("style") or ("RENDERED" if view == "CAMERA" or surfaces else "SOLID")
     # A close look: around a point, or so many metres across.
     around = vector(args["around"], "around") if "around" in args else None
     width = args.get("width")
@@ -341,6 +382,8 @@ def look(args):
             with _lit(style == "RENDERED") as dark:
                 _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide, high)
     words = "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
+    if surfaces:
+        words += ", with its textures (style SOLID shows the form alone)"
     if style != "WIREFRAME" and dark:
         words += ". Nothing lights the scene yet, so a lamp was held up for this picture only; set_lighting or add_light gives it real light"
     return words + (", as a wireframe" if style == "WIREFRAME" else ""), _encoded(path)
@@ -404,18 +447,26 @@ def sheet(names):
     fits = [_fit(corners, Vector(_DIRECTIONS[view]).normalized(), wide / high) for view in SHEET]
     span = max(across for _centre, across in fits)  # The same for all four, so that they can be compared.
     whole = np.ones((high * 2 + 4, wide * 2 + 4, 4), dtype=np.float32)
+    real = _textured(objects)
     with _kept() as camera:
         shading = bpy.context.scene.display.shading
         shading.light, shading.color_type, shading.show_cavity, shading.cavity_type = 'STUDIO', 'MATERIAL', True, 'BOTH'
         for i, view in enumerate(SHEET):
             _aim(camera, Vector(_DIRECTIONS[view]).normalized(), fits[i][0], span, size)
-            path = _taken(os.path.join(bpy.app.tempdir, "assistant_sheet_{:d}.png".format(i)), 'BLENDER_WORKBENCH', wide, high)
+            path = os.path.join(bpy.app.tempdir, "assistant_sheet_{:d}.png".format(i))
+            if real and view in {"FRONT", "CORNER"}:
+                with _even_light() as lamp:
+                    bpy.context.view_layer.update()
+                    lamp.matrix_world = camera.matrix_world @ Euler((-0.6, -0.5, 0.0)).to_matrix().to_4x4()
+                    path = _taken(path, 'BLENDER_EEVEE', wide, high)
+            else:
+                path = _taken(path, 'BLENDER_WORKBENCH', wide, high)
             top, left = (i // 2) * (high + 4), (i % 2) * (wide + 4)
             whole[top:top + high, left:left + wide] = pixels(path)
     whole[:, :, 3] = 1
     return ("PICTURE of the result, {:.3g} m across each: top left from the FRONT, top right from the RIGHT, bottom left from the TOP, "
-            "bottom right from the CORNER. Look for what the numbers do not say: is it recognisable, does anything look wrong?".format(
-                span)), encoded(whole)
+            "bottom right from the CORNER.{:s} Look for what the numbers do not say: is it recognisable, does anything look wrong?".format(
+                span, " FRONT and CORNER show its textures, the other two only its form." if real else "")), encoded(whole)
 
 
 def _outline(rows, name):

@@ -403,6 +403,20 @@ def known(mesh):
         return {}
 
 
+def told(obj):
+    """What lies on a thing, in words: labels, and what time left."""
+    from . import aging
+    if obj is None or obj.type != 'MESH':
+        return ""
+    over = {}
+    for slot in obj.material_slots:
+        for kind, how in aging.layers_of(slot.material).items():
+            over[kind] = how.get("covers") if isinstance(how, dict) else None
+    words = ["{:s}{:s}".format(kind.lower(), " on {:.0f} % of it".format(much) if isinstance(much, (int, float)) else "") for kind, much in over.items()]
+    words += ["label {:s}, {:.3g} m wide, {:s}".format(name.removeprefix("Label "), how.get("width", 0), how.get("looks", "a picture")) for name, how in known(obj.data).items()]
+    return ", ".join(words)
+
+
 def keep(obj):
     """The labels on a thing: what it takes to put them on another material."""
     found = {}
@@ -447,6 +461,8 @@ def add_label(args):
         if not _take_off(obj, attribute):
             raise ToolError("there is no label {!r} on {:s}; there are: {:s}".format(label, one_line(obj.name), ", ".join(n[6:] for n in known(obj.data)) or "none"))
         return "took the label {:s} off {:s}".format(label, one_line(obj.name))
+    if not args.get("file") and not args.get("text") and args.get("label"):
+        args = {**args, "text": args["label"]}  # What it is called is what is written on it.
     if bool(args.get("file")) == bool(args.get("text")):
         raise ToolError("give either file, a picture, or text, what is written on it")
     if not args.get("width", 0) > 0:
@@ -499,9 +515,10 @@ def add_label(args):
     rough, strength = float(np.clip(args.get("roughness", 0.45), 0, 1)), float(np.clip(args.get("strength", 100), 0, 100)) / 100
     for material in found:
         _on_material(material, attribute, image, rough, strength)
+    looks = "a picture" if path else "letters {:s} on {:s}".format(str(args.get("color") or "#1C1C1E"), "a label of " + str(args["background"]) if args.get("background") else "the bare surface")
     names, gaps = known(obj.data), printed and share > 0.7 and _framed(places[well])
     names[attribute] = {"width": width, "height": height, "middle": [round(float(v), 5) for v in middle], "share": round(share, 3), "stretched": round(stretched, 3),
-                        "lies": 1.0 if gaps else round(share, 3)}
+                        "lies": 1.0 if gaps else round(share, 3), "looks": looks}
     obj.data[_KNOWN] = json.dumps(names)
     obj.data.update()
     text = "label {:s} on {:s}: {:.4g} x {:.4g} m around {!s}, looking to {!s}. ".format(label, one_line(obj.name), width, height, rounded(middle.tolist()), rounded(normal.tolist()))
@@ -513,6 +530,8 @@ def add_label(args):
         text += ". WARNING: the surface is folded there and the label looks torn; choose a flatter place, or a smaller width"
     elif bend > 50:
         text += ". NOTE: it goes over an edge of {:.0f} degrees".format(bend)
+    if not path:
+        text += ". It has {:s}{:s}".format(looks, "" if args.get("background") else "; for a label or sticker of a colour behind them, give background")
     others = sum(other.data is obj.data for other in bpy.data.objects) - 1
     if others:
         text += ". {:d} more of the same shape have it too".format(others)

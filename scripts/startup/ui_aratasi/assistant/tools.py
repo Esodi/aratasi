@@ -362,8 +362,8 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
-        "are straight-on views without perspective; REFERENCE is a picture the person attached (reference: its number or name). style SOLID shows "
-        "form, RENDERED shows materials and light, WIREFRAME shows the mesh. focus frames one object; around (a "
+        "are straight-on views without perspective; REFERENCE is a picture the person attached (reference: its number or name). style SOLID shows only the "
+        "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
@@ -832,6 +832,8 @@ def _add_object(args):
         obj.location = location
         if shape in {'SPHERE', 'ICOSPHERE', 'TORUS'}:
             bpy.ops.object.shade_smooth()
+        elif shape in {'CYLINDER', 'CONE'}:  # Round around, with a sharp edge at the ends.
+            bpy.ops.object.shade_smooth_by_angle(angle=math.radians(35))
     if "size" in args:
         _resize(obj, args["size"])
     if "rotation" in args:

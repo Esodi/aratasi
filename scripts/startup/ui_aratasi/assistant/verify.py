@@ -27,7 +27,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, motion, state
-from . import experts, feedback, meshes, plan, precision, repeating, tools
+from . import experts, feedback, labels, meshes, plan, precision, repeating, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -940,6 +940,8 @@ class Check:
             else:
                 line += "{:s} at {!s}".format(obj.type.lower(), rounded(item["at"]))
             line += "; material " + _listed(item["materials"], 2) if item["materials"] else ""
+            over = labels.told(bpy.context.scene.objects.get(name))
+            line += "; on it: " + over if over else ""
             line += "; moves from frame {:d} to {:d}".format(item["poses"][0], item["poses"][-1]) if len(item["poses"]) > 1 else ""
             old = self.before.get(name) if self.before else None
             if old and feedback.moved(old, now[name]):

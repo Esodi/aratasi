@@ -157,6 +157,12 @@ def assign(obj, material):
             materials[index] = material
 
 
+def has_pictures(material):
+    """Whether a material shows more than one colour: a texture, a label, or what time left on a thing."""
+    return material is not None and material.node_tree is not None and any(
+        node.type == 'TEX_IMAGE' and node.image is not None for node in material.node_tree.nodes)
+
+
 def own_socket(material, name, plain=True):
     """
     The input that holds a plain value of a material, such as its Base Color, or ``None`` if a texture decides it. It is looked for under

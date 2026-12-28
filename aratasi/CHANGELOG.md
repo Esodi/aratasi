@@ -55,6 +55,8 @@
   sculpture.
 - Painting by hand goes over wood, bricks and other patterns, and under rust and labels. It used to replace the pattern by one colour.
 - The scene shows textures, labels and rust while you build. It used to show one colour for each material until you came to Light.
+- The assistant sees textures, labels and rust in the pictures it judges its work by, and the check at the end names them. Cylinders and
+  cones it adds are round, no longer faceted.
 - A frame with swinging hair is worked out four times as fast, and what the assistant looks at is ready three times as fast.
 - Door frames in front and back walls stand in the wall. They had stood in the middle of the room.
 - A camera inside a room no longer shows a black picture when it is very near to something.

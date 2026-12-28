@@ -111,6 +111,16 @@ def seen(obj, socket, side=256):
     return np.concatenate(places), np.concatenate(looks), np.concatenate(found)
 
 
+def decoded(picture):
+    """A picture of the assistant as rows from the top."""
+    import base64
+    from ui_aratasi.assistant import views
+    path = os.path.join(bpy.app.tempdir, "decoded.png")
+    with open(path, "wb") as handle:
+        handle.write(base64.b64decode(picture))
+    return np.array(views.pixels(path))
+
+
 def save(folder, name, values):
     os.makedirs(folder, exist_ok=True)
     high, wide = values.shape[:2]
@@ -410,6 +420,32 @@ def stickers():
     run("add_label", name="Bottle", label="check", remove=True)
     check("a label comes off without a trace", not [k for k in bottle.data.attributes.keys() if k.startswith("Label")] and not [n for n in bottle.active_material.node_tree.nodes if "aratasi_label" in n]
           and not aging.lowest(bottle.active_material).inputs["Color"].is_linked)
+    # The assistant sees and is told what it put on.
+    from ui_aratasi.assistant import tools, views
+    drum = "Seen drum"
+    run("add_object", shape="CYLINDER", name=drum, size=[0.6, 0.6, 0.88], location=[5, 0, 0.44])
+    barrel = bpy.data.objects[drum]
+    round_ = {bool(p.use_smooth) for p in barrel.data.polygons}
+    sharp = sum(e.use_edge_sharp for e in barrel.data.edges)
+    check("a drum is round, with sharp ends", round_ == {True} and sharp == 96, (round_, sharp))
+    text = run("add_label", name=drum, label="OIL", side="FRONT", width=0.3, color="#FFFF00")
+    check("what it is called is written on it, and that nothing is behind it is said", "letters #FFFF00 on the bare surface" in text and "give background" in text, text)
+    run("add_label", name=drum, text="OIL", side="FRONT", width=0.3, color="#101010", background="#F2C230")
+    run("weather", names=[drum], kind="RUST", amount=25)
+    told = labels.told(barrel)
+    check("what lies on it is told", "rust on 25 % of it" in told and "label OIL, 0.3 m wide, letters #101010 on a label of #F2C230" in told, told)
+    kept = bpy.context.scene.world, len(bpy.data.worlds), len(bpy.data.lights), len(bpy.data.objects), bpy.context.scene.render.engine
+    for style, wanted in ((None, True), ("SOLID", False)):
+        words, picture, failed = tools.run("look", {"view": "FRONT", "focus": drum, **({"style": style} if style else {})})
+        rows = decoded(picture)
+        yellow = float(((rows[..., 0] > 0.55) & (rows[..., 1] > 0.4) & (rows[..., 2] < 0.45)).mean())
+        check("a look {:s} the sticker".format("shows" if wanted else "for the form leaves out"), not failed and (yellow > 0.01) == wanted and ("with its textures" in words) == wanted, (words, yellow))
+    words, picture = views.sheet([drum])
+    rows = decoded(picture)
+    yellow = [float(((part[..., 0] > 0.55) & (part[..., 1] > 0.4) & (part[..., 2] < 0.45)).mean()) for part in (rows[:384, :512], rows[:384, 516:], rows[388:, :512], rows[388:, 516:])]
+    check("so does the picture after each turn", yellow[0] > 0.003 and yellow[3] > 0.001 and yellow[1] < 1e-4 and "show its textures" in words, (yellow, words))
+    check("and leaves the scene as it was", kept == (bpy.context.scene.world, len(bpy.data.worlds), len(bpy.data.lights), len(bpy.data.objects), bpy.context.scene.render.engine))
+    run("delete_objects", names=[drum])
     # The studio paints under the label, on a layout of its own.
     from ui_aratasi import materials
     run("set_material", names=["Box"], color="#336699", roughness=0.5, metallic=0.0)
