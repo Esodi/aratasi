@@ -119,6 +119,7 @@ def _rough(faces, much, wide, fine):
     points = points[first]
     triangles = back.ravel()[np.array(triangles)]
     triangles = triangles[(triangles[:, 0] != triangles[:, 1]) & (triangles[:, 1] != triangles[:, 2]) & (triangles[:, 0] != triangles[:, 2])]
+    noise.seed_set(7)  # Or it would come from the clock, and the same thing break in another way each time.
     points = points + much * np.array([noise.turbulence_vector(Vector(p / wide), 3, False)[:] for p in points])
     return points, triangles
 

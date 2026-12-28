@@ -163,6 +163,7 @@ def a_forgetful_one():
     sent = received[0]
     total = adapt.tokens(json.dumps(sent["tools"])) + sum(map(adapt.size, sent["messages"]))
     check("a long conversation is sent short enough", total < sent["options"]["num_ctx"] - 4000, total)
+    check("half of the memory is left for the work", adapt.tokens(json.dumps(sent["tools"])) < sent["options"]["num_ctx"] * 0.45, adapt.tokens(json.dumps(sent["tools"])))
     check("with the request in it", any("Add a box called Box" in m["content"] for m in sent["messages"] if m["role"] == "user"))
     check("and the work is done", "Box" in bpy.data.objects and not errors(session), session.log)
 
@@ -173,6 +174,27 @@ def a_forgetful_one():
     check("so is one without tools", "cannot use tools" in errors(talk(ollama("mute"), "go"))[-1] and not received)
     talk(ollama("mid"), "hello", local("Hello."))
     check("one in between gets what it can take", received[0]["options"]["num_ctx"] == 20000, received[0]["options"])
+    check("and still has room to work", adapt.tokens(json.dumps(received[0]["tools"])) < 8000, adapt.tokens(json.dumps(received[0]["tools"])))
+
+    # Not every tool is described in full to a small model, but it can use each of them.
+    def in_full(sent):
+        return {tool["function"]["name"] for tool in sent["tools"] if tool["function"]["parameters"]["properties"]}
+    common.new_file()
+    provider = ollama()
+    session = talk(provider, "Put a box there. <skill>First furnish, then act.</skill>", local(calls=[cube("There")]), local("Done."))
+    names = {tool["function"]["name"] for tool in received[0]["tools"]}
+    check("it knows of every tool", names == {tool["name"] for tool in tools.TOOLS})
+    check("in full are those the work needs", {"add_object", "get_scene", "furnish", "act"} <= in_full(received[0]) and "landscape" not in in_full(received[0]), in_full(received[0]))
+    session = talk(provider, "Add a lamp", local(calls=[("add_light", {})]), local(calls=[("add_light", {"kind": "POINT", "name": "Flame", "location": [0, 0, 2]})]), local("Done."))
+    said = received[1]["messages"][-1]
+    check("a call without values is told what the tool takes, and costs no step", said["role"] == "tool" and "It takes" in said["content"] and '"location"' in said["content"] and session.steps == 2,
+          (said, session.steps))
+    check("from then on it is described in full", "add_light" in in_full(received[1]) and "Flame" in bpy.data.objects and not errors(session), session.log)
+    provider = ollama()
+    session = talk(provider, "Add a lamp", local(calls=[("add_light", {"kind": "POINT", "name": "Known", "location": [0, 0, 2]})]), local("Done."))
+    check("one that knows what it takes is let do it", "Known" in bpy.data.objects and session.steps == 2, session.log)
+    session = talk(provider, "Do it", *[local(calls=[(name, {})]) for name in ("simulate", "landscape", "weather", "speak", "film", "repeat")], local("Done."), limit=60)
+    check("nor does it ask for ever", len(received) <= 7, len(received))
 
     provider = gateway()
     for i in range(30):

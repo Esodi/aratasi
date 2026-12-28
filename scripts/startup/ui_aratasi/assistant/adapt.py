@@ -86,6 +86,67 @@ def tokens(text):
     return int(digits + marks * 0.7 + (len(text) - digits - marks) / 4.5) + 1
 
 
+class Shelf:
+    """
+    The tools for a model that cannot keep all their descriptions in mind and work as well. Those the work needs are described in full:
+    the most common ones, those the request and its guides name, and those it used. Of all others it is told in a line that they are
+    there; it can call them just the same, and is told what they take when it does.
+    """
+
+    _ALWAYS = ("get_scene", "look", "add_object", "update_object", "set_material", "plan", "place", "delete_objects", "check_scene", "read_skill", "create_mesh", "set_lighting", "undo")
+    _SHORT = " (Only in short here. Call it without values: then it says what it takes.)"
+
+    def __init__(self, tools):
+        self.tools = {tool["name"]: tool for tool in tools}
+        self.wanted = []  # The latest last.
+        self.full = frozenset(self.tools)
+        self._sizes = {name: tokens(json.dumps(tool)) + 12 for name, tool in self.tools.items()}
+        self._brief = {name: self._in_short(tool) for name, tool in self.tools.items()}
+        self._names = re.compile(r"(?<![\w@])(?:{:s})(?!\w)".format("|".join(sorted(map(re.escape, self.tools), key=len, reverse=True))))
+
+    def _in_short(self, tool):
+        first = re.split(r"(?<=[.:;])\s", tool["description"], maxsplit=1)[0].rstrip(".:; ")
+        if len(first) > 110:
+            first = first[:110].rpartition(" ")[0].rstrip(",;: ") + " ..."
+        return {"name": tool["name"], "description": first + "." + self._SHORT, "parameters": {"type": "object", "properties": {}}}
+
+    def want(self, names):
+        for name in names:
+            if name in self.tools:
+                if name in self.wanted:
+                    self.wanted.remove(name)
+                self.wanted.append(name)
+
+    def named_in(self, text):
+        """The tools a text speaks of, the first one as the most wanted."""
+        return list(dict.fromkeys(self._names.findall(text)))[::-1]
+
+    def laid_out(self, room):
+        """All tools in their order, as many as fit into ``room`` in full."""
+        if sum(self._sizes.values()) <= room:
+            self.full = frozenset(self.tools)
+            return list(self.tools.values())
+        short = {name: tokens(json.dumps(tool)) + 12 for name, tool in self._brief.items()}
+        left, full = room - sum(short.values()), set()
+        for name in dict.fromkeys((*self._ALWAYS[:5], *reversed(self.wanted), *self._ALWAYS)):
+            more = self._sizes.get(name, 0) - short.get(name, 0)
+            if name in self.tools and more <= left:
+                full.add(name)
+                left -= more
+        self.full = frozenset(full)
+        return [tool if name in full else self._brief[name] for name, tool in self.tools.items()]
+
+    def opened(self, name, arguments):
+        """What to say to a call of a tool that was only described in short, or "" if it can be run as it is."""
+        tool = self.tools.get(name)
+        if tool is None or name in self.full:
+            return ""
+        takes = tool["parameters"]
+        if isinstance(arguments, dict) and (arguments or not takes.get("properties")) and all(key in arguments for key in takes.get("required", ())):
+            return ""
+        return "Nothing was done yet. {:s}: {:s}\nIt takes: {:s}\nCall it again with these values.".format(name, tool["description"], json.dumps(takes))
+
+
 _PICTURE = 1200  # Pieces, about.
 
 

@@ -288,8 +288,10 @@ def about_local_model(model, url=OLLAMA_URL):
 
 
 _ROOM = 32768  # Pieces a local model is given to keep a conversation in: more needs more memory than many computers have.
-_LEAST_ROOM = 16384  # The tools and instructions alone take ten thousand.
+_LEAST_ROOM = 16384  # The tools and instructions alone take six thousand, even in short.
 _FOR_REPLY = 5000
+_FOR_TOOLS = 0.5  # Of what is left. All of them in full would take more than two thirds of the memory.
+_OPENED_AT_ONCE = 3  # How often in a row a model may ask what a tool takes before that counts as a step.
 
 
 class Ollama(_Patient):
@@ -304,16 +306,14 @@ class Ollama(_Patient):
         self.about = about_local_model(model, url)
         self.sees_images = self.about["sees"]
         self.names = [t["name"] for t in tools]
-        self.tools = [
-            {"type": "function", "function": {
-                "name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
-            for t in tools]
+        self.shelf = adapt.Shelf([{key: t[key] for key in ("name", "description", "parameters")} for t in tools])
+        self.tools = [{"type": "function", "function": tool} for tool in self.shelf.tools.values()]  # In short once it is asked: see _make_room.
         self.messages = [{"role": "system", "content": system}]
         self.asked = None  # The message with what the person wants now: see mark.
         self.reminder = ""  # The plan, for when the message that had it is left out.
         self._count = 0
         self._scale = 1.0  # How much more pieces a text is for this model than was thought.
-        self._tools_size = adapt.tokens(json.dumps(self.tools))
+        self._tools_size = 0
 
     def mark(self):
         """The last message is what the person asks for: it is never forgotten."""
@@ -325,11 +325,14 @@ class Ollama(_Patient):
             raise ProviderError(
                 "{:s} can keep only {:,d} word pieces in mind, and aratasi's tools need at least {:,d}. Choose another local model".format(
                     self.model, room, _LEAST_ROOM))
+        self.tools = [{"type": "function", "function": tool} for tool in self.shelf.laid_out((room - _FOR_REPLY) * _FOR_TOOLS)]
+        self._tools_size = adapt.tokens(json.dumps(self.tools))
         # Numbers weigh more than words, and what comes next may have more of them than what was measured.
         adapt.fit(self.messages, (room - _FOR_REPLY) / max(self._scale * 1.1, 0.8) - self._tools_size, self.asked, self.reminder)
         return room
 
     def add_user(self, text, pictures=()):
+        self.shelf.want(self.shelf.named_in(text))
         message = {"role": "user", "content": text}
         if pictures:
             message["content"] = "\n".join([words for words, _data in pictures] + [text])
@@ -340,6 +343,8 @@ class Ollama(_Patient):
         pictures = []
         for result in results:
             text = result.text or "done"
+            if result.call.name == "read_skill":
+                self.shelf.want(self.shelf.named_in(text))
             if result.is_error:
                 text = "ERROR: " + text
             self.messages.append({"role": "tool", "tool_name": result.call.name, "content": text})
@@ -358,6 +363,18 @@ class Ollama(_Patient):
         if self.about["tools"] is False:
             raise ProviderError("{:s} cannot use tools, so it could only talk. Choose a local model that can, such as gemma4 or gpt-oss".format(
                 self.model))
+        for again in range(_OPENED_AT_ONCE, -1, -1):
+            reply = self._once()
+            if not reply.calls:
+                return reply
+            told = [self.shelf.opened(call.name, call.input) for call in reply.calls]
+            self.shelf.want([call.name for call in reply.calls])
+            if not again or not all(told) or self._stopped.is_set():
+                return reply
+            # It only asked what the tools take. Nobody else needs to know of that.
+            self.messages += [{"role": "tool", "tool_name": call.name, "content": words} for call, words in zip(reply.calls, told)]
+
+    def _once(self):
         room = self._make_room()
         try:
             data = self._patiently(lambda: _post(

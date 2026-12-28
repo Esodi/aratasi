@@ -90,6 +90,13 @@ def falls():
     fall = math.sqrt(2 * 1.2 / 9.81) * 24
     check("it breaks when it lands", abs(first - 1 - fall) < 1.6, (first, fall, text))
     check("into pieces like clay", len(parts) >= 30 and "ceramic" in text, text)
+    from mathutils import noise
+    from ui_aratasi.assistant import breaking
+    rough = []
+    for clock in (3, 4):
+        noise.seed_set(clock)  # As it would be at another time of the day.
+        rough.append(breaking._rough([np.array(((0.0, 0, 0), (1, 0, 0), (0, 1, 0)))], 0.1, 0.5, 4)[0])
+    check("in the same way whenever it is done", np.array_equal(*rough), "")
     at(first)
     check("until then it is whole", not vase.hide_render and all(p.hide_render for p in parts), "")
     low = min((p.matrix_world @ Vector(c)).z for p in parts for c in p.bound_box)
