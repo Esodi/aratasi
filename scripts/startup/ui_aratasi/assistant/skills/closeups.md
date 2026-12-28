@@ -23,7 +23,7 @@ Small movements make a figure a living being. Use small_motion for them, on top 
 
 The camera decides whether any of it is seen:
 - Face: lens 85 to 100, 0.6 to 0.9 m away, at the height of the eyes. Eyes alone, or drops of sweat: 0.3 to 0.45 m.
-- The answer of small_motion names a good place for the camera. Use it, and keep the light soft, with one lamp from the side or
+- film with framing FACE or EYES places the camera by itself. For one picture, the answer of small_motion names a good place. Keep the light soft, with one lamp from the side or
   behind: drops and wet skin show by their glints.
 - Do not use everything at once. One clear feeling and one small sign of it say more: a dry smile, one tear, one drop at the temple.
 

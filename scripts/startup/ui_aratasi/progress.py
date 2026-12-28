@@ -14,7 +14,7 @@ _TOOLS = {
     "Painting": ("paint",), "Drawing": ("draw",), "Reading": ("read_reference",),
     "Sculpting": ("sculpt",), "Animating": ("animate",), "Directing": ("act",), "Bringing to life": ("small_motion",), "Letting it drive": ("travel",),
     "Working out the physics": ("simulate",), "Shaping the land": ("landscape",), "Growing plants": ("grow",), "Furnishing": ("furnish",), "Choosing materials": ("set_material", "edit_nodes"),
-    "Lighting": ("set_lighting", "add_light"), "Placing the camera": ("set_camera",),
+    "Lighting": ("set_lighting", "add_light", "move_light"), "Placing the camera": ("set_camera",), "Filming": ("film",),
     "Preparing the picture": ("set_render",), "Looking at it": ("look", "get_scene"), "Checking": ("check_scene",),
     "Planning": ("plan",), "Measuring": ("compare_picture", "measure", "compare", "calculate", "read_mesh"),
     "Looking things up": ("find_commands", "command_help", "get_settings", "list_files", "read_skill"),

@@ -113,6 +113,20 @@ def steps():
     yield from click("bench.play")
     scene.frame_set(1)
 
+    from ui_aratasi.assistant import tools
+    for framing in ("WHOLE", "WIDE"):
+        tools.run("film", {"subject": clay.name, "framing": framing, "seconds": 2})
+    yield 0.4
+    check("the film strip shows its shots", has("shot.1") and has("shot.2") and not has("shot.3"))
+    check("and the poses are still there", has("pose.{:d}".format(motion.pose_frames(clay)[0])))
+    yield from click("shot.2")
+    check("a click goes to where a shot begins", scene.frame_current == 49 and scene.camera.name == "Shot 2", (scene.frame_current, scene.camera))
+    shot("stage_shots")
+    tools.run("film", {"remove": True})
+    yield 0.3
+    check("without shots the strip is as before", not has("shot.1"))
+    scene.frame_set(1)
+
     yield from click("stage.RENDER")
     yield 1.0
     frame = work.camera_frame()

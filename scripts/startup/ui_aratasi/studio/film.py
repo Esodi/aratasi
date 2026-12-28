@@ -9,6 +9,7 @@ from . import parts, thumbs, ui, work
 from .ui import io
 
 HEIGHT = 84
+SHOTS = 22  # So much higher while the film has shots with cameras of their own.
 
 _pictures = {}  # (object name, frame): texture. Made when the pose is saved, for this session.
 
@@ -66,6 +67,17 @@ def next_moment(context):
     scene.frame_set(target)
 
 
+def cuts(scene):
+    """The shots of the film: first frame, last frame and camera of each."""
+    marks = sorted((m for m in scene.timeline_markers if m.camera is not None), key=lambda m: m.frame)
+    ends = [m.frame - 1 for m in marks[1:]] + [max(scene.frame_end, marks[-1].frame)] if marks else []
+    return [(m.frame, end, m.camera) for m, end in zip(marks, ends)]
+
+
+def height(scene):
+    return HEIGHT + (SHOTS if cuts(scene) else 0)
+
+
 def strip(drawn):
     p, s, context = drawn.p, drawn.s, drawn.context
     scene = context.scene
@@ -73,7 +85,8 @@ def strip(drawn):
     obj, frames = work.poses(context)
     free = parts.free_area(p.width, p.height, s)
     w = min(free[2] - 20 * s, 980 * s)
-    h = HEIGHT * s
+    shots = cuts(scene)
+    h = height(scene) * s
     arrive = ui.appear("strip")
     x = min(max(parts.middle(drawn) - w / 2, parts.edge(p.width, s) + parts.MARGIN * s), p.width - w - parts.MARGIN * s)
     y = (parts.MARGIN + parts.BENCH + 10) * s - (1 - arrive) * 14 * s
@@ -108,13 +121,27 @@ def strip(drawn):
         p.text(px, y + 4 * s, "{:g} s".format(moment), 10.5, "quiet", align='CENTER')
         moment += step
 
+    # The shots, along the upper edge.
+    top = y + h - (SHOTS + 5) * s
+    for number, (begins, ends, camera) in enumerate(shots, 1):
+        if ends < first or begins > last:
+            continue
+        a, b = at(max(begins, first)), at(min(ends + 1, last))
+        wide = max(b - a - 2 * s, 3 * s)
+        here = begins <= scene.frame_current <= ends
+        over = drawn.zone("shot.{:d}".format(number), a, top, wide, 19 * s, click=lambda c, begins=begins: scene.frame_set(max(begins, first)),
+                          tip="{:s}, {:.3g} s long. Click to go to where it begins".format(camera.name, (ends - begins + 1) / fps))
+        p.rect(a, top, wide, 19 * s, "accent" if here else "hover" if over else "well", 6 * s)
+        if wide > 22 * s:
+            p.text(a + wide / 2, top + 5 * s, camera.name if wide > 60 * s else str(number), 11, "on_accent" if here else "ink", align='CENTER', width=wide - 6 * s)
+
     # The poses: a picture when there is one, otherwise a numbered card.
     cell_w, cell_h = 62 * s, 46 * s
     if len(frames) > 1:
         cell_w = min(cell_w, max(min(at(b) - at(a) for a, b in zip(frames, frames[1:])) - 3 * s, 16 * s))
     current = scene.frame_current
     if not frames:
-        p.text(left + length / 2, y + h / 2 + 2 * s,
+        p.text(left + length / 2, y + HEIGHT * s / 2 + 2 * s,
                "Save a pose, pick a later moment here, move the thing and save again.",
                13, "quiet", align='CENTER', width=length)
     for index, frame in enumerate(frames):

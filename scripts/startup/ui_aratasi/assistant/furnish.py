@@ -472,12 +472,12 @@ def _fill(kit, o, wide, deep, thick, openings, floor):
                 piece(sills, side, along, -thick - 0.05, low - 0.014, w + 0.08, 0.16, 0.028)
         elif hole["kind"] == 'DOOR':
             faces = (0.006, -thick - 0.006) if o.outside else (-thick - 0.006,)
-            middle, deep = (-thick / 2, thick + 0.024) if o.outside else (-thick / 2 - 0.006, thick + 0.012)
+            middle, through = (-thick / 2, thick + 0.024) if o.outside else (-thick / 2 - 0.006, thick + 0.012)
             for s in (-1, 1):
-                piece(frames, side, along + s * (w / 2 - 0.02), middle, z, 0.04, deep, tall)
+                piece(frames, side, along + s * (w / 2 - 0.02), middle, z, 0.04, through, tall)
                 for face in faces:
                     piece(frames, side, along + s * (w / 2 + 0.03), face, z + 0.03, 0.07, 0.014, tall + 0.06)
-            piece(frames, side, along, middle, high - 0.02, w - 0.08, deep, 0.04)
+            piece(frames, side, along, middle, high - 0.02, w - 0.08, through, 0.04)
             for face in faces:
                 piece(frames, side, along, face, high + 0.03, w - 0.01, 0.014, 0.06)
     for made, kept in ((o.frame, frames), (o.pane, panes), (o.stone, sills), (o.lit, lit)):

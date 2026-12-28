@@ -24,7 +24,7 @@ Make it look right:
 - Loops: the last pose equals the first.
 - A thing made of several objects, such as a chair: name the one in the middle and give all the others in together. They
   are tied to it where they are. Never tie them with a script, which makes them jump.
-- A camera moves slowly: 4 seconds or longer, in one direction.
+- Cameras that move, and cuts: film, one call for each shot. Do not animate a camera by hand.
 
 Look at it with moments 6, and with focus on what moves: one picture shows whether feet stand, things touch and nothing
 passes through anything. If a result has a WARNING, correct it with a second call. The person sees it played as soon as you finish.

@@ -479,8 +479,46 @@ def _wanted(name, args, before, new):
                 want("", path, value, lambda path=path, many=many: _plain(commands._walk(commands._steps(path)), many))
     elif name in {"act", "travel"}:
         found += _wanted_end(name, args)
+    elif name == "film" and not args.get("remove"):
+        found += _wanted_shot(args)
+    elif name == "move_light" and args.get("name") and args.get("strength", 100):
+        def lives(lamp=args["name"]):
+            obj = _obj(lamp)
+            return any(owner.animation_data is not None and owner.animation_data.action is not None for owner in (obj, obj.data))
+        want(args["name"], "changes over time", True, lives)
     elif name == "animate":
         found += _wanted_movement(args, before)
+    return found
+
+
+def _wanted_shot(args):
+    """What a shot has to have in the end: its frames, its own camera there, and what it films in the picture."""
+    from bpy_extras.object_utils import world_to_camera_view
+
+    from . import filming
+    scene, found = bpy.context.scene, []
+
+    def made():
+        known = filming.shots()
+        return next((row for row in known if row[0] == args["first_frame"]), None) if "first_frame" in args else known[-1] if known else None
+
+    def cut():
+        row = made()
+        return row is not None and any(m.camera == row[2] and m.frame == row[0] for m in scene.timeline_markers)
+    found.append(Expected("the shot", "begins with its own camera", True, cut))
+    if "seconds" in args:
+        found.append(Expected("the shot", "seconds", float(args["seconds"]), lambda: (made()[1] - made()[0] + 1) / filming._rate(), near=1.5 / filming._rate()))
+    if "at" in args and args.get("move", 'STAY') in {'STAY', 'ORBIT', 'PUSH_IN', 'PULL_OUT', 'ZOOM', 'VERTIGO'}:
+        def seen():
+            first, last, camera = made()
+            keep, there = scene.frame_current, True
+            for frame in (first, last):
+                scene.frame_set(frame)
+                spot = world_to_camera_view(scene, camera, Vector(args["at"]))
+                there = there and spot.z > 0 and 0 <= spot.x <= 1 and 0 <= spot.y <= 1
+            scene.frame_set(keep)
+            return there
+        found.append(Expected("the shot", "shows the point", True, seen))
     return found
 
 

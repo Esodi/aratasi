@@ -576,7 +576,7 @@ def a_camera_set_before_the_tower():
     empty()
     run("add_object", shape="CUBE", name="Room", size=[5, 5, 3], location=[0, 0, 1.5])
     run("set_camera", location=[0, 0, 1.6], look_at=[2, 0, 1.5])
-    check("inside a room nothing near is cut off", bpy.context.scene.camera.data.clip_start <= 0.1, bpy.context.scene.camera.data.clip_start)
+    check("inside a room nothing near is cut off", bpy.context.scene.camera.data.clip_start < 0.1001, bpy.context.scene.camera.data.clip_start)
 
 
 ONLY = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else ()

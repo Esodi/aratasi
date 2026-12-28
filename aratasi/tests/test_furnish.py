@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bmesh  # noqa: E402
 import bpy  # noqa: E402
+import numpy as np  # noqa: E402
 import common  # noqa: E402
 from common import check  # noqa: E402
 from mathutils import Vector  # noqa: E402
@@ -177,6 +178,29 @@ def tables():
     check("a chair stands on the rug", abs(bounds("Armchair")[0].z - 0.0115) < 0.002, bounds("Armchair")[0])
 
 
+def off_the_walls(name, wide, deep, low, high):
+    """How far into the room, in metres, something of the building stands that should be at its walls."""
+    obj = bpy.data.objects[name]
+    points = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get("co", points)
+    points = points.reshape(-1, 3)
+    points = points[(points[:, 2] > low) & (points[:, 2] < high)]
+    return float(np.minimum(wide / 2 - abs(points[:, 0]), deep / 2 - abs(points[:, 1])).max())
+
+
+def in_the_walls():
+    every = [{"kind": kind, "wall": wall, "at": at} for wall in ("FRONT", "RIGHT", "BACK", "LEFT") for kind, at in (("DOOR", -1.2), ("WINDOW", 1.2))]
+    fresh()
+    run("furnish", kind="ROOM", name="Room", size=[7, 6, 2.7], open=[], openings=every)
+    check("frames of doors and windows are in their walls, on every side", off_the_walls("Room", 7, 6, 0.2, 2.4) < 0.3, off_the_walls("Room", 7, 6, 0.2, 2.4))
+    run("furnish", kind="ROOM", name="Plain", size=[7, 6, 2.7], location=[20, 0, 0])
+    check("also in a room as it comes", off_the_walls("Plain", 7, 6, 0.2, 2.4) < 0.3, off_the_walls("Plain", 7, 6, 0.2, 2.4))
+    run("furnish", kind="HOUSE", name="Home", size=[9, 7, 5], floors=1, location=[0, 20, 0])
+    low = min(v.co.z for v in bpy.data.objects["Home"].data.vertices)
+    # Its size goes from edge to edge of the roof, which is 0.42 m over the walls.
+    check("and in a house", off_the_walls("Home", 9, 7, low + 0.4, low + 2.0) < 0.9, off_the_walls("Home", 9, 7, low + 0.4, low + 2.0))
+
+
 def houses():
     from ui_aratasi.assistant import land
     fresh()
@@ -250,7 +274,7 @@ def no_false_alarms():
     check("nor does the check at the end of a request", not found, found)
 
 
-for part in (every_kind, rooms, tables, houses, people, sitting, sitting_too, no_false_alarms):
+for part in (every_kind, rooms, in_the_walls, tables, houses, people, sitting, sitting_too, no_false_alarms):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

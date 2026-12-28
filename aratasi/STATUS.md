@@ -138,6 +138,22 @@ Where it ends:
 - **Limits:** all of this is for figures made in aratasi. Leaves and branches bend, but do not break off. A tear or a drop does not fall
   from the chin.
 
+### Films: cameras and light
+
+- **Shots**: each one has a camera of its own, and the film cuts from one to the next. The camera stays, turns, goes around, comes nearer,
+  goes away, follows, goes alongside, rises, flies along a path, zooms, or moves against the zoom. It can be held by hand.
+- It finds its own place from what is asked: who is filmed, how much of them, from which side. It keeps off walls and out of the ground.
+- **What is sharp**: a soft background, the eye nearer to the camera, and a change from one thing to another within a shot.
+- After every shot aratasi measures where in the picture it is, what hides it at which frames, whether a face is seen only from behind,
+  and whether the camera turns too fast to follow.
+- The studio's film strip shows the shots. Click one to go to where it begins.
+- **Moods of light** around somebody, set for the place of the camera: portrait, dramatic, scary, silhouette, neon, stage, candlelight,
+  moonlight, bright. A lamp can light one thing alone.
+- **Light that lives**: fire, candles, television, lightning, police, a faulty tube, fading, changing colours, a spotlight that follows
+  somebody, and a whole day that passes with dusk, stars and moon. It warns of flashes that can harm people with epilepsy.
+- **Limits:** the camera sees what is in its way, but does not walk around it by itself: the assistant chooses another angle. Shots cut
+  from one to the next; fading one into another is not there yet.
+
 ### Landscapes
 
 - **Land**: plains, hills, mountains, dunes, islands, canyons and valleys from 5 m to 50 km wide, going on to the horizon, with
@@ -162,7 +178,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 52 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 54 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -375,6 +391,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_filming.py            # cameras that move, cuts, moods and living light
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_stages.py -Window   # clay to a finished picture

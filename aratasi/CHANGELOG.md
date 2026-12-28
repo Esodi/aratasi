@@ -43,6 +43,13 @@
   eyes follow what moves, hair swings with the head, and skin sweats, weeps and blushes. Wind blows through trees, grass and hair.
 - The face goes with the head as one piece. The chin used to stay behind when the head turned. Someone who first waves and
   then walks keeps both feet on the ground until the walk begins. Grass grows under single trees.
+- Films with shots and cuts: cameras that go around, follow, come nearer, rise, fly, zoom or are held by hand, and find their own place
+  in a room. The eyes stay sharp, and what is in the way is noticed. The film strip shows the shots.
+- Moods of light around a person, lamps that light one thing alone, fire, candles, lightning and other light that lives, and a day
+  that passes with dusk, stars and moon.
+- A frame with swinging hair is worked out four times as fast, and what the assistant looks at is ready three times as fast.
+- Door frames in front and back walls stand in the wall. They had stood in the middle of the room.
+- A camera inside a room no longer shows a black picture when it is very near to something.
 - Rooms, houses, towers and 18 kinds of furniture, ready at real size: windows and doors that open, chairs that set themselves round a
   table, sofas that find a free place at the wall, stairs, fences and street lamps.
 - A figure can no longer be squashed out of its proportions by the assistant.

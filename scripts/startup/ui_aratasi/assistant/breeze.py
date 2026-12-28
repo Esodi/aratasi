@@ -27,6 +27,7 @@ SWING = "Swing"  # The modifier on hair.
 WIND = "Wind"  # The modifier on plants.
 AIR = "aratasi_wind"  # On the scene: the wind that blows, in metres a second.
 FREE = "hangs_free"  # On the points of hair: 0 where it lies on the head, 1 where it hangs.
+NEAR_HAIR = "aratasi_near_hair"  # Points of a skin that hair is kept out of.
 _G = 9.81
 _BENDS = 0.045  # Metres from the root after which hair goes its own way.
 _SHORT = 0.012  # Hair shorter than this stands by itself.
@@ -56,11 +57,16 @@ def _write(obj, path, frames, table, allowed):
         curve.update()
 
 
-def _forget(obj, path):
-    animation = obj.animation_data
+def _bag_of(owner):
+    """The saved movement of anything, or None."""
+    animation = owner.animation_data
     if animation is None or animation.action is None or animation.action_slot is None:
-        return
-    bag = anim_utils.action_get_channelbag_for_slot(animation.action, animation.action_slot)
+        return None
+    return anim_utils.action_get_channelbag_for_slot(animation.action, animation.action_slot)
+
+
+def _forget(obj, path):
+    bag = _bag_of(obj)
     for curve in [c for c in bag.fcurves if c.data_path.startswith(path)] if bag is not None else ():
         bag.fcurves.remove(curve)
 
@@ -88,7 +94,7 @@ def _tree(name, sockets):
 
 def _swinging():
     """The nodes that turn every strand about its root, towards where it is pulled."""
-    name = "Aratasi hair that swings"
+    name = "Aratasi hair that swings freely"
     known = bpy.data.node_groups.get(name)
     if known is not None:
         return known
@@ -105,11 +111,12 @@ def _swinging():
         w.tree.links.new(value, next(s for s in share.inputs if s.enabled and s.name == key))
     pull = next(s for s in share.outputs if s.enabled)
     pull = w.scaled(pull, w.math('ADD', 0.85, w.math('MULTIPLY', chance[1], 0.3)))
-    # The wind plays with single locks.
+    # The wind plays with single strands. It is asked once for each of them: for each of their million points it would take half a second.
     time = w.node('GeometryNodeInputSceneTime').outputs["Seconds"]
     play = w.node('ShaderNodeTexNoise', (("Vector", w.scaled(root, 38.0)), ("W", w.math('MULTIPLY', time, 2.3)), ("Scale", 1.0), ("Detail", 2.0)), noise_dimensions='4D')
     play = w.vector('SUBTRACT', play.outputs["Color"], (0.5, 0.5, 0.5))
     pull = w.vector('ADD', pull, w.scaled(play, into["Flutter"]))
+    pull = w.out('GeometryNodeFieldOnDomain', ((0, pull),), data_type='FLOAT_VECTOR', domain='CURVE')
     goal = w.vector('NORMALIZE', w.vector('ADD', into["Down"], pull))
     axis = w.vector('CROSS_PRODUCT', into["Down"], goal)
     straight = w.node('ShaderNodeVectorMath', ((0, into["Down"]), (1, goal)), operation='DOT_PRODUCT').outputs["Value"]
@@ -136,12 +143,17 @@ def _swinging():
     inside = w.out('FunctionNodeBooleanMath', ((0, w.out('FunctionNodeBooleanMath', ((0, high), (1, deep)), operation='AND')), (1, loose)), operation='AND')
     there = w.out('GeometryNodeSwitch', (("Switch", inside), ("False", there), ("True", out)), input_type='VECTOR')
     move = w.node('GeometryNodeSetPosition', (("Geometry", into["Geometry"]), ("Position", there)))
-    # And outside the body, for hair that reaches the shoulders. Only what hangs below the chin asks where the skin is: that is slow.
+    # And outside the body, for hair that reaches the shoulders. Some points of the skin there are enough: to search all of it takes a second.
     skin = w.node('GeometryNodeObjectInfo', (("Object", into["Body"]),), transform_space='RELATIVE').outputs["Geometry"]
+    around = w.out('GeometryNodeInputNamedAttribute', (("Name", NEAR_HAIR),), data_type='BOOLEAN')
+    looks = w.node('GeometryNodeCaptureAttribute', (("Geometry", skin),), domain='POINT')
+    looks.capture_items.new('VECTOR', "Facing")
+    w.tree.links.new(w.out('GeometryNodeInputNormal'), looks.inputs["Facing"])
+    few = w.out('GeometryNodeMeshToPoints', (("Mesh", looks.outputs["Geometry"]), ("Selection", around), ("Radius", 0.001)), mode='VERTICES')
     now = w.out('GeometryNodeInputPosition')
-    face = w.out('GeometryNodeSampleNearest', (("Geometry", skin), ("Sample Position", now)), domain='FACE')
-    near, facing = (w.out('GeometryNodeSampleIndex', (("Geometry", skin), ("Value", w.out(kind)), ("Index", face)), data_type='FLOAT_VECTOR', domain='FACE')
-                    for kind in ('GeometryNodeInputPosition', 'GeometryNodeInputNormal'))
+    nearest = w.out('GeometryNodeSampleNearest', (("Geometry", few), ("Sample Position", now)), domain='POINT')
+    near, facing = (w.out('GeometryNodeSampleIndex', (("Geometry", few), ("Value", field), ("Index", nearest)), data_type='FLOAT_VECTOR', domain='POINT')
+                    for field in (w.out('GeometryNodeInputPosition'), looks.outputs["Facing"]))
     height = w.node('ShaderNodeVectorMath', ((0, w.vector('SUBTRACT', now, near)), (1, facing)), operation='DOT_PRODUCT').outputs["Value"]
     lift = w.math('MAXIMUM', w.math('SUBTRACT', 0.002, height), 0.0)
     below = w.out('FunctionNodeCompare', ((0, w.node('ShaderNodeSeparateXYZ', ((0, now),)).outputs[2]), (1, into["Chin"])), data_type='FLOAT', operation='LESS_THAN')
@@ -179,6 +191,28 @@ def _hangs(hair, scale):
         free = np.maximum(free, 0.12)
     kept = data.attributes.get(FREE) or data.attributes.new(FREE, 'FLOAT', 'POINT')
     kept.data.foreach_set("value", free)
+
+
+def _around(figure, chin, long_):
+    """Mark some points of the skin that hair of this length can reach below the chin, about 6 mm from one to the next."""
+    data = figure.data
+    count = len(data.vertices)
+    places = np.empty(count * 3, np.float32)
+    data.vertices.foreach_get("co", places)
+    places = places.reshape(-1, 3)
+    reached = np.flatnonzero((places[:, 2] < chin + 0.04) & (places[:, 2] > chin - long_ - 0.1))
+    _cells, first = np.unique(np.floor(places[reached] / 0.006).astype(np.int64) @ np.array((1, 100_003, 100_003 ** 2)), return_index=True)
+    chosen = np.zeros(count, bool)
+    chosen[reached[first]] = True
+    kept = data.attributes.get(NEAR_HAIR)
+    if kept is not None:  # Other hair on the same head may be longer.
+        before = np.empty(count, bool)
+        kept.data.foreach_get("value", before)
+        chosen |= before
+    else:
+        kept = data.attributes.new(NEAR_HAIR, 'BOOLEAN', 'POINT')
+    kept.data.foreach_set("value", chosen)
+    return int(chosen.sum())
 
 
 def _carrier(hair):
@@ -277,14 +311,16 @@ def swing(hair, first, last, wind=None):
     modifier = swings(hair)
     if modifier is None:
         modifier = hair.modifiers.new(SWING, 'NODES')
-        modifier.node_group = _swinging()
         hair.modifiers.move(len(hair.modifiers) - 1, 0)
+    modifier.node_group = _swinging()
     figure = skeleton.body(rig) if rig is not None else None
     own = float(figure.get("aratasi_scale", 1.0)) if figure is not None else 0.0
     for name, value in (("Down", down), ("Bends after", _BENDS / size), ("Head", np.array((0, 0.014, 1.656)) * own), ("Head size", np.maximum(np.array((0.0772, 0.0962, 0.0942)) * own, 1e-5)),
                         ("Neck", 1.6 * own if own else 1e9), ("Chin", 1.535 * own if own and long_ > 0.1 else -1e9)):
         _input(modifier, name)[0].value = float(value) if np.ndim(value) == 0 else [float(v) for v in value]
     _hangs(hair, own)
+    if figure is not None and long_ > 0.1:
+        _around(figure, 1.535 * own, long_ / size)
     _input(modifier, "Body")[0].value = figure if figure is not None and long_ > 0.1 else None
     for name, table in (("Quick", quick), ("Slow", slow), ("Flutter", (0.05 * min(speed, 12) * gust)[:, None])):
         socket, path = _input(modifier, name)

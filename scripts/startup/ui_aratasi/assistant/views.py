@@ -133,8 +133,9 @@ def _kept():
     render, output, shading = scene.render, scene.render.image_settings, scene.display.shading
     kept = [(render, name) for name in (
         "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent")]
-    kept += [(output, "media_type"), (output, "file_format"), (scene, "camera"), (scene.display, "render_aa")]
+    kept += [(output, "media_type"), (output, "file_format"), (scene, "camera"), (scene.display, "render_aa"), (scene.eevee, "taa_render_samples")]
     kept += [(shading, name) for name in ("light", "color_type", "show_cavity", "cavity_type", "show_specular_highlight")]
+    kept += [(marker, "camera") for marker in scene.timeline_markers if marker.camera is not None]
     kept = [(owner, name, getattr(owner, name)) for owner, name in kept]
     data = bpy.data.cameras.new("Assistant view")
     camera = bpy.data.objects.new("Assistant view", data)
@@ -164,6 +165,8 @@ def _aim(camera, direction, centre, span, size):
     camera.data.clip_end = reach * 4 + 100
     camera.location = centre + direction * reach
     camera.rotation_euler = direction.to_track_quat('Z', 'Y').to_euler()
+    for marker in bpy.context.scene.timeline_markers:  # The cuts of a film would switch back to its own cameras.
+        marker.camera = None
     bpy.context.scene.camera = camera
 
 
@@ -204,6 +207,9 @@ def _taken(path, engine, width, height):
     render.engine = engine
     render.resolution_x, render.resolution_y, render.resolution_percentage = width, height, 100
     render.filepath = path
+    # Enough to judge by. What the user renders has as many as they chose; hair and soft shadows take seconds with those.
+    eevee = bpy.context.scene.eevee
+    eevee.taa_render_samples = min(eevee.taa_render_samples or 64, 32 if width > 700 else 16)
     # Where light is not worked out, fog would only make everything grey.
     fog = [o for o in bpy.context.scene.objects if o.get(lighting.AROUND) == "FOG" and not o.hide_render] \
         if engine == 'BLENDER_WORKBENCH' else []
@@ -243,13 +249,14 @@ def _film(args):
     path = os.path.join(bpy.app.tempdir, "assistant_look.png")
     try:
         places, everything = [], []
-        for frame in frames:
+        for frame in frames if not through else ():
             scene.frame_set(frame)
             corners = _corners([focus, *[c for c in focus.children_recursive if c.type in _SEEN]] if focus else None)
             places.append(_fit(corners, direction, wide / high))
             everything += corners
-        whole = _fit(everything, direction, wide / high)
-        span = args.get("width") or (max(span for _centre, span in places) * (1.15 if focus else 1) if focus else whole[1])
+        if not through:
+            whole = _fit(everything, direction, wide / high)
+            span = args.get("width") or (max(span for _centre, span in places) * (1.15 if focus else 1) if focus else whole[1])
         with _kept() as camera:
             if through:
                 factor = min(wide / max(scene.render.resolution_x, 1), high / max(scene.render.resolution_y, 1))

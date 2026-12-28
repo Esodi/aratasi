@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, alive, attach, auto, commands, details, face, feedback, files, furnish, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views, wet
+from . import acting, adapt, alive, attach, auto, commands, details, face, feedback, files, filming, furnish, lamps, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -208,8 +208,10 @@ TOOLS = [
     {"name": "set_lighting", "description": (
         "Replace the assistant's and presets' lights with a ready setup. SOFT, WINDOW and EVENING are for things indoors. DAY, MORNING, SUNSET, "
         "NIGHT and OVERCAST are a whole sky with sun or moon, for anything outdoors: sun_height in degrees over the horizon, sun_from in degrees "
-        "from the front (-Y, 0) to the right (+X, 90), clouds and fog from 0 to 1, drift moves the clouds. brightness is a percentage, 100 normal."),
-     "parameters": _object({"preset": _choice('SOFT', 'WINDOW', 'EVENING', *sky.PRESETS), "brightness": _NUMBER, "sun_height": _NUMBER, "sun_from": _NUMBER,
+        "from the front (-Y, 0) to the right (+X, 90), clouds and fog from 0 to 1, drift moves the clouds. The others are the light of a film around "
+        "subject, set for the place of the camera: PORTRAIT, DRAMATIC (one hard side), SCARY (from below), SILHOUETTE, NEON, STAGE, CANDLELIGHT, "
+        "MOONLIGHT, BRIGHT. brightness is a percentage, 100 normal."),
+     "parameters": _object({"preset": _choice('SOFT', 'WINDOW', 'EVENING', *sky.PRESETS, *lamps.SETUPS), "subject": _TEXT, "brightness": _NUMBER, "sun_height": _NUMBER, "sun_from": _NUMBER,
                             "clouds": _NUMBER, "fog": _NUMBER, "drift": {"type": "boolean"}}, ["preset"])},
     {"name": "landscape", "description": (
         "Make the ground of an outdoor scene, in metres, going on to the horizon. Things that stand there already keep standing: the ground is flat "
@@ -244,13 +246,32 @@ TOOLS = [
              "sill": _NUMBER, "floor": _INTEGER}, ["kind", "wall"])},
          "floors": _INTEGER, "roof": _choice('GABLE', 'HIP', 'FLAT'), "lit": {"type": "boolean"}, "empty": {"type": "boolean"},
          "points": _POINTS, "seed": _INTEGER}, ["kind"])},
-    {"name": "add_light", "description": "Add one lamp. power in watts (SUN: strength, about 1 to 5).",
+    {"name": "add_light", "description": "Add one lamp. power in watts (SUN: strength, about 1 to 5). only names the things it lights; everything else stays as it is. angle is how wide a SPOT opens, in degrees.",
      "parameters": _object({
          "kind": _choice('POINT', 'SUN', 'AREA', 'SPOT'), "name": _TEXT, "location": _VECTOR,
-         "look_at": _VECTOR, "power": _NUMBER, "color": _COLOR, "size": _NUMBER}, ["kind", "location"])},
+         "look_at": _VECTOR, "power": _NUMBER, "color": _COLOR, "size": _NUMBER, "angle": _NUMBER, "only": _NAMES}, ["kind", "location"])},
+    {"name": "move_light", "description": (
+        "Let light live. For a lamp (name): FIRE or CANDLE flickers, TV, LIGHTNING (times), PULSE, BLINK (every, in seconds), FAULTY (an old tube), POLICE, "
+        "FADE (to power in watts, and to a color), COLORS (goes through colors), FOLLOW (a SPOT stays on thing), SWEEP (passes over path). DAY_PASSES needs "
+        "no lamp: the sun goes over the sky from_hour to_hour (0 to 24; next morning at 7 is 31), with dusk, stars and moon. strength in percent, 0 takes it away."),
+     "parameters": _object({
+         "kind": _choice(*lamps.LIVES), "name": _TEXT, "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER, "power": _NUMBER, "colors": _list(_COLOR),
+         "every": _NUMBER, "times": _INTEGER, "thing": _TEXT, "path": _POINTS, "from_hour": _NUMBER, "to_hour": _NUMBER, "seed": _INTEGER}, ["kind"])},
     {"name": "set_camera", "description": (
-        "Place the camera. Without location it frames the whole scene from the front right."),
+        "Place the camera. Without location it frames the whole scene from the front right. For a camera that moves, for cuts and for a blurred background: film."),
      "parameters": _object({"location": _VECTOR, "look_at": _VECTOR, "lens": _NUMBER})},
+    {"name": "film", "description": (
+        "One shot of a film, with a camera of its own; call it once for each, and the film cuts from one to the next. It begins where the last one ended, or at "
+        "first_frame. subject is who or what is filmed (or at, a point), framing how much of it: EYES, FACE, SHOULDERS, HALF, WHOLE, WIDE, VERY_WIDE. move: "
+        "STAY, PAN (turns with it), ORBIT (degrees around it), PUSH_IN and PULL_OUT (to framing_to), FOLLOW (behind it), ALONGSIDE, CRANE (rises by rise metres), "
+        "FLY (along path), ZOOM and VERTIGO (to lens_to). angle is from where, in degrees: 0 in front of it, 90 from the right, 180 from behind; up is degrees "
+        "above it. blur from 0 to 100 softens what is not in focus; focus names what is sharp, focus_to what becomes sharp in the middle of the shot. "
+        "shake is a camera held by hand. It keeps off walls and the ground, and says what is seen. remove takes a shot (at first_frame) or all away."),
+     "parameters": _object({
+         "move": _choice(*filming.MOVES), "subject": _TEXT, "at": _VECTOR, "framing": _choice(*filming.FRAMINGS), "framing_to": _choice(*filming.FRAMINGS),
+         "first_frame": _INTEGER, "seconds": _NUMBER, "angle": _NUMBER, "up": _NUMBER, "degrees": _NUMBER, "rise": _NUMBER, "location": _VECTOR, "path": _POINTS,
+         "lens": _NUMBER, "lens_to": _NUMBER, "blur": _NUMBER, "focus": _TEXT, "focus_to": _TEXT, "shake": _NUMBER, "roll": _NUMBER, "place": _choice('LEFT', 'RIGHT'),
+         "pace": _choice('SMOOTH', 'STEADY'), "name": _TEXT, "remove": {"type": "boolean"}, "seed": _INTEGER})},
     {"name": "animate", "description": (
         "Make one object that is already in the scene move. For a usual movement give motion, and if asked how many "
         "times and seconds: BOUNCE falls and bounces on what is below, HOP jumps on the spot, SPIN turns around, SWING "
@@ -1096,6 +1117,8 @@ def _set_material(args):
 def _set_lighting(args):
     scene = bpy.context.scene
     settings = scene.aratasi
+    if args["preset"] in lamps.SETUPS:
+        return lamps.setup(args)
     if args["preset"] in sky.PRESETS:
         said = sky.make(bpy.context, args["preset"], height=args.get("sun_height"), turn=args.get("sun_from"), clouds=args.get("clouds"),
                         fog=args.get("fog", 0.0), drift=0.0004 if args.get("drift") else 0.0)
@@ -1112,6 +1135,10 @@ def _set_lighting(args):
 
 def _add_light(args):
     kind = args["kind"]
+    if "angle" in args and kind != 'SPOT':
+        raise ToolError("only a SPOT has an angle it opens to")
+    for thing in args.get("only") or ():
+        _find(thing)  # Before there is a lamp that would be left over.
     name = args.get("name") or kind.title() + " light"
     data = bpy.data.lights.new(name, kind)
     data.energy = args.get("power", {'SUN': 3.0, 'AREA': 100.0, 'POINT': 100.0, 'SPOT': 200.0}[kind])
@@ -1126,11 +1153,20 @@ def _add_light(args):
     obj = _new_object(name, data, _vector(args["location"], "location"))
     target = _vector(args.get("look_at", (0, 0, 0)), "look_at")
     obj.rotation_euler = (target - obj.location).to_track_quat('-Z', 'Y').to_euler()
+    if "angle" in args:
+        data.spot_size = math.radians(min(max(args["angle"], 1), 180))
+    if args.get("only"):
+        lit = lamps.only(obj, args["only"])
+        return "added {:s}, which lights only {:s}".format(obj.name, ", ".join(one_line(o.name) for o in lit[:12]))
     return "added {:s}".format(obj.name)
 
 
 def _set_camera(args):
     context = bpy.context
+    cut = filming.shots()
+    if cut:
+        raise ToolError("this film has {:d} shot{:s} with cameras of their own: {:s}. Call film with the first_frame and seconds of a shot to replace it, or film with remove to take them away, "
+                        "then set_camera".format(len(cut), "" if len(cut) == 1 else "s", ", ".join("{:s} (frame {:d} to {:d})".format(one_line(c.name), a, b) for a, b, c in cut[:12])))
     camera = lighting.add_framing_camera(context)
     if "location" in args:
         camera.location = _vector(args["location"], "location")
@@ -1267,7 +1303,7 @@ _RUN = {
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
-    "small_motion": alive.small_motion, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
+    "small_motion": alive.small_motion, "film": filming.film, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -1285,7 +1321,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"act", "small_motion", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1363,8 +1399,10 @@ def prepare(name, arguments):
         everything = name == "update_object" and expand([arguments.get("name")]) != [meant(arguments.get("name"))]  # A collection.
         if tool["parameters"]["properties"].get("name") is _OBJECT and "name" in arguments and not everything:
             arguments["name"] = _which(arguments, given)
-        for key in ("name", "object", "other", "names", "together", "on", "path", "against", "wheels", "inside", "thing"):
+        for key in ("name", "object", "other", "names", "together", "on", "path", "against", "wheels", "inside", "thing", "subject", "focus", "focus_to"):
             value = arguments.get(key) if key not in {"on", "path"} or name == "repeat" or name == "act" and key == "on" else None
+            if name == "film" and key == "name" or name == "look" and key == "focus":
+                continue  # The name of a new shot, and a place to look at.
             if isinstance(value, list):
                 arguments[key] = expand(value, copies_only=name == "delete_objects") if key == "names" and name in _TAKES_MANY else [
                     meant(item) for item in value]
@@ -1515,7 +1553,7 @@ def describe(name, arguments):
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
         "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
-        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
+        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
@@ -1540,8 +1578,10 @@ def describe(name, arguments):
         text += " ({:s})".format(one_line(args["motion"]).lower())
     if name in {"animate", "act"} and isinstance(args.get("together"), list) and args["together"]:
         text += " with " + ", ".join(one_line(n) for n in args["together"][:20])
-    if name == "small_motion":
-        text += " ({:s})".format(one_line(args.get("expression") or args.get("kind", "")).lower())
+    if name == "film":
+        text = "Taking shots out of the film" if args.get("remove") else "Filming {:s} ({:s})".format(one_line(args.get("subject") or "the scene"), one_line(args.get("move", "stay")).lower().replace("_", " "))
+    if name in {"small_motion", "move_light"}:
+        text += " ({:s})".format(one_line(args.get("expression") or args.get("kind", "")).lower().replace("_", " "))
     if name == "update_object":
         changes = [key.replace("_", " ") for key in args if key != "name"]
         if changes:

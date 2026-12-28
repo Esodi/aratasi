@@ -393,6 +393,9 @@ def every_tool():
         ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
         ("act", {"name": "Walker", "motion": "NOD"}),
         ("small_motion", {"kind": "BLINK", "name": "Walker"}),
+        ("film", {"subject": "Walker", "framing": "FACE", "seconds": 1, "blur": 40}),
+        ("add_light", {"kind": "POINT", "name": "Flame", "location": [5, 5, 1], "power": 50}),
+        ("move_light", {"kind": "CANDLE", "name": "Flame", "seconds": 1}),
     )
     from ui_aratasi import project, state
     folder = os.path.join(common.out_folder(), "tool files")

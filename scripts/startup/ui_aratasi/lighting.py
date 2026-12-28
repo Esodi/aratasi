@@ -100,6 +100,20 @@ def far_off(scene):
     return max((max(o.dimensions) for o in scene.objects if o.get(AROUND) in {"LAND", "FAR LAND"}), default=0.0)
 
 
+def _nearest(obj, eye, view_layer):
+    """How far it is to the surface of something the camera is within, such as a room, or None where that is not to be found out quickly."""
+    low, high = motion._bounds(obj)
+    if obj.type != 'MESH' or not all(l < e < h for l, e, h in zip(low, eye, high)) or len(obj.data.polygons) > 200_000:
+        return None
+    if abs(obj.matrix_world.determinant()) < 1e-30:
+        return None
+    try:
+        found, place, _normal, _index = obj.evaluated_get(view_layer.depsgraph).closest_point_on_mesh(obj.matrix_world.inverted() @ eye)
+    except RuntimeError:  # It has no faces.
+        return None
+    return (obj.matrix_world @ place - eye).length if found else None
+
+
 def see_all(scene, view_layer):
     """
     Make the scene camera show what is near and what is far. A new one shows only what is between 0.1 and 1000 metres
@@ -115,7 +129,7 @@ def see_all(scene, view_layer):
         if obj.type not in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META', 'CURVES', 'GREASEPENCIL'} or not obj.visible_get(view_layer=view_layer):
             continue
         low, high = motion._bounds(obj)
-        near = min(near, Vector([max(l - e, 0.0, e - h) for l, e, h in zip(low, eye, high)]).length)
+        near = min(near, _nearest(obj, eye, view_layer) or Vector([max(l - e, 0.0, e - h) for l, e, h in zip(low, eye, high)]).length)
         far = max(far, Vector([max(abs(l - e), abs(h - e)) for l, e, h in zip(low, eye, high)]).length)
     if not far:
         return
@@ -158,6 +172,9 @@ def add_framing_camera(context, direction=(1.0, -1.35, 0.75), bounds=None):
     return camera
 
 
+BACKDROP = "Backdrop only seen"  # Nodes of a world that is bright without giving light.
+
+
 def _ensure_world(scene):
     world = scene.world
     if world is None:
@@ -173,6 +190,8 @@ def _ensure_world(scene):
         if output is None:
             output = tree.nodes.new("ShaderNodeOutputWorld")
         tree.links.new(background.outputs[0], output.inputs["Surface"])
+    for node in [n for n in tree.nodes if n.name.startswith(BACKDROP)]:
+        tree.nodes.remove(node)
     return world, background
 
 
