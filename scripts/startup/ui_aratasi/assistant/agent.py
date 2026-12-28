@@ -171,7 +171,9 @@ class Session:
         """What to ask the person, and the code to show with it: made from what will run."""
         if self.question is None or not self.pending:
             return "", ""
-        return tools.approval_text(self.pending[0].name, self.question)
+        sentence, code = tools.approval_text(self.pending[0].name, self.question)
+        why = tools.asks(self.pending[0].name, self.question)[1]
+        return ("Auto mode stops here: {:s}. {:s}".format(why, sentence) if why else sentence), code
 
     @property
     def busy(self):
@@ -384,7 +386,8 @@ class Session:
                 if self.check is not None:
                     self.check.saw(call.name, call.input, str(ex), True, changes=call.name not in tools.READ_ONLY)
                 continue
-            if call.name == "run_python" and not self._warned:
+            asks = call.id != self._approved and tools.asks(call.name, arguments)[0]
+            if call.name == "run_python" and asks and not self._warned:
                 better = tools.without_script(arguments["code"])
                 if better:
                     # Once in a request: a script interrupts the person, who has to read it.
@@ -395,8 +398,7 @@ class Session:
                         "Not run yet: a script stops the work until the person has read and allowed it. These tools may do it without "
                         "asking: {:s}. Use them. If they cannot do this, send the script again.").format(better), is_error=True))
                     continue
-            if call.id != self._approved and tools.needs_approval(
-                    call.name, state.data["assistant_ask_first"], arguments):
+            if asks:
                 self.question = arguments
                 self.status = "approval"
                 return
@@ -430,6 +432,12 @@ class Session:
         if taken is not None:
             words, result.image_png = taken
             result.text += "\n" + words
+
+    def reconsider(self):
+        """The person has changed when they want to be asked: go on if this question is none any more."""
+        if self.status == "approval" and self.pending and self.question is not None and \
+                not tools.asks(self.pending[0].name, self.question)[0]:
+            self.approve(True, self.pending[0].id)
 
     def approve(self, allowed, call_id=None):
         """

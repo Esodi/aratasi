@@ -128,14 +128,19 @@ def one_line(value):
     return " ".join(str(value).split())
 
 
+def soft(obj):
+    """Whether one walks and drives over it without noticing: grass and flowers."""
+    return obj.get("aratasi_plant") in {'GRASS', 'FLOWERS'}
+
+
 @contextlib.contextmanager
 def out_of_sight(objects):
     """
-    Without ``objects``, so that a ray down finds what they stand on. To go on behind them would not do: a foot and the
+    Without ``objects``, and without grass, so that a ray down finds what they stand on. To go on behind them would not do: a foot and the
     floor meet at the same height, and a ray that starts there misses both.
     """
     view = bpy.context.view_layer
-    hidden = [obj for obj in objects if obj.name in view.objects and not obj.hide_get()]
+    hidden = [obj for obj in {*objects, *(o for o in view.objects if soft(o))} if obj.name in view.objects and not obj.hide_get()]
     active = view.objects.active
     try:
         for obj in hidden:

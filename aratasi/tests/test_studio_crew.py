@@ -142,6 +142,44 @@ def steps():
     yield from click("talk.fold1")
     yield 0.2
     check("and closes again", 1 not in talk._opened[first] and 8 in talk._opened[first], talk._opened[first])
+
+    # Auto mode: always in sight, offered where a question waits, and set in the sheet.
+    script = "import bpy\nbpy.context.scene['marked'] = 1"
+    assistant.show(None)
+    assistant.reset_all()
+    assistant.make_provider = lambda: Slow(("run_python", {"code": script, "why": "Mark the scene"}), "Done.")
+    yield 0.2
+    check("the switch for auto mode is in sight, and off", has("talk.auto") and assistant.asking() == 'MATTERS')
+    talk.ask(bpy.context, "Mark it")
+    yield from until(lambda: has("question.auto"), 5)
+    shot("crew_question")
+    check("a question offers it", has("question.auto") and has("question.yes") and "marked" not in bpy.context.scene)
+    yield from click("question.auto")
+    yield from until(lambda: not assistant.session().busy, 8)
+    check("then it goes ahead", bpy.context.scene.get("marked") == 1 and assistant.asking() == 'AUTO')
+    yield 0.3
+    shot("crew_auto")
+    assistant.reset_all()
+    assistant.make_provider = lambda: Slow(("add_object", {"shape": "CUBE", "name": "Hall", "size": [30, 20, 9], "location": [0, 0, 4.5]}),
+                                           ("get_scene", {}), ("get_scene", {}), "A hall.", pause=1.2)
+    from ui_aratasi.studio import work
+    far = work.view().region_3d.view_distance
+    talk.ask(bpy.context, "Build a hall")
+    yield from until(lambda: assistant.session() is not None and not assistant.session().busy, 15)
+    yield 1.2
+    shot("crew_hall")
+    check("the view steps back for something large", work.view().region_3d.view_distance > max(40, 2 * far), (far, work.view().region_3d.view_distance))
+    yield from click("talk.auto")
+    yield 0.2
+    check("one click ends it", assistant.asking() == 'MATTERS')
+    yield from click("talk.setup")
+    yield 0.4
+    shot("crew_when")
+    yield from click("talk.asks.EVERY")
+    check("the sheet has all three", assistant.asking() == 'EVERY' and has("talk.asks.AUTO") and has("talk.asks.MATTERS"))
+    yield from click("talk.asks.MATTERS")
+    check("and goes back", assistant.asking() == 'MATTERS')
+    io().close()
     bpy.ops.wm.read_homefile()
     yield 0.6
     check("another file ends them all", not assistant.conversations())

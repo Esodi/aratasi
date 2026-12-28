@@ -35,6 +35,13 @@
 - Physics by asking: falling and thrown things, cloth, flags, jelly, water, smoke, fire, rain and snow, each measured when
   it is worked out. Water, smoke and fire are kept beside the project when you save it.
 - The assistant can look at up to twelve moments of a movement in one picture.
+- **Auto mode**: a switch under the assistant's text box lets it go ahead without a yes for each step. It still asks before it
+  deletes or overwrites files, starts programs, goes online or changes aratasi itself.
+- Landscapes: hills, mountains, dunes, islands, canyons and valleys with roads, water and level places to build on; trees, bushes,
+  grass, flowers, cactuses and rocks by the thousand; and a sky with sun, moon, clouds, stars and fog.
+- A figure can no longer be squashed out of its proportions by the assistant.
+- The view steps back by itself when the assistant builds something much larger than what was there. *Put on floor* puts things on
+  the land where there is some, and the floor grid makes way for it.
 - Every step of the assistant is measured, whether it works or not, and it is told at once what changed, in numbers. A
   value that is not what the step asked for is an alert, which the conversation shows as well. For commands and scripts
   it can say what it expects. Numbers in your request, such as "3 cm thinner", are held against the result too.

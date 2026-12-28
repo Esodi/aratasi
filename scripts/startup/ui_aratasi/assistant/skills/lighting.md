@@ -4,7 +4,8 @@ stage: LIGHT
 words: light, lamp, shadow, sun, evening, night, morning, mood, camera, angle, render, picture, photo, background, blur, brighter, darker
 ---
 Light in this order, looking after each step:
-1. set_lighting as a base: SOFT, WINDOW or EVENING.
+1. set_lighting as a base: SOFT, WINDOW or EVENING indoors. Outdoors DAY, MORNING, SUNSET, NIGHT or OVERCAST, which is sky and sun in
+   one: there steps 2 and 3 fall away, and sun_height and sun_from do the work.
 2. Key: one large AREA lamp, 45 degrees to the side and 45 degrees above, as far away as 3 to 4 times the size
    of the subject.
    Its power for a subject 1 m big, from 3 m: about 200 to 400 W. Twice the distance needs four times the power.

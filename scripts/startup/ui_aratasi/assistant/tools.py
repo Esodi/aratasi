@@ -20,9 +20,9 @@ import traceback
 import bpy
 from mathutils import Vector
 
-from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, stages
-from . import acting, adapt, attach, commands, details, feedback, files, maths, meshes, nodes, painting, person, physics, plan, precision, repeating, sculpting, skeleton, skills, travel, views
-from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, rounded as _rounded, touch, vector as _vector
+from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
+from . import acting, adapt, attach, auto, commands, details, feedback, files, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views
+from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
 
@@ -206,8 +206,27 @@ TOOLS = [
          "names": {"type": "array", "items": _TEXT}, "preset": _choice(*materials.PRESETS), "pattern_size": _NUMBER,
          "color": _COLOR, "roughness": _NUMBER, "metallic": _NUMBER, "glow": _NUMBER}, ["names"])},
     {"name": "set_lighting", "description": (
-        "Replace the assistant's and presets' lights with a ready setup. brightness is a percentage, 100 normal."),
-     "parameters": _object({"preset": _choice('SOFT', 'WINDOW', 'EVENING'), "brightness": _NUMBER}, ["preset"])},
+        "Replace the assistant's and presets' lights with a ready setup. SOFT, WINDOW and EVENING are for things indoors. DAY, MORNING, SUNSET, "
+        "NIGHT and OVERCAST are a whole sky with sun or moon, for anything outdoors: sun_height in degrees over the horizon, sun_from in degrees "
+        "from the front (-Y, 0) to the right (+X, 90), clouds and fog from 0 to 1, drift moves the clouds. brightness is a percentage, 100 normal."),
+     "parameters": _object({"preset": _choice('SOFT', 'WINDOW', 'EVENING', *sky.PRESETS), "brightness": _NUMBER, "sun_height": _NUMBER, "sun_from": _NUMBER,
+                            "clouds": _NUMBER, "fog": _NUMBER, "drift": {"type": "boolean"}}, ["preset"])},
+    {"name": "landscape", "description": (
+        "Make the ground of an outdoor scene, in metres, going on to the horizon. Things that stand there already keep standing: the ground is flat "
+        "under them. flat makes level places to build on and tells their z; paths are roads through points (loop closes one); water is the level "
+        "of a lake or sea (an island has one at 0); cover is what lies on it. Again replaces the land. Then grow plants, and set_lighting for the sky."),
+     "parameters": _object({
+         "kind": _choice(*land.KINDS), "size": _NUMBER, "height": _NUMBER, "cover": _choice(*land.COVERS), "water": _NUMBER,
+         "flat": {"type": "array", "items": _object({"at": _VECTOR, "radius": _NUMBER}, ["at"])},
+         "paths": {"type": "array", "items": _object({"points": _POINTS, "width": _NUMBER, "loop": {"type": "boolean"}}, ["points"])},
+         "detail": _INTEGER, "seed": _INTEGER}, ["kind"])},
+    {"name": "grow", "description": (
+        "Grow plants or rocks. Without count, on or radius: one, at location. With them: many different ones on the land (or the mesh named in on), "
+        "within radius of location, apart metres from each other. They keep off paths, water, cliffs and buildings by themselves. height in metres. "
+        "Without count there are as many as is usual there."),
+     "parameters": _object({
+         "kind": _choice(*plants.KINDS), "name": _TEXT, "height": _NUMBER, "count": _INTEGER, "on": _TEXT, "location": _VECTOR, "radius": _NUMBER,
+         "apart": _NUMBER, "season": _choice(*plants.SEASONS), "color": _COLOR, "seed": _INTEGER}, ["kind"])},
     {"name": "add_light", "description": "Add one lamp. power in watts (SUN: strength, about 1 to 5).",
      "parameters": _object({
          "kind": _choice('POINT', 'SUN', 'AREA', 'SPOT'), "name": _TEXT, "location": _VECTOR,
@@ -399,7 +418,7 @@ TOOLS = [
      "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
         "Run Python with the bpy module for anything the other tools cannot do (modifiers, nodes, rigs, "
-        "batch changes). The person must approve each script, so explain what it does in `why`. "
+        "batch changes). The person may have to approve each script, so explain what it does in `why`. "
         "Printed output is returned."),
      "parameters": _object({"code": _TEXT, "why": _TEXT, "expect": _EXPECT}, ["code", "why"])},
 ]
@@ -430,6 +449,14 @@ def needs_approval(name, ask_first, arguments=None):
     if name == "bring_file" and files.asks(arguments):
         return True
     return ask_first and name not in READ_ONLY
+
+
+def asks(name, arguments=None):
+    """Whether this call needs a yes, as the person has set it, and why it does although auto mode is on."""
+    if state.data["assistant_auto"]:
+        why = auto.stops(name, arguments)
+        return bool(why), why
+    return needs_approval(name, state.data["assistant_ask_first"], arguments), ""
 
 
 def approval_text(name, arguments):
@@ -806,6 +833,8 @@ def _update_object(args):
     obj = _find(args["name"])
     if any(key in args for key in ("location", "move_by", "rotation", "rotate_by", "size", "scale_by")):
         repeating.in_line(obj, args)
+    if skeleton.LANDMARKS in obj:
+        _in_proportion(obj, args)
     others = repeating.company(obj, args)
     stages.set_mode('OBJECT')
     before = _standing(obj)
@@ -857,9 +886,42 @@ def _update_object(args):
         bpy.context.view_layer.update()
     after = _standing(obj)
     moved += repeating.follow(others, stood, obj)
+    if skeleton.LANDMARKS in obj and before["location"] != after["location"]:
+        moved += _floating(obj)
     changed = "; ".join("{:s} {!s} -> {!s}".format(key, before[key], after[key])
                         for key in before if before[key] != after[key])
     return "updated {:s}: {:s}{:s}".format(obj.name, changed or "position, turn and size are as they were", moved)
+
+
+def _in_proportion(figure, args):
+    """Refuse to squash a person. With only its height given, the rest follows."""
+    if "size" in args:
+        size, now = _vector(args["size"], "size"), figure.dimensions
+        given = [t / c for t, c in zip(size, now) if t > 0 and c > 1e-9]
+        if len(given) == 1:
+            args["scale_by"] = [given[0] * f for f in args.get("scale_by", (1, 1, 1))]
+            del args["size"]
+    sides = [abs(v) for v in figure.scale]
+    if "size" in args:
+        sides = [s * (t / c if t > 0 and c > 1e-9 else 1) for s, t, c in zip(sides, _vector(args["size"], "size"), figure.dimensions)]
+    if "scale_by" in args:
+        sides = [abs(s * f) for s, f in zip(sides, _vector(args["scale_by"], "scale_by"))]
+    if ("size" in args or "scale_by" in args) and max(sides) - min(sides) > 0.02 * max(sides):
+        raise ToolError("{:s} is a figure and keeps its proportions: how wide and deep it is follows from its height. Give scale_by the same number "
+                        "three times, or size with only the height, [0, 0, 1.8]. For another build, make it with add_person and build".format(
+                            one_line(figure.name)))
+
+
+def _floating(figure):
+    """A word on a figure whose feet are off the ground, which happens when its middle is meant by its location."""
+    feet = figure.matrix_world.translation
+    with out_of_sight([figure, *figure.children_recursive]):
+        hit, place, *_rest = bpy.context.scene.ray_cast(bpy.context.view_layer.depsgraph, feet + Vector((0, 0, 0.05)), (0, 0, -1))
+    ground = place.z if hit else 0.0
+    if feet.z - ground < 0.02:
+        return ""
+    return ". NOTE: its feet are {:.3g} m above the ground. The location of a figure is between its feet: to stand there its z has to be {:.4g}".format(
+        feet.z - ground, ground)
 
 
 def _points_after_modifiers(obj):
@@ -1006,13 +1068,20 @@ def _set_material(args):
 
 
 def _set_lighting(args):
-    lighting.apply_preset(bpy.context, args["preset"])
     scene = bpy.context.scene
     settings = scene.aratasi
-    settings.light_preset = args["preset"]
+    if args["preset"] in sky.PRESETS:
+        said = sky.make(bpy.context, args["preset"], height=args.get("sun_height"), turn=args.get("sun_from"), clouds=args.get("clouds"),
+                        fog=args.get("fog", 0.0), drift=0.0004 if args.get("drift") else 0.0)
+    else:
+        lighting.apply_preset(bpy.context, args["preset"])
+        settings.light_preset = args["preset"]
+        said = "lights set"
+        if any(key in args for key in ("sun_height", "sun_from", "clouds", "fog")):
+            said += ". NOTE: sun, clouds and fog belong to a sky: DAY, MORNING, SUNSET, NIGHT or OVERCAST"
     if "brightness" in args:
         settings.brightness = args["brightness"]
-    return "lights set"
+    return said
 
 
 def _add_light(args):
@@ -1172,7 +1241,7 @@ _RUN = {
     "update_object": _with_skeleton(_update_object), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": _set_camera, "animate": _animate, "act": acting.act, "travel": travel.travel, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
-    "check_scene": _check_scene, "run_python": _run_python,
+    "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
     "run_command": lambda args: commands.run_command(
@@ -1291,7 +1360,7 @@ def prepare(name, arguments):
 
 
 _TAKES_MANY = {"simulate", "delete_objects", "set_material", "get_scene", "repeat"}
-_MAKES_NEW = {"draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
+_MAKES_NEW = {"landscape", "grow", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
 

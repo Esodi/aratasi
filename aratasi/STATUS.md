@@ -123,11 +123,22 @@ Where it ends:
   snow. aratasi measures what came of it: where things came to rest, and whether something fell through or burst.
 - The assistant sees up to twelve moments of a movement in one picture, so it can judge it.
 - **Limits:** the hands have no single fingers, and faces do not move yet. Water, smoke and fire are made for a room or a yard, not
-  for a sea. Things do not break into pieces yet. Sound, effects on real film and ready landscapes are not there yet either.
+  for a sea. Things do not break into pieces yet. Sound and effects on real film are not there yet either.
+
+### Landscapes
+
+- **Land**: plains, hills, mountains, dunes, islands, canyons and valleys from 5 m to 50 km wide, going on to the horizon, with
+  roads that stay gentle enough to drive, level places to build on, lakes, rivers and the sea.
+- **Plants and rocks**: oaks, birches, pines, palms, bushes, cactuses, grass, flowers and rocks, one or thousands, each grown
+  differently, in four seasons. They keep off roads, water, cliffs and houses.
+- **Sky**: day, morning, sunset, night with stars, overcast; the sun where you want it, clouds that can drift, fog.
+- Change the land later and what stands on it keeps standing, plants included. Cars and people follow the ground.
+- **Limits:** near the camera the ground is a coloured surface unless grass grows there. Waves do not break on a beach, and plants do
+  not move in the wind yet.
 
 ### Every model has every tool
 
-All seven ways to run it get the same 48 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 50 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -177,8 +188,14 @@ it works from those numbers.
 ### What it still asks you about
 
 Anything that reaches outside the scene: saving, opening or exporting files, running a script, add-ons,
-preferences, quitting, the clipboard. It cannot press its own **Allow** button. Switch on *Ask me before every
-change* if you want to approve everything.
+preferences, quitting, the clipboard. It cannot press its own **Allow** button.
+
+**Auto mode** is a switch under the text box: the assistant then goes ahead without a yes for each step, scripts included. A
+question that is waiting also offers it. The gear has the third choice, a yes for every single change.
+
+In auto mode it still asks before the few things that cannot be taken back: deleting or overwriting files, starting programs,
+going online, and changing or closing aratasi itself. For this, each script is read before it runs. That catches mistakes; it is no
+guarantee against a script made to deceive. How your scene was before each request is kept, so *Go back to before* always works.
 
 ### Limits
 

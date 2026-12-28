@@ -211,6 +211,22 @@ def show(conversation):
     state.redraw()
 
 
+def asking():
+    """When the assistant asks before it does something: 'EVERY' change, what 'MATTERS', or 'AUTO', as good as never."""
+    return 'AUTO' if state.data["assistant_auto"] else 'EVERY' if state.data["assistant_ask_first"] else 'MATTERS'
+
+
+def set_asking(when):
+    state.put("assistant_auto", when == 'AUTO')
+    if when != 'AUTO':
+        state.put("assistant_ask_first", when == 'EVERY')  # Kept through auto mode, so that switching it off brings it back.
+    for conversation in conversations():
+        conversation.reconsider()
+    if any(conversation.busy for conversation in conversations()):
+        _start_timer()
+    state.redraw()
+
+
 def reset():
     """Forget the conversation that is shown."""
     current = _session["value"]
@@ -718,7 +734,10 @@ def _draw_settings(context, layout, width):
         have = bool(keystore.api_key(choice))
         box.operator("aratasi.assistant_key", text="API key saved, change" if have else "Add API key",
                      icon='CHECKMARK' if have else 'LOCKED').service = choice
-    box.prop(context.window_manager, "aratasi_ask_first", text="Ask before every change")
+    box.prop(context.window_manager, "aratasi_auto", text="Auto mode: go ahead without asking")
+    row = box.row()
+    row.enabled = asking() != 'AUTO'
+    row.prop(context.window_manager, "aratasi_ask_first", text="Ask before every change")
     box.prop(context.window_manager, "aratasi_check", text="Check its own work")
     box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
     _paragraph(box, width - 2, privacy_note())
@@ -783,6 +802,8 @@ def _draw_question(layout, width, context, current):
     answer.allow, answer.call_id = True, call.id
     answer = row.operator("aratasi.assistant_answer", text="No")
     answer.allow, answer.call_id = False, call.id
+    if asking() != 'AUTO':
+        box.prop(context.window_manager, "aratasi_auto", text="Go ahead from now on (auto mode)", toggle=True)
 
     if not script:
         return
@@ -951,6 +972,14 @@ def _set_ask_first(_self, value):
     state.put("assistant_ask_first", value)
 
 
+def _get_auto(_self):
+    return state.data["assistant_auto"]
+
+
+def _set_auto(_self, value):
+    set_asking('AUTO' if value else 'EVERY' if state.data["assistant_ask_first"] else 'MATTERS')
+
+
 def _get_check(_self):
     return state.data["assistant_check"]
 
@@ -1013,6 +1042,10 @@ def register():
         name="Assistant settings", options={'SKIP_SAVE'})
     bpy.types.WindowManager.aratasi_ask_first = BoolProperty(
         name="Ask before every change", get=_get_ask_first, set=_set_ask_first)
+    bpy.types.WindowManager.aratasi_auto = BoolProperty(
+        name="Auto mode", get=_get_auto, set=_set_auto,
+        description="The assistant goes ahead without a yes for each step. It still asks before it deletes or overwrites "
+        "files, starts programs, goes online or changes aratasi itself")
     bpy.types.WindowManager.aratasi_check = BoolProperty(
         name="Check its own work", get=_get_check, set=_set_check,
         description="Tests what it made and lets it put right what is wrong. Uses a few more requests")
@@ -1029,6 +1062,7 @@ def unregister():
     bpy.app.handlers.save_pre.remove(physics.keep)
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
+    del bpy.types.WindowManager.aratasi_auto
     del bpy.types.WindowManager.aratasi_at_start
     del bpy.types.WindowManager.aratasi_accept
     del bpy.types.WindowManager.aratasi_check

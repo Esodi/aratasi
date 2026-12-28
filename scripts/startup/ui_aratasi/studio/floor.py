@@ -7,19 +7,31 @@ The floor: the program's own endless grid with its red and green axes, and a sof
 each thing, so it is seen to stand there. Lamps and cameras are drawn in the 2D layer, see handles.
 """
 
+import bpy
 import gpu
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector
 
-from .. import copies
+from .. import copies, lighting, seldom
 from . import shell, work
 
 _shaders = {}
 
 
+def _outdoors(context):
+    return bool(seldom.seldom("outdoors", lambda: lighting.far_off(context.scene)))
+
+
 def show(overlay, stage):
-    """The grid, in every stage but the last, where it would be in the way of the picture."""
-    shown = stage != 'RENDER'
+    """
+    The grid, in every stage but the last, where it would be in the way of the picture, and not where there is land to
+    stand on. Fog is only seen where light is: elsewhere it would make everything grey.
+    """
+    context = bpy.context
+    shown = stage != 'RENDER' and not lighting.far_off(context.scene)
+    for obj in context.view_layer.objects:
+        if obj.get(lighting.AROUND) == "FOG" and obj.hide_get() != (stage not in {'LIGHT', 'RENDER'}):
+            obj.hide_set(stage not in {'LIGHT', 'RENDER'})
     overlay.show_floor = overlay.show_axis_x = overlay.show_axis_y = overlay.show_ortho_grid = shown
     overlay.show_axis_z = False
 
@@ -115,7 +127,12 @@ _MOST = 150  # Shadows. Among thousands of things only the largest get one, or t
 
 def draw(context):
     """The shadows of things on the floor."""
-    if shell.stage(context) == 'RENDER' or context.space_data.shading.type == 'RENDERED':
+    stage = shell.stage(context)
+    outdoors = _outdoors(context)
+    if context.space_data.overlay.show_floor != (stage != 'RENDER' and not outdoors):
+        # Land was made, or taken away again by an undo.
+        shell.later(lambda: show(shell.view_area(shell.studio_window()).spaces.active.overlay, shell.stage(bpy.context)))
+    if stage == 'RENDER' or outdoors or context.space_data.shading.type == 'RENDERED':
         return
     region_3d = context.region_data
     eye = region_3d.view_matrix.inverted()

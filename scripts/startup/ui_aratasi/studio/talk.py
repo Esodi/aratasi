@@ -20,11 +20,13 @@ import bpy
 
 from .. import assistant, progress, project, state
 from ..assistant import checkpoints, keystore, providers
-from . import look, paint, parts, shell, ui
+from . import look, paint, parts, shell, ui, work
 from .ui import io
 
 _read = {"call": ""}  # The question whose script was scrolled through to its end.
 _problem = {"text": ""}
+_STILL = "It still asks before it deletes or overwrites files, starts programs, goes online or changes aratasi itself. " \
+    "A copy from before each request is kept"
 _opened = weakref.WeakKeyDictionary()  # Of each conversation, the lines that were opened to be read in full.
 _names = {"typed": None, "since": 0.0, "found": []}  # What the letters after an @ may mean.
 
@@ -181,7 +183,8 @@ def column(drawn):
     if crew:
         top -= _tabs(drawn, inner - 6 * s, top - 84 * s, width + 12 * s, crew, current)
 
-    box = floor = _prompt(drawn, inner - 6 * s, bottom + 12 * s, width + 12 * s, current)
+    _auto(drawn, inner, bottom + 7 * s, width)
+    box = floor = _prompt(drawn, inner - 6 * s, bottom + 36 * s, width + 12 * s, current)
     floor = _attached(drawn, inner - 6 * s, floor, width + 12 * s)
     if current is not None and current.status == "approval" and current.pending:
         floor = _question(drawn, inner - 6 * s, floor + 10 * s, width + 12 * s, top - 158 * s, current)
@@ -189,6 +192,15 @@ def column(drawn):
         floor = _working(drawn, inner, floor + 6 * s, width, current)
     _messages(drawn, x + 6 * s, floor + 8 * s, w - 12 * s, top - 86 * s - floor - 8 * s, inner, width, current)
     _suggestions(drawn, inner - 6 * s, box, width + 12 * s)
+
+
+def _auto(drawn, x, y, w):
+    """Whether it goes ahead by itself: always in sight, as it decides what happens without a yes."""
+    when = assistant.asking()
+    drawn.switch("talk.auto", x, y, w, 24 * drawn.s, "Auto mode", when == 'AUTO',
+                 lambda c: assistant.set_asking('AUTO' if when != 'AUTO' else 'EVERY' if state.data["assistant_ask_first"] else 'MATTERS'),
+                 note={'AUTO': "Goes ahead without asking", 'EVERY': "Asks before every change", 'MATTERS': "Asks before scripts and files"}[when],
+                 last=True, tip="Goes ahead without a yes for each step. " + _STILL)
 
 
 def _show(conversation):
@@ -316,6 +328,8 @@ def _status(drawn, x, y, w, now):
     p, s = drawn.p, drawn.s
     what, words, seconds, steps = now
     middle = y + 13 * s
+    if shell.place() == 'SCENE' and time.monotonic() >= work.look_again():
+        shell.later(lambda: work.follow_work(bpy.context, progress.request()), 0.02)
     if what == "busy":
         turn = 0.0 if look.reduced_motion() else time.monotonic() * 5
         ring = [(x + 8 * s + math.cos(turn - i * 0.22) * 7 * s, middle + math.sin(turn - i * 0.22) * 7 * s) for i in range(21)]
@@ -532,9 +546,10 @@ def _question(drawn, x, y, w, ceiling, current):
     lines = _code_lines(code, size, w - 48 * s) if code else []
     step = 15 * s
     content = len(lines) * step + 12 * s if lines else 0
-    room = max(ceiling - y - words - 132 * s, 60 * s)
+    offer = 34 * s if assistant.asking() != 'AUTO' else 0  # Not where auto mode itself has stopped.
+    room = max(ceiling - y - words - offer - 132 * s, 60 * s)
     box = min(content, room)
-    h = words + 104 * s + (box + (38 * s if code else 0))
+    h = words + offer + 104 * s + (box + (38 * s if code else 0))
     p.rect(x, y, w, h, "paper", 16 * s, edge="accent", edge_width=2 * s)
     drawn.block("question", x, y, w, h)
     top = y + h - 28 * s
@@ -565,8 +580,11 @@ def _question(drawn, x, y, w, ceiling, current):
             bpy.ops.aratasi.assistant_answer(allow=allow, call_id=call.id)
         return click
     half = (w - 40 * s) / 2
-    drawn.button("question.yes", x + 14 * s, y + 13 * s, half, 38 * s, "Allow", answer(True), kind='MAIN', enabled=readable)
-    drawn.button("question.no", x + 26 * s + half, y + 13 * s, half, 38 * s, "No", answer(False), kind='SOFT')
+    if offer:
+        drawn.button("question.auto", x + 14 * s, y + 10 * s, w - 28 * s, 28 * s, "Do not ask again (auto mode)",
+                     lambda c: assistant.set_asking('AUTO'), size=12.5, tip="Goes ahead with this and what comes after it. " + _STILL)
+    drawn.button("question.yes", x + 14 * s, y + offer + 13 * s, half, 38 * s, "Allow", answer(True), kind='MAIN', enabled=readable)
+    drawn.button("question.no", x + 26 * s + half, y + offer + 13 * s, half, 38 * s, "No", answer(False), kind='SOFT')
     return y + h
 
 
@@ -590,7 +608,6 @@ def setup_sheet(drawn):
     status_words = p.paragraph_height(status, w - 36 * s, 13) + 12 * s if status else 0
     warning_words = p.paragraph_height(warning, w - 36 * s, 12.5) + 12 * s if warning else 0
     switches = (
-        ("talk.ask", "Ask me before every change", "assistant_ask_first", ""),
         ("talk.check", "Check its own work", "assistant_check",
          "Tests what it made and lets it put right what is wrong. Uses a few more requests"),
         ("talk.look", "Show it pictures of its work", "assistant_look",
@@ -598,7 +615,8 @@ def setup_sheet(drawn):
         ("talk.experts", "Look again as specialists", "assistant_experts",
          "Detailed work is looked at once more as an anatomist, a skin artist and so on would. Uses more requests"),
         ("talk.start", "Open when aratasi starts", "assistant_at_start", ""))
-    h = (86 * s + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
+    asks = 62 * s
+    h = (86 * s + asks + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
          status_words + (warning_words + setting if warning else 0) + (40 * s if todo else 0) + (40 * s if access else 0) +
          (40 * s if online and not program else 0) + len(switches) * setting + words + 28 * s)
     right = p.width - (parts.ASSISTANT + parts.MARGIN + 4) * s
@@ -659,6 +677,12 @@ def setup_sheet(drawn):
         where = providers.SERVICES[choice][2] if service else "platform.claude.com"
         drawn.row("talk.key", x + 8 * s, top, inner - 16 * s, 38 * s, "Key", "Saved" if have else "Add it", _key,
                   arrow=True, tip="Create one at {:s}. It is kept encrypted on this computer".format(where))
+    top -= asks
+    p.text(x + 8 * s, top + 42 * s, "When should it ask you first?", 14, "quiet")
+    drawn.choice("talk.asks", x + 8 * s, top + 4 * s, inner - 16 * s, 28 * s, (
+        ('EVERY', "Every change", "Nothing in your scene changes without your yes"),
+        ('MATTERS', "Files, scripts", "Before scripts, and before anything beyond the scene, such as files and settings"),
+        ('AUTO', "Never (auto)", "Goes ahead by itself. " + _STILL)), assistant.asking(), assistant.set_asking, size=12.5)
     for id, label, key, tip in switches:
         top -= setting
         drawn.switch(id, x + 8 * s, top, inner - 16 * s, setting, label, state.data[key],

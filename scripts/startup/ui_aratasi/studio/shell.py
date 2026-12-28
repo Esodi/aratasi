@@ -404,11 +404,13 @@ def _see_all(context, space):
     now = time.monotonic()
     if now >= _reach["next"]:
         _reach["centre"], _reach["radius"] = lighting.scene_bounds(context.scene, context.view_layer)
+        _reach["land"] = lighting.far_off(context.scene)
         _reach["next"] = now + max(2.0, (time.monotonic() - now) * 50)
     region = space.region_3d
     away = region.view_distance
     start = min(max(away * 0.002, 1e-5), 100.0)
-    end = max(away * 100, ((region.view_location - _reach["centre"]).length + _reach["radius"] + away) * 4, 1000.0 if away > 0.05 else 50.0)
+    end = max(away * 100, ((region.view_location - _reach["centre"]).length + _reach["radius"] + away) * 4, 1000.0 if away > 0.05 else 50.0,
+              _reach["land"] if away > 0.05 else 0.0)
     if not 0.6 < space.clip_start / start < 1.6:
         space.clip_start = start
     if not 0.7 < space.clip_end / end < 1.5:

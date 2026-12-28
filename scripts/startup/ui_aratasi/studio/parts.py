@@ -271,8 +271,7 @@ def _bench_items(context):
         return [[(icon, word, icon, *_brush_tile("texture", asset, settings), tip, 'TILE')
                  for icon, word, asset, tip in _PAINT]]
     if stage == 'LIGHT':
-        current = context.scene.aratasi.light_preset if any(
-            o.type == 'LIGHT' and lighting._TAG in o for o in context.scene.objects) else None
+        current = context.scene.aratasi.light_preset if lighting.preset_in_use(context.scene) else None
         moods = [(icon, label, icon, lambda c, key=key: ui.run("aratasi.light_preset", preset=key), current == key, tip, 'TILE')
                  for (key, label, tip), icon in zip(lighting.PRESETS, ("studio", "window", "evening"))]
         lamps = [("lamp." + kind, word, handles.LAMP_ICONS[kind], lambda c, kind=kind: work.add_lamp(c, kind),

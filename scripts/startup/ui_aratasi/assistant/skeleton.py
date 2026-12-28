@@ -430,7 +430,8 @@ def give(figure):
     height = marks["top of the head"][2]
     scale = figure.matrix_world.to_scale()
     if max(scale) - min(scale) > 0.01 * max(scale):
-        raise ToolError("{:s} is stretched to one side; apply its size first with object.transform_apply".format(one_line(figure.name)))
+        raise ToolError("{:s} is stretched out of its proportions. Put that right first: update_object with name {!r} and scale_by {!s}".format(
+            one_line(figure.name), one_line(figure.name), [round(scale.z / v, 6) for v in scale]))
     rig = _made(figure, marks, height)
     low = None
     try:

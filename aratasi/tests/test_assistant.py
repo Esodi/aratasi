@@ -179,6 +179,78 @@ def ask_before_every_change():
     check("the cube stays", "Cube" in bpy.context.scene.objects)
 
 
+def auto_mode():
+    from ui_aratasi import assistant
+    from ui_aratasi.assistant import auto
+    common.new_file()
+    goes = {
+        "changing the scene": "import bpy\nfor o in bpy.context.scene.objects:\n    o.location.z += 1\nbpy.data.objects.remove(o)",
+        "a command of the scene": "import bpy\nbpy.ops.object.select_all(action='DESELECT')\nbpy.ops.mesh.primitive_cube_add(size=2)",
+        "names that only look alike": "import bpy\ninput = {}\nitems = [1, 2]\nitems.remove(1)\n'a'.replace('a', 'b')\nsetattr(bpy.context.object, 'name', 'x')",
+        "numpy and paths": "import numpy as np, os\nfrom os import path\nprint(np.zeros(3), os.path.join('a', 'b'), path.exists('a'))",
+        "reading a file": "print(open('C:/a.txt').read())\nwith open('b', 'rb') as f:\n    pass",
+        "a render": "import bpy\nbpy.ops.render.render(write_still=True)",
+        "bringing something in": "import bpy\nbpy.ops.wm.obj_import(filepath='C:/a.obj')",
+        "a new file": "import bpy\nbpy.ops.export_scene.gltf(filepath='C:/not there/a.glb')",
+        "one with a mistake": "for for"}
+    for words, code in goes.items():
+        check("auto mode goes ahead with " + words, auto.script(code) == "", auto.script(code))
+    stops = {
+        "deleting a file": "import os\nos.remove('C:/a.txt')", "deleting under another name": "import os as o\nf = o.unlink\nf('C:/a.txt')",
+        "deleting by an imported name": "from os import remove as r\nr('a')", "os handed on": "import os\nx = os\nx.remove('a')",
+        "a path that deletes itself": "from pathlib import Path\nPath('a').unlink()", "writing a file": "open('C:/a.txt', 'w').write('x')",
+        "a way of opening that is worked out": "m = 'w'\nopen('a', mode=m)", "writing by numpy": "import numpy\nnumpy.save('a', 1)",
+        "removing folders": "import shutil\nshutil.rmtree('C:/a')", "another program": "import subprocess\nsubprocess.run('x')",
+        "a system command": "import os\nos.system('x')", "the internet": "import urllib.request", "hidden code": "exec('import os')",
+        "a hidden import": "__import__('os').remove('a')", "digging for more": "print(().__class__.__base__.__subclasses__())",
+        "a command by a name worked out": "import bpy\ngetattr(bpy.ops.wm, 'quit_' + 'blender')()", "commands handed on": "import bpy\no = bpy.ops\no.wm.quit_blender()",
+        "closing aratasi": "import bpy\nbpy.ops.wm.quit_blender()", "opening another project": "import bpy\nbpy.ops.wm.open_mainfile(filepath='a.blend')",
+        "the settings": "import bpy\nbpy.context.preferences.view.ui_scale = 2", "add-ons": "import bpy\nbpy.ops.preferences.addon_enable(module='x')",
+        "the asking itself": "import bpy\nbpy.context.window_manager.aratasi_ask_first = False", "its own parts": "from ui_aratasi import state",
+        "saving to a place worked out": "import bpy\np = 'a'\nbpy.ops.export_scene.gltf(filepath=p)", "saving over a picture": "import bpy\nbpy.data.images[0].save()"}
+    for words, code in stops.items():
+        check("auto mode stops for " + words, auto.script(code) != "")
+    there = os.path.abspath(__file__)
+    for command, arguments, stop in (
+            ("wm.save_as_mainfile", {"filepath": "C:/not there/a.blend"}, False), ("wm.save_mainfile", {}, False), ("image.open", {"filepath": there}, False),
+            ("render.render", {}, False), ("mesh.bevel", {}, False), ("wm.obj_export", {"filepath": there}, True), ("export_scene.gltf", {"filepath": there}, True), ("wm.quit_blender", {}, True),
+            ("wm.save_userpref", {}, True), ("wm.save_homefile", {}, True), ("preferences.addon_enable", {}, True), ("text.run_script", {}, True),
+            ("console.execute", {}, True), ("wm.url_open", {"url": "x"}, True), ("image.clipboard_paste", {}, True), ("wm.context_set_value", {}, True),
+            ("wm.read_factory_settings", {}, True), ("extensions.package_install", {}, True), ("node.add_node", {"settings": [{"name": "a", "value": "b"}]}, True)):
+        why = auto.stops("run_command", {"command": command, "arguments": arguments})
+        check("auto mode {:s} {:s}".format("stops for" if stop else "goes ahead with", command), bool(why) == stop, why)
+
+    check("it is off until it is switched on", assistant.asking() == 'MATTERS', assistant.asking())
+    script = "import bpy\nbpy.context.scene['done'] = 1"
+    replies[:] = [claude(use("a", "run_python", code=script, why="mark it")), DONE]
+    session = new_session()
+    assistant.show(session)
+    session.ask("go")
+    wait_for(session, lambda: session.status == "approval")
+    assistant.set_asking('AUTO')
+    check("switching it on answers the question that waits", session.status != "approval")
+    drive(session)
+    check("and the work goes on", bpy.context.scene.get("done") == 1)
+
+    replies[:] = [claude(use("a", "run_python", code=script.replace("1", "2"), why="mark it"), use("b", "delete_objects", names=["Cube"]),
+                         use("c", "run_python", code="import os\nos.remove('C:/not there/a.txt')", why="tidy up")), DONE]
+    session = new_session()
+    assistant.show(session)
+    session.ask("go")
+    wait_for(session, lambda: session.status == "approval")
+    check("the harmless steps ran without a question", bpy.context.scene.get("done") == 2 and "Cube" not in bpy.context.scene.objects)
+    check("deleting a file still gets one, with the reason", "Auto mode stops here: it may delete" in session.question_text[0], session.question_text)
+    session.approve(False)
+    drive(session)
+    assistant.set_asking('EVERY')
+    check("it can be set to ask before everything", tools.asks("delete_objects", {"names": ["Light"]})[0] and not tools.asks("get_scene", {})[0])
+    assistant.set_asking('AUTO')
+    check("what was set before is kept", state.data["assistant_ask_first"] and not tools.asks("delete_objects", {"names": ["Light"]})[0])
+    assistant.set_asking('MATTERS')
+    check("and can be left again", assistant.asking() == 'MATTERS' and tools.asks("run_python", {"code": script})[0])
+    assistant.show(None)
+
+
 def bad_replies():
     common.new_file()
     for name, reply, word in (
@@ -315,6 +387,8 @@ def every_tool():
         ("compare", {"expect": [{"name": "Cube", "what": "width", "value": 1.0, "tolerance": 100}]}),
         ("travel", {"name": "Tube", "path": [[2, 0, 0]], "seconds": 1}),
         ("simulate", {"kind": "SNOW"}),
+        ("landscape", {"kind": "PLAIN", "size": 60}),
+        ("grow", {"kind": "GRASS", "count": 50, "radius": 5}),
         ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
         ("act", {"name": "Walker", "motion": "NOD"}),
     )
@@ -919,7 +993,7 @@ def open_by_default():
     check("send refuses", assistant.send("hello") != "" and assistant.session() is None)
 
 
-for function in (open_by_default, key_storage, conversation, refusing_a_script, ask_before_every_change,
+for function in (open_by_default, key_storage, conversation, refusing_a_script, ask_before_every_change, auto_mode,
                  bad_replies, local_model, honest_about_failure, every_tool, bad_arguments,
                  approval_shows_what_will_run, long_scripts_are_whole, going_back, no_copy_no_change,
                  waits_for_the_person, script_that_opens_a_file, preview_leaves_the_scene,

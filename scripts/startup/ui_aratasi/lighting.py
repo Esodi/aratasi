@@ -65,9 +65,39 @@ def scene_bounds(scene, view_layer):
         lowest, highest = motion._bounds(obj)
         low, high = Vector(map(min, low, lowest)), Vector(map(max, high, highest))
     if low.x > high.x:
+        land = next((o for o in scene.objects if o.get(AROUND) == "LAND" and o.visible_get(view_layer=view_layer)), None)
+        if land is not None:  # Nothing stands on it yet: the picture is of the land.
+            low, high = motion._bounds(land)
+            return (low + high) / 2, (high - low).xy.length / 5
         return Vector((0.0, 0.0, 0.0)), 1.5
     radius = (high - low).length / 2
     return (low + high) / 2, radius if radius > 1e-6 else 0.1
+
+
+def surround(scene, obj, what):
+    """Count a thing as surroundings, and keep it with the others of its kind out of the way of what the scene is about."""
+    obj[AROUND] = what
+    name = "Surroundings"
+    kept = next((c for c in scene.collection.children if c.name.split(".")[0] == name), None)
+    if kept is None:
+        kept = bpy.data.collections.new(name)
+        scene.collection.children.link(kept)
+    for collection in list(obj.users_collection):
+        if collection != kept:
+            collection.objects.unlink(obj)
+    if obj.name not in kept.objects:
+        kept.objects.link(obj)
+
+
+def preset_in_use(scene):
+    """Whether one of the ready lights is on. Under a sky of its own, a scene has none of them."""
+    return any(o.type == 'LIGHT' and _TAG in o for o in scene.objects) and not (
+        scene.world is not None and "aratasi_sky" in scene.world)
+
+
+def far_off(scene):
+    """How far the land around a scene goes, or 0."""
+    return max((max(o.dimensions) for o in scene.objects if o.get(AROUND) in {"LAND", "FAR LAND"}), default=0.0)
 
 
 def see_all(scene, view_layer):
@@ -180,6 +210,8 @@ def apply_preset(context, preset, *, replace_existing=True):
     radius = max(radius, 0.5)
     if replace_existing:
         _remove_our_lights(scene)
+    from . import sky
+    sky.clear(scene)
     world, background = _ensure_world(scene)
 
     def at(x, y, z):

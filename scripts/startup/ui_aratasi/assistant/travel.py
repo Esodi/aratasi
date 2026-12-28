@@ -310,8 +310,12 @@ def _travel(obj, args, depsgraph):
         text += " " + "; ".join(said[:12]) + "."
     if gaps:
         text += " NOTE: for {:.0f} % of the way there is no ground below it, so it goes at z 0 there.".format(100 * gaps / len(places))
-    steepest = max((abs(rows[i + 1][2] - rows[i][2]) / max(math.hypot(rows[i + 1][0] - rows[i][0], rows[i + 1][1] - rows[i][1]), 1e-9)
-                    for i in range(len(rows) - 1) if s[i + 1] - s[i] > 1e-6), default=0)
+    # Over a stretch as long as half of it: where it hardly moves yet, a millimetre up would count as a cliff.
+    steepest, begin, stretch = 0.0, 0, 0.5 * max(size)
+    for end in range(len(rows)):
+        while s[end] - s[begin] >= stretch:
+            steepest = max(steepest, abs(rows[end][2] - rows[begin][2]) / max(math.hypot(rows[end][0] - rows[begin][0], rows[end][1] - rows[begin][1]), 1e-9))
+            begin += 1
     if on_ground and steepest > 0.7:
         text += " WARNING: the ground rises {:.0f} % in places, which nothing on wheels climbs.".format(100 * steepest)
     if behind:

@@ -214,8 +214,8 @@ def _draw_light(layout, context):
     col.scale_y = 1.4
     has_ours = any(o.type == 'LIGHT' and "aratasi_light" in o for o in context.scene.objects)
     for key, label, _ in lighting.PRESETS:
-        col.operator(
-            "aratasi.light_preset", text=label, depress=has_ours and settings.light_preset == key).preset = key
+        col.operator("aratasi.light_preset", text=label,
+                     depress=lighting.preset_in_use(context.scene) and settings.light_preset == key).preset = key
     if has_ours:
         col = layout.column(align=True)
         col.prop(settings, "brightness", slider=True)

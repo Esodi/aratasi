@@ -22,7 +22,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 from .. import stages
 from . import skeleton
-from .base import ToolError, find, one_line, out_of_sight, rounded, vector
+from .base import ToolError, find, one_line, out_of_sight, rounded, soft, vector
 from .skeleton import SIDES
 
 WHOLE = ('WALK', 'RUN', 'TURN', 'JUMP', 'SIT', 'STAND', 'CROUCH', 'BOW')
@@ -221,7 +221,7 @@ class Figure:
                     hit, at, _n, _i, thing, _m = bpy.context.scene.ray_cast(depsgraph, origin, way.normalized(), distance=way.length)
                     if not hit:
                         break
-                    if thing.original not in family:
+                    if thing.original not in family and not soft(thing.original):
                         found.setdefault(thing.original.name, at.copy())
                         break
                     way = way.normalized() * max((origin + way - at).length - 1e-3, 1e-6)

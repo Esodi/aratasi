@@ -17,7 +17,7 @@ import re
 import bpy
 
 from .. import desk, motion
-from . import feedback
+from . import feedback, skeleton
 from .base import ToolError, one_line, touch
 
 _SIDES = ("width", "depth", "height")
@@ -47,8 +47,11 @@ class Part:
             # Half a millimetre is nothing on a table and a third of a small gem.
             near = self.tolerance if self.tolerance is not None else max(min(5e-4, 0.02 * max(self.size or [abs(value) or 1.0])), abs(value) * 5e-3)
             found.append(feedback.Expected(self.name, what, value, lambda: feedback.quantity(self.name, what), near=near))
+        made = bpy.context.scene.objects.get(self.name)
+        # How wide a figure is follows from its height: a guess at it, held against the figure, would only get it squashed.
+        figure = made is not None and skeleton.LANDMARKS in made
         for what, value in zip(_SIDES, self.size or ()):
-            if value > 0:  # 0 leaves a side open.
+            if value > 0 and not (figure and what != _SIDES[2]):  # 0 leaves a side open.
                 want(what, value)
         if self.bottom is not None and not (self.worked_out and self.at_the_side()):
             want("bottom", self.bottom)

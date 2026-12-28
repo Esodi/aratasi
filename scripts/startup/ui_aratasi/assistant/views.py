@@ -63,7 +63,8 @@ def _corners(objects=None):
     """The corners of the boxes around what is to be seen, in the scene."""
     context = bpy.context
     context.view_layer.update()
-    objects = objects or [o for o in context.view_layer.objects if o.type in _SEEN and o.visible_get() and lighting.AROUND not in o]
+    objects = objects or [o for o in context.view_layer.objects if o.type in _SEEN and o.visible_get() and lighting.AROUND not in o] or \
+        [o for o in context.view_layer.objects if o.get(lighting.AROUND) == "LAND" and o.visible_get()]
     found = []
     for obj in objects:
         if copies.TAG in obj:
@@ -203,7 +204,16 @@ def _taken(path, engine, width, height):
     render.engine = engine
     render.resolution_x, render.resolution_y, render.resolution_percentage = width, height, 100
     render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    # Where light is not worked out, fog would only make everything grey.
+    fog = [o for o in bpy.context.scene.objects if o.get(lighting.AROUND) == "FOG" and not o.hide_render] \
+        if engine == 'BLENDER_WORKBENCH' else []
+    try:
+        for obj in fog:
+            obj.hide_render = True
+        bpy.ops.render.render(write_still=True)
+    finally:
+        for obj in fog:
+            obj.hide_render = False
     return path
 
 

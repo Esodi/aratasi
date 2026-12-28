@@ -399,10 +399,12 @@ def set_dimension(obj, axis, value):
 
 
 def drop(context):
-    """Put the selection down on the floor."""
+    """Put the selection down on the floor, or on the land where there is some."""
+    outdoors = lighting.far_off(context.scene)
     for obj in context.selected_objects:
         if obj.parent is None:
-            obj.location.z -= world_bounds(obj)[0].z
+            low, high = world_bounds(obj)
+            obj.location.z += (motion.ground(obj, (low.x + high.x) / 2, (low.y + high.y) / 2) if outdoors else 0.0) - low.z
     ui.undo_step("Put on the floor")
 
 
@@ -525,11 +527,56 @@ def fit(context, *, everything=False, smooth=True):
         center, radius = (low + high) / 2, max((high - low).length / 2, 0.001)
     else:
         center, radius = lighting.scene_bounds(context.scene, context.view_layer)
-        if not lighting._subjects(context.scene, context.view_layer):
+        if not lighting._subjects(context.scene, context.view_layer) and not lighting.far_off(context.scene):
             center, radius = Vector(), 1.0
         # A little of the floor around the work.
         radius *= 1.25
     _look(center, radius, region_3d.view_rotation.copy(), smooth)
+
+
+_seen = {"request": None, "about": None, "next": 0.0}
+
+
+def look_again():
+    """When :func:`follow_work` is due."""
+    return _seen["next"]
+
+
+def follow_work(context, request):
+    """
+    While the assistant works on ``request``: step back when it builds a house around the one who looks, and come nearer
+    when it makes a ring. Only when what the scene is about has changed, so it never pulls against the person's own hand.
+    """
+    import time
+    from bpy_extras import view3d_utils
+    from . import parts
+    now = time.monotonic()
+    if _seen["request"] == request and now < _seen["next"]:
+        return
+    _seen["next"] = now + 0.7
+    space = view()
+    if space is None or space.region_3d.view_perspective == 'CAMERA':
+        return
+    scene, layer = context.scene, context.view_layer
+    if not lighting._subjects(scene, layer) and not lighting.far_off(scene):
+        return
+    center, radius = lighting.scene_bounds(scene, layer)
+    _seen["next"] = now + max(0.7, (time.monotonic() - now) * 50)
+    before = _seen["about"]
+    if _seen["request"] != request:
+        _seen.update(request=request, about=(center, radius))
+        return
+    if (center - before[0]).length < 0.4 * before[1] and 0.6 < radius / before[1] < 1.4:
+        return
+    _seen["about"] = center, radius
+    region = next(r for r in shell.view_area(shell.studio_window()).regions if r.type == 'WINDOW')
+    left, bottom, width, height = parts.free_area(region.width, region.height)
+    spots = [view3d_utils.location_3d_to_region_2d(region, space.region_3d, center + radius * 0.6 * Vector(way))
+             for way in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+    if all(at is not None and left <= at.x <= left + width and bottom <= at.y <= bottom + height for at in spots) and \
+            max((a - b).length for a in spots for b in spots) > 0.15 * min(width, height):
+        return
+    _look(center, radius * 1.25, space.region_3d.view_rotation.copy())
 
 
 def _look(center, radius, turn, smooth=True):
