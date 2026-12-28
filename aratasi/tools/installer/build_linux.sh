@@ -8,8 +8,8 @@ dnf config-manager --set-enabled powertools
 dnf -y -q install gcc-toolset-14-gcc gcc-toolset-14-gcc-c++ make glibc-devel git git-lfs cmake ninja-build ccache patch \
     which python3.11 libX11-devel libXxf86vm-devel libXcursor-devel libXi-devel libXrandr-devel libXinerama-devel \
     libXext-devel libXfixes-devel libXrender-devel libSM-devel libICE-devel libxkbcommon-devel wayland-devel \
-    libdecor-devel wayland-protocols-devel dbus-devel mesa-libGL-devel mesa-libEGL-devel pulseaudio-libs-devel \
-    pipewire-devel jack-audio-connection-kit-devel
+    wayland-protocols-devel dbus-devel mesa-libGL-devel mesa-libGLU-devel mesa-libEGL-devel libXt-devel \
+    pulseaudio-libs-devel pipewire-devel jack-audio-connection-kit-devel
 
 set +u
 # shellcheck disable=SC1091

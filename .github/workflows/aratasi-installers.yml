@@ -15,16 +15,14 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: aratasi-installers-${{ github.ref }}
-  cancel-in-progress: false
-
+# A commit whose message has "[linux only]" or "[mac only]" builds just that one.
 env:
   OPTIX_COMMIT: f60c1e44f18426f426a2ed948f28515b3cf67b8a
 
 jobs:
   windows:
     name: Windows installer
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -84,6 +82,7 @@ jobs:
 
   linux:
     name: Linux packages
+    if: ${{ !contains(github.event.head_commit.message, '[mac only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     env:
@@ -172,6 +171,7 @@ jobs:
 
   macos:
     name: macOS disk image
+    if: ${{ !contains(github.event.head_commit.message, '[linux only]') }}
     runs-on: macos-15
     timeout-minutes: 355
     steps:
