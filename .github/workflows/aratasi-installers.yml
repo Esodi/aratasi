@@ -159,6 +159,9 @@ jobs:
               set -e
               apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /work/out/*.deb > /dev/null
+              # Every library the program cannot find, all at once.
+              missing=$(ldd /opt/aratasi/aratasi | grep "not found" || true)
+              if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
               aratasi --background --factory-startup --python-exit-code 1 --python /work/src/aratasi/tools/installer/smoke.py'
           done
 

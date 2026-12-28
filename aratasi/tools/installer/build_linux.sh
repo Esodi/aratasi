@@ -20,7 +20,8 @@ git config --global --add safe.directory '*'
 export CCACHE_DIR=/work/ccache CCACHE_MAXSIZE=3G
 
 cmake -S /work/src -B /work/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/work/install \
-    -DWITH_COMPILER_CCACHE=ON -DWITH_GHOST_WAYLAND_APP_ID=aratasi -DOPTIX_ROOT_DIR=/work/optix
+    -DWITH_COMPILER_CCACHE=ON -DWITH_GHOST_WAYLAND_APP_ID=aratasi -DOPTIX_ROOT_DIR=/work/optix \
+    -DWITH_JACK_DYNLOAD=ON -DWITH_PULSEAUDIO_DYNLOAD=ON -DWITH_PIPEWIRE_DYNLOAD=ON
 # Stop now, not hours later, if the headers were not picked up.
 grep -E '^OPTIX_INCLUDE_DIR:PATH=.*optix' /work/build/CMakeCache.txt
 cmake --build /work/build --target install
