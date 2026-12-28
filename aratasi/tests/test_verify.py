@@ -94,8 +94,12 @@ def bad_work():
     check("a mug sunk into the table is found", kinds(faults) == ["sunk"] and "move it up by 0.02" in str(faults), faults)
     faults, _ = after("add a ball", box("Ball", [0.2, 0.2, 0.2], [2, 0, 0], "SPHERE"))
     check("a ball half under the floor is found", kinds(faults) == ["under"], faults)
-    faults, _ = after("add a box", box("Twin", [0.1, 0.1, 0.1], [3, 0, 0.05]), box("Twin", [0.1, 0.1, 0.1], [3, 0, 0.05]))
+    faults, _ = after("add a box", box("Twin", [0.1, 0.1, 0.1], [3, 0, 0.05]), box("Other twin", [0.1, 0.1, 0.1], [3, 0, 0.05]))
     check("the same thing twice in one place is found", "twice" in kinds(faults), faults)
+    faults, _ = after("make a short film of a box", box("Star", [0.1, 0.1, 0.1], [5, 0, 0.05]))
+    check("a film without a camera is found", "film" in kinds(faults) and "Use film" in str(faults), faults)
+    faults, _ = after("a box with film grain on it", box("Grain", [0.1, 0.1, 0.1], [6, 0, 0.05]))
+    check("which not every film needs", "film" not in kinds(faults), faults)
 
 
 def out_of_sight():

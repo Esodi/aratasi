@@ -111,6 +111,8 @@ def faces():
     text = run("small_motion", kind="BLINK", name="Tom", times=60, first_frame=100, seconds=2, _fails=True)
     check("nobody blinks 30 times a second", "takes at least" in text, text)
 
+    from ui_aratasi.assistant import mouth
+    mouth.give(rig)  # Laughing and shouting need one.
     still = points(tom, 90)
     head = still[:, 2] > 1.5
     for expression in face.EXPRESSIONS:
@@ -119,7 +121,7 @@ def faces():
         if expression == 'NEUTRAL':
             check("a calm face is the face at rest", moved.max() < 1e-4, moved.max())
         else:
-            check("{:s} is seen in the face, and only there".format(expression), 0.0025 < moved[head].max() < 0.02 and moved[~head].max() < 1e-4, (moved[head].max(), moved[~head].max()))
+            check("{:s} is seen in the face, and only there".format(expression), 0.0025 < moved[head].max() < (0.034 if expression in {"LAUGHING", "SHOUTING"} else 0.02) and moved[~head].max() < 4e-4, (moved[head].max(), moved[~head].max()))
     half = [np.linalg.norm(points(tom, 90) - still, axis=1).max() for strength in (100, 50)
             if run("small_motion", kind="EXPRESSION", name="Tom", expression="SMILE", first_frame=70, strength=strength)]
     check("half as strong is half as far", abs(half[1] / half[0] - 0.5) < 0.12, half)

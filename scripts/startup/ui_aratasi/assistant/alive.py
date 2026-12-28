@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Quaternion, Vector
 
 from .. import stages
-from . import acting, breeze, face, skeleton, wet
+from . import acting, breeze, face, mouth, skeleton, wet
 from .base import ToolError, find, one_line, rounded, vector
 
 KINDS = ('ALIVE', 'BLINK', 'GAZE', 'EXPRESSION', 'HAIR', 'SWEAT', 'TEARS', 'BLUSH', 'WIND')
@@ -418,6 +418,8 @@ def small_motion(args):
             raise ToolError("give expression, one of " + ", ".join(face.EXPRESSIONS))
         first, last = _window(args, 0.5)
         _film(first, max(last, first + int(rate)))
+        if "jaw" in face.EXPRESSIONS[args["expression"]]:
+            mouth.give(rig)
         kept = face.give(rig)
         before = [f for f in kept["faces"] if f[0] < first]
         after = [f for f in kept["faces"] if f[0] > (last if "seconds" in args else first)]
@@ -426,7 +428,7 @@ def small_motion(args):
             was = before[-1] if before else [0, 'NEUTRAL', 1.0, 0.4]
             kept["faces"].append([last, was[1], was[2], 0.6])
         face.rebuild(rig, kept, max(last, scene.frame_end))
-        words = "looks {:s} from frame {:d} on".format({'SMILE': "happy: it smiles", 'NEUTRAL': "calm", 'STRAINED': "strained, as with effort or pain", 'THINKING': "thoughtful"}.get(
+        words = "looks {:s} from frame {:d} on".format({'SMILE': "happy: it smiles", 'LAUGHING': "merry: it laughs with an open mouth", 'SHOUTING': "furious: it shouts with a wide open mouth", 'NEUTRAL': "calm", 'STRAINED': "strained, as with effort or pain", 'THINKING': "thoughtful"}.get(
             args["expression"], args["expression"].lower()), first) + (", until frame {:d}".format(last) if "seconds" in args else ", until another expression follows")
         note = _close_up(rig, figure, 0.75)
     elif kind == 'HAIR':

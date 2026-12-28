@@ -139,6 +139,12 @@
 - A resized object stays standing where it was instead of growing from its middle.
 - Menus, tooltips, settings, messages and reports say aratasi instead of Blender. The helper scripts beside the
   program are renamed, and no longer try to start `blender.exe`.
+- Sound: speech with the voices of Windows, steps, blows, motors and thunder that come at the right frame by themselves, surroundings,
+  single sounds, and music composed to the length of the film. All of it is balanced and saved with the film.
+- Record your own voice for any line, or bring in recordings, sounds and music. The film strip shows them in rows.
+- Figures move their lips with what they say, also with your own recording, and have teeth and a tongue. They can laugh and shout.
+- The assistant no longer stops when it makes landscapes, plants or furniture.
+- The assistant can read a timeline of what happens at which frame, and sets sounds, gestures and cuts to it.
 
 ## 1.0.0 (2026-12-27)
 

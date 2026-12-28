@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, commands, details, dressing, face, feedback, files, filming, furnish, labels, lamps, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, commands, details, dressing, face, feedback, files, filming, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -300,6 +300,36 @@ TOOLS = [
          "first_frame": _INTEGER, "seconds": _NUMBER, "angle": _NUMBER, "up": _NUMBER, "degrees": _NUMBER, "rise": _NUMBER, "location": _VECTOR, "path": _POINTS,
          "lens": _NUMBER, "lens_to": _NUMBER, "blur": _NUMBER, "focus": _TEXT, "focus_to": _TEXT, "shake": _NUMBER, "roll": _NUMBER, "place": _choice('LEFT', 'RIGHT'),
          "pace": _choice('SMOOTH', 'STEADY'), "name": _TEXT, "remove": {"type": "boolean"}, "seed": _INTEGER})},
+    {"name": "speak", "description": (
+        "Let somebody say something in the film, or a narrator. text is exactly what is said; name is the figure or thing that speaks, or a word like Narrator. voice: MAN, "
+        "WOMAN, CHILD, DEEP, MONSTER, ROBOT, RADIO, or the name of an installed voice; left out, a figure gets one that fits and keeps it. PERSON is for a line that the person "
+        "wants to say in their own voice: the computer stands in until they have recorded it. file is a recording they already have (with text, its words get frames too). It begins at first_frame, or "
+        "after what was said last. speed in percent, pitch in half tones, room for an echo. The mouth of a figure from add_person moves with its words by itself, for recordings "
+        "too: never animate lips. The answer gives the frame of every word, so that gestures, looks and cuts can be set to them. One call for each sentence or each turn of a conversation. remove takes it away again."),
+     "parameters": _object({
+         "text": _TEXT, "name": _TEXT, "voice": _TEXT, "file": _TEXT, "language": {"type": "string", "description": "such as en or de-DE"}, "first_frame": _INTEGER, "speed": _NUMBER, "pitch": _NUMBER,
+         "room": _choice('NONE', *noises.ROOMS), "volume": {"type": "number", "description": "percent, 100 is balanced"}, "label": _TEXT, "remove": {"type": "boolean"}})},
+    {"name": "add_sound", "description": (
+        "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of somebody who walks (ground is found out), "
+        "IMPACTS of things that fall or strike something (names for several), ENGINE of what drives. All around, in the whole film unless seconds is given: RAIN, WIND, SEA, RIVER, "
+        "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: SPLASH, EXPLOSION, BELL, DOOR, CREAK, KNOCK, CLICK, BEEP, "
+        "HEARTBEAT, CLOCK, WHOOSH (with name, when it goes by), MAGIC, SIREN, APPLAUSE. Or file, a sound of the person's own. With name it comes from there: louder when the "
+        "camera is near. when sets one of these, or file, to what name does, and it follows if that changes: LANDS, EACH_BLOW, EACH_STEP, STARTS, STOPS, GOES_BY. strength from 0 to 100 is how hard, room gives an echo. remove takes it away."),
+     "parameters": _object({
+         "kind": _choice(*sounds.KINDS), "file": _TEXT, "name": _TEXT, "names": _NAMES, "when": _choice(*timeline.WHEN), "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER,
+         "ground": _choice(*noises.GROUNDS), "material": _choice(*sounds.STUFF), "room": _choice('NONE', *noises.ROOMS), "volume": {"type": "number", "description": "percent, 100 is balanced"},
+         "label": _TEXT, "seed": _INTEGER, "remove": {"type": "boolean"}})},
+    {"name": "add_music", "description": (
+        "Compose and play music for the film. It is as long as the film, grows, and its last chord comes in time with the end; it gets quieter while somebody speaks. mood says what it is "
+        "like; seed gives another tune, tempo is beats a minute, key a note such as D. The answer gives the frames of the beats, to cut on. Or file, a piece of the person's own. "
+        "Do this after the film has its length. first_frame and seconds limit it to a part. There is one piece at a time; remove takes it away."),
+     "parameters": _object({
+         "mood": _choice(*music.MOODS), "file": _TEXT, "first_frame": _INTEGER, "seconds": _NUMBER, "tempo": _NUMBER, "key": _choice(*music.KEYS), "seed": _INTEGER,
+         "volume": {"type": "number", "description": "percent, 100 is balanced"}, "remove": {"type": "boolean"}})},
+    {"name": "timeline", "description": (
+        "What happens in the film and at which frame, measured: who begins to move and stops, what lands, every step, act, cut, flash, spoken word, sound and beat. Read it before you "
+        "set one thing to another, such as a gesture to a word, a cut to a beat, or a sound to a blow, and to check that they meet. names limits it to some things."),
+     "parameters": _object({"names": _NAMES, "first_frame": _INTEGER, "last_frame": _INTEGER})},
     {"name": "animate", "description": (
         "Make one object that is already in the scene move. For a usual movement give motion, and if asked how many "
         "times and seconds: BOUNCE falls and bounces on what is below, HOP jumps on the spot, SPIN turns around, SWING "
@@ -503,7 +533,7 @@ for _tool in TOOLS:
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
-READ_ONLY = {"plan", "compare_picture", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
+READ_ONLY = {"timeline", "plan", "compare_picture", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
              "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill"}
 
 
@@ -522,6 +552,8 @@ def needs_approval(name, ask_first, arguments=None):
     if name == "edit_nodes" and nodes.reads_files(arguments):
         return True
     if name == "bring_file" and files.asks(arguments) or name == "use_textures" and dressing.asks(arguments) or name == "add_label" and dressing.asks({"files": [arguments.get("file") or ""]}):
+        return True
+    if name in {"speak", "add_sound", "add_music"} and sounds.asks(arguments):
         return True
     if name == "bake_textures" and baking.asks(arguments):
         return True
@@ -737,6 +769,7 @@ def _get_scene(args):
     lines.append("render: {:s} {:d}x{:d} at {:d}%".format(
         scene.render.engine, scene.render.resolution_x, scene.render.resolution_y,
         scene.render.resolution_percentage))
+    lines += mixing.listing()
     return "\n".join(lines)
 
 
@@ -799,6 +832,12 @@ def _add_object(args):
     shape = args["shape"]
     location = _vector(args.get("location", (0, 0, 0)), "location")
     name = args.get("name") or shape.title()
+    twin = bpy.context.scene.objects.get(args.get("name") or "")
+    if twin is not None and twin.name in desk.now().made and "size" in args and twin.type == 'MESH' and all(
+            abs(is_ - asked) <= 0.01 * asked + 1e-6 for is_, asked in zip(sorted(twin.dimensions), sorted(_vector(args["size"], "size")))) and \
+            not plan.beside([twin.name])[0]:  # What was not as planned may be made again.
+        raise ToolError("nothing was added: you made {0:s} already, in this same size, and it is in the scene at {1!s}. Go on with that one; update_object changes it. "
+                        "If a second one is really wanted, give it a name of its own".format(one_line(twin.name), [round(v, 4) for v in twin.location]))
     stages.set_mode('OBJECT')
     if shape == 'EMPTY':
         obj = _new_object(name, None, location)
@@ -1338,7 +1377,7 @@ _RUN = {
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
-    "small_motion": alive.small_motion, "film": filming.film, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
+    "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -1356,7 +1395,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1459,7 +1498,7 @@ def prepare(name, arguments):
     return arguments, ignored
 
 
-_TAKES_MANY = {"use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
+_TAKES_MANY = {"timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
 _MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
@@ -1542,6 +1581,8 @@ def execute(name, arguments):
         traceback.print_exc()
         return failed("{:s}: {!s}".format(type(ex).__name__, ex), True)
     text, image = result if isinstance(result, tuple) else (result, None)
+    if name not in READ_ONLY and name not in {"speak", "add_sound", "add_music"}:
+        text += mixing.touched()
     measured = ""
     try:
         if name in feedback.MAKES:
@@ -1590,7 +1631,8 @@ def describe(name, arguments):
         "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on",
         "weather": "Taking the traces of time off" if args.get("remove") or args.get("amount") == 0 else "Letting time pass on", "add_label": "Taking a label off" if args.get("remove") else "Putting a label on",
         "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
-        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
+        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "timeline": "Looking at what happens when", "speak": "Taking speech out of" if args.get("remove") else "Speaking", "add_sound": "Taking out a sound" if args.get("remove") else "Adding a sound",
+        "add_music": "Taking the music out" if args.get("remove") else "Composing music", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
@@ -1602,9 +1644,11 @@ def describe(name, arguments):
             "CUT": "Cutting {:s} out of", "JOIN": "Melting {:s} into"}.get(args.get("how"), "Keeping what {:s} shares with").format(
                 one_line(args.get("other", "a shape"))),
         "name_part": "Naming a part of", "list_files": "Looking at the project's files",
+        "landscape": "Shaping the land", "grow": "Growing " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "plants"),
+        "furnish": "Making " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "furniture"),
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
-    }[name]
+    }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
     if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures"}:
         names = args.get("names", [])
         target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
@@ -1617,6 +1661,10 @@ def describe(name, arguments):
         text += " with " + ", ".join(one_line(n) for n in args["together"][:20])
     if name == "film":
         text = "Taking shots out of the film" if args.get("remove") else "Filming {:s} ({:s})".format(one_line(args.get("subject") or "the scene"), one_line(args.get("move", "stay")).lower().replace("_", " "))
+    if name == "speak" and not args.get("remove"):
+        text = "{:s}: \u201c{:s}\u201d".format("Letting " + target + " speak" if target else "Speaking", one_line(args.get("text", ""))[:120])
+    if name in {"add_sound", "add_music"} and (args.get("kind") or args.get("mood") or args.get("file")):
+        text = "{:s} ({:s}{:s})".format(words, one_line(args.get("kind") or args.get("mood") or "").lower() or "the file " + one_line(args["file"]), " of " + target if target else "")
     if name == "weather" and args.get("kind"):
         text += " ({:s})".format(one_line(args["kind"]).lower())
     if name == "use_textures" and isinstance(args.get("files"), list):

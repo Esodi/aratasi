@@ -168,6 +168,29 @@ Where it ends:
 - **Limits:** labels over strong folds, such as an ear, look torn, and the assistant is told so. Something reshaped or resized after it
   got old needs the step again; the check at the end notices it. Window glass cannot carry rust or dirt.
 
+### Sound, speech and music
+
+- **Speech** with the voices installed in Windows: man, woman, child, deep, monster, robot, radio. Each figure gets a voice and keeps it.
+  aratasi knows at which frame every word is said, so that gestures and cuts can be set to it. Nothing is sent anywhere.
+- **Lips move with the words**, for the voices of the computer and for your own recordings. The mouth opens, with teeth and a tongue in it.
+  Lips close on M, B and P and round on O and U. Figures can also laugh, shout and gasp with an open mouth.
+- **Your own voice**: *Sound* in Animate, *Record my voice*. It stops by itself after the last word; listen, say it again or keep it. A
+  recording you already have works too. When you want to say a line yourself, the computer stands in until you press the microphone on it.
+  The microphone is on only from *Record* until the last word. Nothing the assistant can call switches it on.
+- **Sounds that follow what happens**: steps when feet come down, on the ground that is there; blows when things land, by what they are made
+  of; a motor that follows the speed; a whoosh when something goes by the camera; thunder after the flash. Your own sound files can be set
+  to such a moment too. If the movement changes, they go along.
+- **Surroundings and single sounds**: rain, wind, sea, river, fire, birds, crickets, traffic; doors, bells, splashes, explosions and more.
+- **Music** composed and played in aratasi, in eleven moods. It is as long as the film and its last chord comes with the end. It is worked
+  out note by note, not taken from any recording. In your own music the beat is found, to cut on.
+- **Balance**: speech in front, music gives way while somebody speaks, nothing crackles. All of it is measured. What belongs to a thing
+  is louder near the camera and comes from its side.
+- The film strip shows every sound. Drag one to another moment, turn the wheel over it for its volume, or take it out. *Make film* saves
+  it all in the film.
+- **Limits:** the sounds are worked out, not recorded, and were checked by measuring, not by ear: listen before you show a film. Speech
+  and recording need Windows, and only the languages installed there can be spoken (Settings, Time and language, Speech). Lip
+  shapes follow English spelling; other languages in Latin letters come close, all others open and close with the loudness. Nobody sings. The microphone was tested with a pretended one only.
+
 ### Landscapes
 
 - **Land**: plains, hills, mountains, dunes, islands, canyons and valleys from 5 m to 50 km wide, going on to the horizon, with
@@ -192,7 +215,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 58 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 62 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -406,6 +429,8 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_textures.py           # own pictures, age, labels, baking
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_sound.py              # speech, sounds, music, balance, timeline
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_mouth.py              # mouths that move with the words
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_filming.py            # cameras that move, cuts, moods and living light
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles

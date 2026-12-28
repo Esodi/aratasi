@@ -27,7 +27,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, motion, state
-from . import experts, feedback, labels, meshes, plan, precision, repeating, tools
+from . import experts, feedback, labels, meshes, mixing, plan, precision, repeating, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -45,7 +45,14 @@ _AIRBORNE = re.compile(
 _MOVING = re.compile(r"\b(animat\w+|bounces?|bouncing|spins?|jumps?|hops?|wobbles?|swinging|spinning|jumping|walking|runs|running|waving|danc\w+|walks? (?:to|up|down|over|around|across|through|towards?)|sits? down|stands? up)\b", re.I)
 _TASK = re.compile(
     r"^\s*(please\s+|now\s+|then\s+|and\s+|ok(ay)?,?\s+|can you\s+|could you\s+)*(make|add|create|build|put|move|turn|rotate|change|"
-    r"remove|delete|animate|model|sculpt|paint|colou?r|light|give|set|scale|resize|raise|lower|fix|bring|place)\b", re.I)
+    r"remove|delete|animate|model|sculpt|paint|colou?r|light|give|let|play|compose|narrate|set|scale|resize|raise|lower|fix|bring|place)\b", re.I)
+# Words that ask for something to be heard, each with what kind of sound that is.
+_TO_HEAR = (
+    ("music", 'MUSIC', re.compile(r"\b(music|soundtrack|melody|song)\b", re.I)),
+    ("speech", 'SPEECH', re.compile(r"\b(narrat\w+|voice-?\s?over|tts|text[- ]to[- ]speech|dialogu?e|(?:says?|saying|tells?|asks?|shouts?|speaks?|talks?)\b[^.!?\n]{0,30}[\"\u201c\u2018':])", re.I)),
+    ("sound", "", re.compile(r"\b(sounds? (?:of|effects?)|sound ?effects?|footsteps?|with sounds?|add (?:some )?sounds?|audio)\b", re.I)))
+_FILM = re.compile(r"\b(films?|movie|video|footage|trailer|commercial|cinematic|music clip)\b(?! (?:grain|strip|camera))", re.I)
+_NOT_HEARD = re.compile(r"\b(no|without|remove|delete|mute|silent)\b[^.!?\n]{0,24}\b(sounds?|music|audio|voices?|speech)\b", re.I)
 
 # Numbers in the request itself, which the result can be held against.
 _AMOUNT = r"(?P<number>\d+(?:[.,]\d+)?)\s*(?P<unit>mm|cm|km|m|millimet\w+|centimet\w+|kilomet\w+|met(?:er|re)s?|inch(?:es)?|feet|foot|ft|yards?|miles?|%|percent)(?!\w)"
@@ -762,6 +769,7 @@ class Check:
         self.cutters = set()  # What was kept after it had cut a shape out of another.
         self.wide = set()  # Widths of what is no object: strokes of paint, lines, holes.
         self.trades = None  # The specialists who have not looked at it yet, once it is their turn.
+        self._followed = []  # Sounds that were made again because what they belong to had changed.
         self.refused = False  # The person said no to a step, so nothing is asked for again.
 
     def starts(self):
@@ -849,6 +857,36 @@ class Check:
                                      axis, one_line(name), old["size"][i], new["size"][i]))
         return found
 
+    def _heard(self):
+        """What is wrong with what is heard, and what was asked for but is not heard."""
+        known, others = mixing.ours(), mixing.others()
+        found = {}
+        if not _NOT_HEARD.search(self.request):
+            for word, role, pattern in _TO_HEAR:
+                if pattern.search(self.request) and not others and not any(how["role"] == role or not role for _strip, how in known):
+                    found["silent", word] = "The request seems to ask for {:s}, but the film has none. Use {:s}, unless it means something else.".format(
+                        word, {"music": "add_music", "speech": "speak"}.get(word, "add_sound"))
+        if not known:
+            return found
+        rate, talk = mixing.rate(), []
+        for strip, how in known:
+            who = how.get("who")
+            if who and who not in bpy.context.scene.objects:
+                found["sound", strip.name] = "The sound {:s} comes from {:s}, which is not in the scene any more. Take it away with remove, or make it again.".format(
+                    one_line(strip.name), one_line(who))
+            if how["role"] == 'SPEECH':
+                talk.append((how["first"], how["first"] + how["seconds"] * rate, strip.name))
+        for (_a, until, one), (begins, _b, other) in zip(talk, talk[1:]):
+            if until - begins > 0.25 * rate:
+                found["sound", other] = "{:s} and {:s} are said at the same time for {:.2g} s. Give the second first_frame {:d}, unless they are meant to talk at once.".format(
+                    one_line(one), one_line(other), (until - begins) / rate, round(until + 0.3 * rate))
+        facts = mixing.measure()
+        if facts["above"] is not None and facts["above"] < 7:
+            found["sound", ""] = "Speech stands only {:.0f} dB above the other sounds, which is hard to understand. Give the others less volume.".format(facts["above"])
+        elif facts["peak"] > -0.3:
+            found["sound", ""] = "The sound is too loud at its peak ({:.1f} dB) and will crackle. Give the loudest sounds less volume.".format(facts["peak"])
+        return found
+
     def _still(self, now, new, altered):
         moving = [n for n in new + altered if now[n]["poses"] and (n not in self.before or self.before[n]["poses"] != now[n]["poses"]
                                                                 or feedback.moved(self.before[n], now[n]))]
@@ -867,6 +905,7 @@ class Check:
 
     def faults(self):
         """Everything the tests find wrong with what this request did."""
+        self._followed += mixing.settle()
         now, new, altered, _gone = self._compare()
         changed = set(new) | {n for n in altered if feedback.moved(self.before[n], now[n])}
         found = {**self._unasked(now, altered), **self._too_much(now, altered)}
@@ -897,6 +936,10 @@ class Check:
                                        "needed any more, or say what it is for.".format(one_line(name)))
         found.update(_broken([n for n in new + altered if n not in self.before or self.before[n]["mark"] != now[n]["mark"]][:60]))
         found.update(self._still(now, new, altered))
+        found.update(self._heard())
+        if _FILM.search(self.request) and (new or altered) and bpy.context.scene.camera is None:
+            found["film", ""] = "The request is for a film, but there is no camera, so nothing of it would be seen. Use film with the subject{:s}.".format(
+                "" if any(o.type == 'LIGHT' for o in bpy.context.scene.objects) else ", and set_lighting, because there is no light either")
         doctor.scan(bpy.context)
         found.update({("scene", issue.key): issue.text for issue in doctor.issues
                       if issue.key.startswith(("inside:", "images")) and issue.key not in self._issues})
@@ -961,6 +1004,7 @@ class Check:
             lines.append("- and {:d} more".format(len(told) - 40))
         if gone:
             lines.append("- removed: " + _listed(gone, 12))
+        lines += ["- " + line for line in [*mixing.listing()[:30], *self._followed[-8:]]]
         return "\n".join(lines)
 
     # The loop.

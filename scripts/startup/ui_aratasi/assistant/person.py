@@ -430,6 +430,7 @@ def add_person(args):
     marks = {word: [round(float(v) * fit, 4) for v in place] for word, place in figure.marks.items()}
     body[LANDMARKS] = marks
     body["aratasi_scale"] = fit
+    body["aratasi_kind"] = args.get("kind", "MAN")
     if "skin_color" in args:
         details.add_skin({"name": body.name, "color": args["skin_color"]})
     bpy.context.view_layer.update()

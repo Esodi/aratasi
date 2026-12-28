@@ -327,6 +327,30 @@ def honest_about_failure():
     check("says which argument it ignored", not failed and "no smooth" in text, text)
 
 
+proper = {}  # A proper call for each tool.
+
+
+def every_tool_in_a_conversation():
+    """From the chat's side: a step is told, approved, run, noted and answered. What the tools do is tested above, so here they do nothing."""
+    ran, real = [], tools.execute
+    tools.execute = lambda name, arguments: (ran.append(name), ("done", None, False, False))[1]
+    try:
+        for tool in tools.TOOLS:
+            common.new_file()
+            replies[:] = [claude(use("t1", tool["name"], **proper.get(tool["name"], {}))), *[DONE] * 6]
+            session = new_session()
+            session.ask("go")
+            try:
+                drive(session, answer=lambda call: True)
+                problem = session.log[-1] if session.status == "error" else ""
+            except Exception as ex:
+                problem = repr(ex)
+            check("{:s} gets through a conversation".format(tool["name"]), not problem, problem)
+    finally:
+        tools.execute = real
+    check("and nearly all were run", len(set(ran)) >= len(tools.TOOLS) - 16, sorted({t["name"] for t in tools.TOOLS} - set(ran)))
+
+
 def every_tool():
     common.new_file()
     calls = (
@@ -400,7 +424,12 @@ def every_tool():
         ("weather", {"names": ["Tube"], "kind": "RUST"}),
         ("add_label", {"name": "Tube", "text": "Hi", "width": 0.2}),
         ("bake_textures", {"names": ["Tube"], "size": 256}),
+        ("add_sound", {"kind": "KNOCK", "first_frame": 5}),
+        ("add_music", {"mood": "CALM", "seconds": 3}),
+        ("timeline", {}),
     )
+    if sys.platform == "win32":
+        calls += (("speak", {"text": "Good morning.", "name": "Walker"}),)
     from ui_aratasi import project, state
     folder = os.path.join(common.out_folder(), "tool files")
     os.makedirs(folder, exist_ok=True)
@@ -412,6 +441,7 @@ def every_tool():
     bpy.data.images.remove(picture)
     project.open_folder(folder)
     alarms = []
+    proper.update(calls)
     for name, arguments in calls:
         text, _image, failed = tools.run(name, arguments)
         check("tool " + name, not failed, text)
@@ -421,7 +451,7 @@ def every_tool():
     check("no false alarms", not alarms, alarms)
     scene = bpy.context.scene
     check("every tool is covered",
-          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "read_reference", "add_person", "add_hair", "add_skin"} == {t["name"] for t in tools.TOOLS})
+          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "read_reference", "add_person", "add_hair", "add_skin", "speak"} == {t["name"] for t in tools.TOOLS})
 
     engine, percent, path = scene.render.engine, scene.render.resolution_percentage, scene.render.filepath
     text, image, failed = tools.run("look", {})
@@ -466,6 +496,13 @@ DONE = claude(say("Done."), stop="end_turn")
 
 
 def approval_shows_what_will_run():
+    for tool in tools.TOOLS:
+        for given in ({}, {key: "x" for key in tool["parameters"].get("properties", {})}):
+            try:
+                said = tools.describe(tool["name"], given)
+            except Exception as ex:
+                said = repr(ex)
+            check("{:s} is told in words, whatever it was given".format(tool["name"]), said and "Error" not in said and said != tool["name"].replace("_", " ").capitalize(), said)
     line = tools.describe("delete_objects", {"names": ["Chair", "Table"], "name": "Empty", "why": "only looking"})
     check("the question comes from the arguments that are used", line == "Removing Chair, Table", line)
 
@@ -1007,7 +1044,7 @@ def open_by_default():
 
 
 for function in (open_by_default, key_storage, conversation, refusing_a_script, ask_before_every_change, auto_mode,
-                 bad_replies, local_model, honest_about_failure, every_tool, bad_arguments,
+                 bad_replies, local_model, honest_about_failure, every_tool, every_tool_in_a_conversation, bad_arguments,
                  approval_shows_what_will_run, long_scripts_are_whole, going_back, no_copy_no_change,
                  waits_for_the_person, script_that_opens_a_file, preview_leaves_the_scene,
                  heavy_or_destructive, the_network, every_command, what_asks_first, every_setting, precise_modelling,

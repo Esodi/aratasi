@@ -13,6 +13,7 @@ Everything is worked out for every frame. Only the frames that are needed to sta
 of a millimetre of that are saved, so that a person can still change the movement by hand.
 """
 
+import json
 import math
 
 import bpy
@@ -1375,6 +1376,8 @@ def act(args):
             last, words, warned, contacts = _part(figure, kind, args)
         said += warned
     faults = check(rig, (first, last), contacts)
+    acts = [row for row in json.loads(rig.get("aratasi_acts", "[]")) if row[0] != first or args.get("poses") or row[2] != args.get("motion")]
+    rig["aratasi_acts"] = json.dumps((acts + [[int(first), int(last), args.get("motion", "poses")]])[-100:])  # For the timeline.
     others = any(o != rig and o.animation_data and o.animation_data.action for o in scene.objects)
     scene.frame_start = min(scene.frame_start, first) if others or before is not None else first
     scene.frame_end = max(last, scene.frame_end if others else last, before or 0)

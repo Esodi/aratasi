@@ -4,12 +4,19 @@
 
 """Animate: a film strip with a picture for every saved pose, instead of a timeline of keyframes."""
 
+import bpy
+
 from .. import motion, stages
 from . import parts, thumbs, ui, work
 from .ui import io
 
 HEIGHT = 84
 SHOTS = 22  # So much higher while the film has shots with cameras of their own.
+SOUNDS = 20  # And so much for each row of sounds,
+UNDER = 6  # with some air above them.
+MOST_ROWS = 6
+# The rows, from above: what is said, what happens, and what lies under all of it.
+_ROWS = {'SPEECH': 0, 'EFFECT': 1, 'MUSIC': 2, 'AROUND': 3, '': 1}
 
 _pictures = {}  # (object name, frame): texture. Made when the pose is saved, for this session.
 
@@ -24,6 +31,8 @@ def bench_items(context):
           lambda c: ui.run("screen.animation_play", undo=False), False, "Watch it move (Space)", 'MAIN')],
         [("pose", "Save again" if here else "Save pose", "pose", save_pose, False,
           "Remember how the chosen thing stands at this moment", 'TILE'),
+         ("sound", "Sound", "sound", lambda c: io.toggle("sound"), io.open == "sound",
+          "Record your voice, or put a sound or a piece of music into the film from this moment on", 'TILE'),
          ("step", "Next", "right", next_moment, False, "Half a second on, ready for the next pose", 'SIGN')],
         [(key.lower(), word, icon, lambda c, key=key: ui.run("aratasi.motion_style", style=key), style == key, tip, 'TILE')
          for (key, _label, tip), word, icon in zip(
@@ -74,8 +83,130 @@ def cuts(scene):
     return [(m.frame, end, m.camera) for m, end in zip(marks, ends)]
 
 
+def sounds(scene):
+    """The sounds of the film in rows: ``[[(strip, what is known of it), ...], ...]``. What is heard at the same time is in different rows."""
+    editor = scene.sequence_editor
+    if editor is None or not len(editor.strips_all):
+        return []
+    from ..assistant import mixing
+    kinds, rows = {}, []
+    for sound in editor.strips_all:
+        if sound.type == 'SOUND':
+            how = mixing._known(sound) or {}
+            kinds.setdefault(_ROWS.get(how.get("role", ""), 1), []).append((sound, how))
+    for kind in sorted(kinds):
+        own = []
+        for one in sorted(kinds[kind], key=lambda row: row[0].frame_final_start):
+            free = next((row for row in own if row[-1][0].frame_final_end <= one[0].frame_final_start), None)
+            if free is None and len(rows) + len(own) + len([k for k in kinds if k > kind]) >= MOST_ROWS and own:
+                free = own[-1]
+            if free is None:
+                own.append([one])
+            else:
+                free.append(one)
+        rows += own
+    return rows
+
+
+def _under(rows):
+    return SOUNDS * len(rows) + UNDER if rows else 0
+
+
 def height(scene):
-    return HEIGHT + (SHOTS if cuts(scene) else 0)
+    return HEIGHT + (SHOTS if cuts(scene) else 0) + _under(sounds(scene))
+
+
+class ARATASI_OT_studio_sound(bpy.types.Operator):
+    """Put a sound file into the film"""
+    bl_idname = "aratasi.studio_sound"
+    bl_label = "Put into the film"
+    bl_options = {'INTERNAL'}
+
+    filepath: bpy.props.StringProperty(subtype='FILE_PATH')
+    filter_sound: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+    filter_folder: bpy.props.BoolProperty(default=True, options={'HIDDEN'})
+    voice: bpy.props.BoolProperty(options={'HIDDEN', 'SKIP_SAVE'})  # Somebody speaks in it, so that everything else gives way.
+
+    def invoke(self, context, _event):
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, _context):
+        from ..assistant import mixing, speech
+        from ..assistant import sounds as making
+        from ..assistant.base import ToolError
+        try:
+            if self.voice:
+                _title, said, _facts = speech.own_voice(mixing.read(self.filepath), name="")
+                work.say(said)
+            else:
+                making.bring(self.filepath)
+        except ToolError as ex:
+            self.report({'WARNING'}, str(ex))
+            work.say(str(ex))
+            return {'CANCELLED'}
+        ui.undo_step("Sound")
+        return {'FINISHED'}
+
+
+def _volume(strip, how, steps):
+    from ..assistant import mixing
+    mixing.louder(strip, 0.9 ** steps)
+
+
+def _lay_sounds(drawn, rows, y, at, first, last):
+    """The sounds below the pictures of the film: drag one to another moment, turn the wheel over it to change how loud it is."""
+    from ..assistant import mixing
+    p, s, scene = drawn.p, drawn.s, drawn.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    for number, row in enumerate(rows):
+        low = y + (len(rows) - 1 - number) * SOUNDS * s
+        for strip, how in row:
+            begins = how.get("first", strip.frame_final_start)
+            ends = begins + how["seconds"] * fps if "seconds" in how else strip.frame_final_end
+            if ends < first or begins > last:
+                continue
+            id = "sound." + strip.name
+            moving = io.pressed == id and io.dragging and getattr(io, "readout_frame", None) is not None
+            shift = io.readout_frame - begins if moving else 0
+            a, b = at(max(begins + shift, first)), at(min(ends + shift, last))
+            wide = max(b - a - 1 * s, 3 * s)
+            here = begins <= scene.frame_current <= ends
+
+            def move(_context, start, dx, _dy, _event, begins=begins):
+                per = (at(last) - at(first)) / (last - first)
+                io.readout_frame = max(round(begins + dx / per), first)
+
+            def moved(_context, strip=strip, begins=begins):
+                target, io.readout_frame = getattr(io, "readout_frame", None), None
+                if target is not None and target != round(begins):
+                    mixing.shift(strip, target)
+                    ui.undo_step("Move sound")
+            said = "\u201c" + how["text"] + "\u201d" if how.get("text") else strip.name
+            over = drawn.zone(id, a, low, wide, (SOUNDS - 3) * s, drag=move, release=moved, field=begins, scroll=lambda steps, strip=strip, how=how: _volume(strip, how, steps),
+                              click=lambda c, begins=begins: scene.frame_set(max(int(begins), first)),
+                              tip="{:s}, {:.3g} s, volume {:.0f} %. Drag it to another moment, turn the wheel to make it louder or quieter".format(
+                                  said if len(said) < 90 else said[:88] + "\u2026", (ends - begins) / fps, how.get("volume", strip.volume * 100)))
+            p.rect(a, low, wide, (SOUNDS - 3) * s, "hover" if over or here else "well", 5 * s, alpha=0.45 if strip.mute else 1.0)
+            if wide > 26 * s:
+                p.text(a + 7 * s, low + 4.5 * s, said, 10.5, "ink" if over or here else "quiet", width=wide - (44 if over or how.get("stand_in") else 12) * s)
+            bin, mic = "sound.bin." + strip.name, "sound.mic." + strip.name
+            speaks = how.get("role") == 'SPEECH' and how.get("text") and wide > 40 * s
+            if speaks and (over or io.hover in {bin, mic} or how.get("stand_in")) and not io.dragging:
+                p.layer()
+                from . import voice
+                drawn.sign(mic, a + wide - 35 * s, low, 17 * s, "mic", lambda c, strip=strip: voice.begin(strip.name), on=bool(how.get("stand_in")),
+                           tip="Say this line yourself" + (". The computer only stands in for you" if how.get("stand_in") else ""))
+            if (over or io.hover in {bin, mic}) and not io.dragging:
+                p.layer()
+                drawn.sign(bin, a + wide - 17 * s, low, 17 * s, "close", lambda c, strip=strip: _silence(strip), tip="Take this sound out of the film")
+
+
+def _silence(strip):
+    from ..assistant import mixing
+    mixing.take_off(strip)
+    mixing.settle(always=True)
+    ui.undo_step("Remove sound")
 
 
 def strip(drawn):
@@ -85,7 +216,7 @@ def strip(drawn):
     obj, frames = work.poses(context)
     free = parts.free_area(p.width, p.height, s)
     w = min(free[2] - 20 * s, 980 * s)
-    shots = cuts(scene)
+    shots, heard = cuts(scene), sounds(scene)
     h = height(scene) * s
     arrive = ui.appear("strip")
     x = min(max(parts.middle(drawn) - w / 2, parts.edge(p.width, s) + parts.MARGIN * s), p.width - w - parts.MARGIN * s)
@@ -95,6 +226,8 @@ def strip(drawn):
     drawn.block("strip", x, y, w, h)
 
     left, length = x + 44 * s, w - 160 * s
+    floor, whole = y, h
+    y, h = y + _under(heard) * s, h - _under(heard) * s  # The sounds lie below everything else.
 
     def at(frame):
         return left + (frame - first) / (last - first) * length
@@ -105,7 +238,7 @@ def strip(drawn):
     def scrub(_context, _start, _dx, _dy, event):
         if hasattr(event, "mouse_region_x"):
             scene.frame_set(frame_at(event.mouse_region_x))
-    drawn.zone("film", left - 30 * s, y, length + 60 * s, h, drag=scrub,
+    drawn.zone("film", left - 30 * s, floor, length + 60 * s, whole, drag=scrub,
                click=lambda c: scene.frame_set(frame_at(io.pointer[0])))
 
     # Seconds along the lower edge.
@@ -190,10 +323,13 @@ def strip(drawn):
             drawn.sign("pose.bin{:d}".format(frame), px + cell_w - 19 * s, py + cell_h - 19 * s, 20 * s, "close",
                        lambda c, frame=frame: _remove(c, obj, frame), tip="Forget this pose")
 
+    if heard:
+        _lay_sounds(drawn, heard, floor + 6 * s, at, first, last)
+
     # The present moment.
     p.layer()
     now = at(min(max(current, first), last))
-    p.rect(now - 1 * s, y + 8 * s, 2 * s, h - 14 * s, "point", 1 * s)
+    p.rect(now - 1 * s, floor + 8 * s, 2 * s, whole - 14 * s, "point", 1 * s)
     p.rect(now - 5 * s, base - 4 * s, 10 * s, 10 * s, "point", 5 * s)
 
     # How long the film is.

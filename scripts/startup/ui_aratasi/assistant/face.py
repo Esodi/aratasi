@@ -38,16 +38,18 @@ _SOFT = {
     "lip top": ((0.0, -0.094, 1.579), (0.02, 0.022, 0.012, 0.0066), 0.8),
     "lip low": ((0.0, -0.092, 1.5665), (0.02, 0.022, 0.0066, 0.014), 0.8)}
 
-# What the parts do: lids as a share of the way to closed (less than 0 is wider open); the others in thousandths of a metre
+# What the parts do: lids as a share of the way to closed (less than 0 is wider open); the jaw in degrees; the others in thousandths of a metre
 # to the outside, forward and up.
 EXPRESSIONS = {
     'NEUTRAL': {},
     'SMILE': {"mouth": (6.4, -3.4, 6.4), "cheek": (1.6, 1.2, 5.2), "lid low": 0.5, "lid top": 0.08, "brow out": (0, 0, 0.8)},
+    'LAUGHING': {"mouth": (7.4, -3.6, 7.0), "cheek": (2.0, 1.6, 6.2), "lid low": 0.7, "lid top": 0.3, "brow out": (0, 0, 1.6), "lip top": (0, 0, 1.4), "jaw": 5.0},
+    'SHOUTING': {"brow in": (-3.4, 1.0, -6.4), "lid top": 0.02, "lid low": 0.35, "cheek": (0.8, 0.4, 2.2), "mouth": (1.4, 0, 0.6), "lip top": (0, 0.6, 1.8), "lip low": (0, 0.8, -1.4), "jaw": 9.0},
     'SAD': {"brow in": (-1.8, 0, 7.6), "brow out": (0, 0, -3.0), "mouth": (0.6, 0, -5.6), "lid top": 0.26, "lip low": (0, 0.6, 1.2)},
     'ANGRY': {"brow in": (-4.0, 1.2, -7.6), "brow out": (0, 0, 2.4), "lid top": 0.06, "lid low": 0.4, "mouth": (-2.4, 0, -2.0), "lip top": (0, -0.4, -0.8),
               "lip low": (0, -0.4, 0.9), "cheek": (0, 0, 0.8)},
-    'SURPRISED': {"brow in": (0, 0, 9.6), "brow out": (0, 0, 8.8), "lid top": -0.38, "lid low": -0.1, "mouth": (-2.4, 0.8, -0.8)},
-    'AFRAID': {"brow in": (-2.6, 0.4, 8.8), "brow out": (0, 0, 2.6), "lid top": -0.32, "lid low": 0.12, "mouth": (5.0, -2.0, -2.6)},
+    'SURPRISED': {"brow in": (0, 0, 9.6), "brow out": (0, 0, 8.8), "lid top": -0.38, "lid low": -0.1, "mouth": (-2.4, 0.8, -0.8), "jaw": 4.5},
+    'AFRAID': {"brow in": (-2.6, 0.4, 8.8), "brow out": (0, 0, 2.6), "lid top": -0.32, "lid low": 0.12, "mouth": (5.0, -2.0, -2.6), "jaw": 2.2},
     'DISGUSTED': {"brow in": (-2.4, 0.6, -5.0), "cheek": (0.6, 1.2, 4.6), "lid low": 0.5, "lid top": 0.18, "lip top": (0, 0.4, 1.8), "mouth": (1.0, 0, -2.6)},
     'TIRED': {"lid top": 0.42, "lid low": 0.06, "brow out": (0, 0, -2.0), "brow in": (0, 0, 1.2), "mouth": (0, 0, -2.2)},
     'STRAINED': {"brow in": (-3.8, 1.0, -6.4), "brow out": (-1.0, 0, -3.6), "lid top": 0.5, "lid low": 0.7, "cheek": (1.0, 1.2, 5.0), "mouth": (5.4, -2.4, 1.6),
@@ -375,8 +377,9 @@ def rebuild(rig, kept, last):
     scene = bpy.context.scene
     rate = scene.render.fps / scene.render.fps_base
     scale = float(skeleton.body(rig).get("aratasi_scale", 1.0))
-    starts = [f[0] for f in kept["faces"]] + [b[0] - 5 for b in kept["blinks"]] + [look[0] for look in kept["looks"]]
-    ends = [f[0] + f[3] * rate + 1 for f in kept["faces"]] + [b[0] + 0.24 * b[2] * rate + 1 for b in kept["blinks"]]
+    lines = [(row[1], row[3]) for row in kept.get("said", ()) if row[3]] if "jaw" in rig.data.bones else []
+    starts = [f[0] for f in kept["faces"]] + [b[0] - 5 for b in kept["blinks"]] + [look[0] for look in kept["looks"]] + [line[0] - 0.4 * rate for line in lines]
+    ends = [f[0] + f[3] * rate + 1 for f in kept["faces"]] + [b[0] + 0.24 * b[2] * rate + 1 for b in kept["blinks"]] + [line[0] + (line[1][-1][1] + 0.4) * rate for line in lines]
     first = int(min(starts, default=1)) - 1
     first = max(first, scene.frame_start)
     frames = np.arange(first, max(int(max([last, *ends])), first) + 1)
@@ -404,6 +407,19 @@ def rebuild(rig, kept, last):
             _shift(rig, name + "." + side, frames, level[name] * np.array((sign, -1, 1)) * scale / 1000)
     for name in ("lip top", "lip low"):
         _shift(rig, name, frames, level[name] * np.array((0, -1, 1)) * scale / 1000)
+    if "jaw" in rig.data.bones:
+        from . import mouth
+        now, _shut = mouth.level(lines, frames, rate)
+        calm = 1 - now["speaks"][:, :1]
+        jaw = level["jaw"][:, 0] * calm[:, 0] + now["jaw"][:, 0]
+        acting._save(rig, "jaw", "rotation_quaternion", frames, [_around(rig, "jaw", Quaternion((1, 0, 0), math.radians(v))) for v in jaw])
+        acting._save(rig, "tongue", "rotation_quaternion", frames, [_around(rig, "tongue", Quaternion((1, 0, 0), -math.radians(v))) for v in now["tongue"][:, 2]])
+        _shift(rig, "tongue", frames, now["tongue"] * np.array((0, -1, 0)) * scale / 1000)
+        for name, sign in (("mouth.L", 1), ("mouth.R", -1), ("cheek.L", 1), ("cheek.R", -1), ("lip top", 0), ("lip low", 0)):
+            part = name.partition(".")[0]
+            table = (level[part] * (0.35 + 0.65 * calm if part.startswith("lip") else 1.0) + now.get(part, 0.0)) * np.array((sign, -1, 1)) * scale / 1000
+            for bone in (name, mouth.twin(name)):
+                _shift(rig, bone, frames, table)
     rig[TAG] = json.dumps(kept)
     return beyond
 

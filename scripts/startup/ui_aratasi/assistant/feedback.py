@@ -503,6 +503,8 @@ def _wanted(name, args, before, new):
         found += _wanted_end(name, args)
     elif name == "film" and not args.get("remove"):
         found += _wanted_shot(args)
+    elif name in {"speak", "add_sound", "add_music"} and not args.get("remove"):
+        found += _wanted_sound(name, args)
     elif name == "move_light" and args.get("name") and args.get("strength", 100):
         def lives(lamp=args["name"]):
             obj = _obj(lamp)
@@ -541,6 +543,29 @@ def _wanted_shot(args):
             scene.frame_set(keep)
             return there
         found.append(Expected("the shot", "shows the point", True, seen))
+    return found
+
+
+def _wanted_sound(name, args):
+    """What a sound has to be in the end: at its frame, as long as asked for, and really heard in the finished mix."""
+    from . import mixing, sounds
+    found = []
+
+    def row():
+        return mixing.named(mixing.latest)
+    if "first_frame" in args and args.get("kind") not in sounds.FOLLOWS and not args.get("when"):
+        found.append(Expected("the sound", "begins at frame", float(args["first_frame"]), lambda: row()[1]["first"], near=0.51))
+    if "seconds" in args and name == "add_music" and args.get("mood"):
+        def as_long():  # Where the film ends before that, the music has to end with it.
+            how, scene = row()[1], bpy.context.scene
+            return float(args["seconds"]) if how.get("whole") and abs(how["seconds"] - (scene.frame_end + 1 - scene.frame_start) / mixing.rate()) < 0.1 else how["seconds"]
+        found.append(Expected("the music", "seconds", float(args["seconds"]), as_long, near=0.1))
+
+    def heard():
+        strip, how = row()
+        return not strip.mute and how["volume"] > 0 and strip.frame_final_start <= bpy.context.scene.frame_end
+    if args.get("volume", 100) > 0:
+        found.append(Expected("the sound", "is heard in the film", True, heard))
     return found
 
 
@@ -701,6 +726,7 @@ class Watch:
                 one_line(self.args["name"])))
         text = "MEASURED{:s}: ".format(", all {:d} values as expected".format(len(wanted)) if wanted and not wrong else "")
         text += "\n- " + "\n- ".join(told) if told else \
+            "it is in the film; no object was changed." if self.name in {"speak", "add_sound", "add_music"} else \
             "no object changed its place, size, shape, material, modifiers or movement."
         same = [n for n in after if n in self.before and moved(self.before[n], after[n])]
         for name, other, gap in lost_footing(self.before, after, same)[:6]:

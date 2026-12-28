@@ -13,7 +13,7 @@ from bpy.app.handlers import persistent
 from mathutils import Vector
 
 from .. import hardware, hooks, lighting, materials, quality, state
-from . import canvas, parts, shell, thumbs, ui, work
+from . import canvas, film, parts, shell, thumbs, ui, work
 from .ui import io
 
 SHAPES = (
@@ -218,6 +218,12 @@ def take_film(context):
     render.ffmpeg.format = 'MPEG4'
     render.ffmpeg.codec = 'H264'
     render.ffmpeg.constant_rate_factor = 'HIGH'
+    from ..assistant import mixing
+    mixing.settle(always=True)
+    editor = scene.sequence_editor
+    if editor is not None and any(strip.type == 'SOUND' and not strip.mute for strip in editor.strips_all):
+        render.ffmpeg.audio_codec, render.ffmpeg.audio_bitrate = 'AAC', 192
+        render.ffmpeg.audio_channels, render.ffmpeg.audio_mixrate = 'STEREO', 48000
     render.filepath = path
     if state.data["quality"] != 'BEST':
         render.engine = 'BLENDER_EEVEE'  # Hundreds of pictures: the fast way.
@@ -540,6 +546,7 @@ def _new_file(*_args):
 
 def register():
     bpy.utils.register_class(ARATASI_OT_studio_save_picture)
+    bpy.utils.register_class(film.ARATASI_OT_studio_sound)
     for name, function in _HANDLERS:
         getattr(bpy.app.handlers, name).append(function)
     bpy.app.handlers.load_post.append(_new_file)
@@ -551,4 +558,5 @@ def unregister():
     bpy.app.handlers.load_post.remove(_new_file)
     if bpy.app.timers.is_registered(_poll):
         bpy.app.timers.unregister(_poll)
+    bpy.utils.unregister_class(film.ARATASI_OT_studio_sound)
     bpy.utils.unregister_class(ARATASI_OT_studio_save_picture)

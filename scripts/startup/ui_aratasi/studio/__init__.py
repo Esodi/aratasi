@@ -21,13 +21,14 @@ import bpy
 from bpy.app.handlers import persistent
 
 from .. import seldom
-from . import canvas, film, finish, floor, hand, handles, home, look, menus, paint, parts, shell, skin, talk, thumbs, tree, ui, work
+from . import canvas, film, finish, floor, hand, handles, home, look, menus, paint, parts, shell, skin, talk, thumbs, tree, ui, voice, work
 
 
 @persistent
 def _file_read(*_args):
     paint.forget_words()  # Its fonts were unloaded, and their numbers may mean other fonts now.
     seldom.forget()
+    voice.forget()
 
 
 def _prepare(drawn):
@@ -86,7 +87,7 @@ def register():
         parts.stage_list, tree.panel, parts.header, parts.guide_note, parts.card, parts.bench, parts.strip, parts.health,
         parts.invitation, parts.objects_button, parts.view_pill, talk.column, parts.wait_note, parts.toast,
         tree.entry_sheet, parts.view_sheet, parts.bring_sheet, parts.menu_sheet, parts.materials_sheet, parts.color_sheet,
-        parts.workshop_sheet, finish.send_sheet, talk.setup_sheet, finish.sheet, parts.context_sheet, parts.find_sheet,
+        parts.workshop_sheet, finish.send_sheet, voice.choices, voice.panel, talk.setup_sheet, finish.sheet, parts.context_sheet, parts.find_sheet,
         home.choice,
     ]
     bpy.app.handlers.load_post.insert(0, _file_read)
@@ -121,3 +122,4 @@ def unregister():
     bpy.app.handlers.load_post.remove(_file_read)
     shell.show_brush_shelf()
     film.forget()
+    voice.forget()

@@ -150,11 +150,11 @@ def a_second_try():
     check("the right one takes the place of the wrong one", not bad and len(bpy.data.objects) == 1 and "in the place of" in text and
           "DEVIATION" not in text and abs(bpy.data.objects["Band"].dimensions.x - 0.021) < 1e-6, text)
     text, _image, bad = tools.run("add_object", dict(shape="TORUS", name="Band", size=[0.021, 0.021, 0.003], location=[1, 0, 0]))
-    check("one that is as planned stays", not bad and len(bpy.data.objects) == 2 and "already was" in text, text)
+    check("one that is as planned stays, and is not made twice", bad and len(bpy.data.objects) == 1 and "already" in text, text)
     desk.now().begin()
     bpy.data.objects["Band"].scale *= 2
     text, _image, bad = tools.run("add_object", dict(shape="TORUS", name="Band", size=[0.021, 0.021, 0.003], location=[2, 0, 0]))
-    check("and so does what was there before the request", not bad and len(bpy.data.objects) == 3, text)
+    check("and so does what was there before the request", not bad and len(bpy.data.objects) == 2, text)
 
 
 def on_the_side():

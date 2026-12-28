@@ -30,7 +30,8 @@ LANDMARKS = "aratasi_landmarks"
 SIDES = ("L", "R")
 FACING = Vector((0.0, -1.0, 0.0))  # Where a figure looks that has not been turned.
 _HEAD_HAIR = ("scalp", "eyebrows", "lashes", "stubble", "beard", "moustache")
-_FACE = ("eye", "lid top", "lid low", "brow in", "brow out", "cheek", "mouth", "lip top", "lip low")  # The bones of face.py.
+_FACE = ("eye", "lid top", "lid low", "brow in", "brow out", "cheek", "mouth", "lip top", "lip low",
+         "jaw", "tongue", "mouth jaw", "cheek jaw", "lip top jaw", "lip low jaw")  # The bones of face.py and mouth.py.
 
 
 def on_face(name):

@@ -152,6 +152,7 @@ def _noise(seconds, seed, pace):
 def _live(lamp, kind, first, last, strength, args):
     """Work out power, color and place of a lamp for every frame, and save them. Returns what it does, in words."""
     scene, data = bpy.context.scene, lamp.data
+    lamp["aratasi_light"] = kind
     rate = filming._rate()
     frames = np.arange(first, last + 1)
     now = (frames - first) / rate

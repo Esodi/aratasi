@@ -255,6 +255,14 @@ def _define():
                            [(9 + 7 * i / 10, 19 - 26 * (i / 10) * (1 - i / 10)) for i in range(1, 11)] +
                            [(16 + 5 * i / 10, 19 - 12 * (i / 10) * (1 - i / 10)) for i in range(1, 11)], 2.4, 0.5)],
 
+        "mic": [_fill([(12 + math.cos(a) * 3.8, 17.4 + math.sin(a) * 3.8) for a in [pi * i / 12 for i in range(13)]] +
+                      [(12 + math.cos(a) * 3.8, 12.2 + math.sin(a) * 3.8) for a in [pi + pi * i / 12 for i in range(13)]], 0.5),
+                _stroke([(12 + math.cos(a) * 6.8, 12 + math.sin(a) * 6.8) for a in [pi + pi * i / 16 for i in range(17)]], 2.0, 0.9),
+                _stroke([(12, 5.2), (12, 2.2)], 2.0, 0.9), _stroke([(8, 2.2), (16, 2.2)], 2.0, 0.9)],
+        "sound": [_fill([(2.5, 9), (6.5, 9), (12, 4), (12, 20), (6.5, 15), (2.5, 15)], 0.5),
+                  _stroke([(15 + math.cos(a) * 3.2, 12 + math.sin(a) * 4.2) for a in [-1.0 + 2.0 * i / 10 for i in range(11)]], 2.0, 0.9),
+                  _stroke([(15.6 + math.cos(a) * 6.2, 12 + math.sin(a) * 7.6) for a in [-1.0 + 2.0 * i / 14 for i in range(15)]], 2.0, 0.2)],
+
         # Light setups.
         "studio": [_fill([(2, 3), (22, 3), (22, 21), (2, 21)], 0.8), _fill([(2, 3), (22, 3), (22, 9), (2, 9)], 0.55),
                    _fill([(3.5, 20), (9, 20), (7.6, 15.5), (4.9, 15.5)], 1.0),

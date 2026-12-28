@@ -140,6 +140,8 @@ def steps():
     check("one that stands on it is not", "NOTE" not in text and "bottom z 1," in text, text)
     text, _image, failed = tools.run("add_object", {"shape": "SPHERE", "name": "Ball"})
     check("a second thing of the same name is told", "already was a Ball" in text, text)
+    text, _image, failed = tools.run("add_object", {"shape": "CYLINDER", "name": "Glass", "size": [0.1, 0.1, 0.1]})
+    check("the same thing is not made twice", failed and "already" in text and "Glass.001" not in bpy.data.objects, text)
 
 
 common.section(steps)
