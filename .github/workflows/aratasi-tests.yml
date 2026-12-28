@@ -1,0 +1,74 @@
+# Run the tests that need no window, on an ordinary Blender: a few minutes, against hours for a full build.
+
+name: aratasi tests
+
+on:
+  pull_request:
+    branches: [aratasi]
+  push:
+    branches: [aratasi]
+    paths: ["scripts/startup/**", "aratasi/**", ".github/workflows/aratasi-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aratasi-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLENDER_SERIES: "5.2"
+  BLENDER_VERSION: "5.2.6"
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            aratasi
+            scripts/startup/ui_aratasi
+            scripts/startup/aratasi_words
+          persist-credentials: false
+
+      - name: Libraries Blender needs, and drawing without a graphics card
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxext6 libxkbcommon0 libsm6 libice6 \
+            libgl1 libegl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
+
+      - name: Download Blender and check it
+        run: |
+          base="https://download.blender.org/release/Blender$BLENDER_SERIES"
+          file="blender-$BLENDER_VERSION-linux-x64.tar.xz"
+          curl --fail --silent --show-error --location --retry 3 -O "$base/$file"
+          curl --fail --silent --show-error --location --retry 3 -O "$base/blender-$BLENDER_VERSION.sha256"
+          grep " $file\$" "blender-$BLENDER_VERSION.sha256" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/blender"
+          tar -xJf "$file" -C "$RUNNER_TEMP/blender" --strip-components=1
+          rm "$file"
+
+      - name: Tests
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($test in Get-ChildItem aratasi/tests/test_*.py | Sort-Object Name) {
+              # The first lines of a test say whether it needs a window.
+              if ((Get-Content $test -TotalCount 20) -match '-Window') { continue }
+              "::group::$($test.Name)"
+              ./aratasi/tests/run.ps1 -Exe "$env:RUNNER_TEMP/blender/blender" -Test $test.Name `
+                  -UserDir "$env:RUNNER_TEMP/user" -Out "$env:RUNNER_TEMP/out"
+              $code = $LASTEXITCODE
+              "::endgroup::"
+              if ($code -ne 0) {
+                  "::error::$($test.Name) failed"
+                  $failed += $test.Name
+              }
+          }
+          if ($failed) { "Failed: $($failed -join ', ')"; exit 1 }
+          "All passed."
