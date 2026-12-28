@@ -396,12 +396,20 @@ def every_tool():
         ("film", {"subject": "Walker", "framing": "FACE", "seconds": 1, "blur": 40}),
         ("add_light", {"kind": "POINT", "name": "Flame", "location": [5, 5, 1], "power": 50}),
         ("move_light", {"kind": "CANDLE", "name": "Flame", "seconds": 1}),
+        ("use_textures", {"names": ["Tube"], "files": ["wall_diff.png"], "size": 0.5}),
+        ("weather", {"names": ["Tube"], "kind": "RUST"}),
+        ("add_label", {"name": "Tube", "text": "Hi", "width": 0.2}),
+        ("bake_textures", {"names": ["Tube"], "size": 256}),
     )
     from ui_aratasi import project, state
     folder = os.path.join(common.out_folder(), "tool files")
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "cup.obj"), "w", encoding="utf-8") as handle:
         handle.write("o cup\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    picture = bpy.data.images.new("wall_diff", 32, 32)
+    picture.generated_type, picture.filepath_raw, picture.file_format = 'COLOR_GRID', os.path.join(folder, "wall_diff.png"), 'PNG'
+    picture.save()
+    bpy.data.images.remove(picture)
     project.open_folder(folder)
     alarms = []
     for name, arguments in calls:

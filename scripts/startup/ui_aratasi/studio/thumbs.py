@@ -195,6 +195,8 @@ def _changed(_scene, graph):
                 _stale.add(update.id.original.session_uid)
         elif isinstance(update.id, bpy.types.Material):
             _stale.update(key[0] for key in _objects)
+            from . import work
+            work.surfaces_changed()
 
 
 @persistent

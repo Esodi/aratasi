@@ -154,6 +154,20 @@ Where it ends:
 - **Limits:** the camera sees what is in its way, but does not walk around it by itself: the assistant chooses another angle. Shots cut
   from one to the next; fading one into another is not there yet.
 
+### Textures, age and labels
+
+- **Age and weather**: worn edges, cracks, rust, scratches, stains that run down, soot, dirt, moss, dust, wet and snow. aratasi works out
+  where edges, hollows and top sides are, covers as much as was asked, and says what share that came to. In a film it can spread.
+- **Labels, logos and writing** from a file or as text, on flat and round things. It measures how much lies on the surface, how far
+  it is stretched and whether it is torn.
+- **Your own texture pictures**: colour, roughness, metal, relief and so on are recognised by name and content, and laid on in real metres.
+- **Baking**: the whole look as plain pictures for games and other programs, also from a fine sculpture onto a simple copy.
+- Painting by hand goes under rust and labels and over patterns such as wood. While you build, the scene shows all of it, except with the
+  Light profile, which keeps the quick view with one colour for each material.
+- Measured: the baked look differs from the living one by 0.1 % on average, also after a trip through a GLB file.
+- **Limits:** labels over strong folds, such as an ear, look torn, and the assistant is told so. Something reshaped or resized after it
+  got old needs the step again; the check at the end notices it. Window glass cannot carry rust or dirt.
+
 ### Landscapes
 
 - **Land**: plains, hills, mountains, dunes, islands, canyons and valleys from 5 m to 50 km wide, going on to the horizon, with
@@ -178,7 +192,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 54 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 58 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -391,6 +405,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_textures.py           # own pictures, age, labels, baking
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_filming.py            # cameras that move, cuts, moods and living light
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles

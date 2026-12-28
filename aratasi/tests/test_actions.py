@@ -173,9 +173,7 @@ def dead_ends():
     check("nothing to paint on at first", stages.paint_image(cube) is None)
     check("paint setup runs", bpy.ops.aratasi.paint_setup(size='1024') == {'FINISHED'})
     check("now there is a picture to paint", stages.paint_image(cube) is not None)
-    start = [v / 255 for v in (0xC2, 0x96, 0x61)]  # The colour of the oak that was on it.
-    pixel = stages.paint_image(cube).pixels[0:3]
-    check("it starts in the material's colour", all(abs(a - b) < 0.02 for a, b in zip(pixel, start)), list(pixel))
+    check("the oak is still seen where nothing is painted", stages.paint_image(cube).pixels[3] == 0 and materials.own_socket(cube.active_material, "Base Color", plain=False).is_linked)
     check("and we are painting", cube.mode == 'TEXTURE_PAINT', cube.mode)
     image = stages.paint_image(cube)
     image.pixels[0]  # Make the pixels exist, then change one as a brush stroke would.

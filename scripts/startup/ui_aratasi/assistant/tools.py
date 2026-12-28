@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, alive, attach, auto, commands, details, face, feedback, files, filming, furnish, lamps, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, commands, details, dressing, face, feedback, files, filming, furnish, labels, lamps, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -205,6 +205,34 @@ TOOLS = [
      "parameters": _object({
          "names": {"type": "array", "items": _TEXT}, "preset": _choice(*materials.PRESETS), "pattern_size": _NUMBER,
          "color": _COLOR, "roughness": _NUMBER, "metallic": _NUMBER, "glow": _NUMBER}, ["names"])},
+    {"name": "use_textures", "description": (
+        "Make a material out of the person's own pictures: attached files, or files of the project (list_files). files takes all pictures of one "
+        "texture set, or the name of their folder; which one is the colour, roughness, metal, normal map or height is found out by itself. size is "
+        "how wide the picture is in reality in metres, such as 2 for a piece of wall. Nothing has to be unwrapped. turn is in degrees, relief in percent."),
+     "parameters": _object({"names": _NAMES, "files": _NAMES, "size": _NUMBER, "turn": _NUMBER, "relief": _NUMBER, "color": _COLOR}, ["names", "files"])},
+    {"name": "weather", "description": (
+        "Let age and weather leave their traces, over whatever material a thing has. They follow its shape: WORN (rubbed off at the edges; under says what "
+        "comes to light), RUST, DIRT (in corners and below), STAINS (ran down), MOSS, SOOT, SCRATCHES, CRACKS, WET, and DUST and SNOW on what looks up. "
+        "One call for each kind; they lie on each other in the right order. amount is the share of the surface in percent, of DUST and SNOW the "
+        "share of what looks up, of SCRATCHES and CRACKS how many; without it, it is a usual one. size is the width of the patches in metres. "
+        "grows_from with seconds lets it spread in a film. remove takes it off."),
+     "parameters": _object({
+         "names": _NAMES, "kind": _choice(*aging.KINDS), "amount": _NUMBER, "color": _COLOR, "size": _NUMBER, "strength": _NUMBER, "under": _choice(*aging.UNDER),
+         "seed": _INTEGER, "grows_from": _NUMBER, "first_frame": _INTEGER, "seconds": _NUMBER, "remove": {"type": "boolean"}}, ["names"])},
+    {"name": "add_label", "description": (
+        "Put a label, sticker, sign, logo or writing on a surface. It lies on it like paper, also around a bottle, and under later dirt. Give file (a picture) or "
+        "text (\\n begins a new line), width in metres, and either at, a point on the surface, or side. turn is in degrees. For text: color, and background "
+        "for a label of that colour behind it. A label of the same name is replaced; remove takes it off."),
+     "parameters": _object({
+         "name": _OBJECT, "file": _TEXT, "text": _TEXT, "width": _NUMBER, "height": _NUMBER, "at": _VECTOR, "side": _choice(*labels._SIDES), "turn": _NUMBER,
+         "color": _COLOR, "background": _COLOR, "bold": {"type": "boolean"}, "roughness": _NUMBER, "strength": _NUMBER, "label": _TEXT,
+         "remove": {"type": "boolean"}}, ["name"])},
+    {"name": "bake_textures", "description": (
+        "Make finished pictures of how the surface of a thing looks (colour, roughness, metal, relief, glow), with all its layers, labels and nodes, and let it "
+        "wear them: for games and other programs, before it is exported. size is the pixels along a side: 1024, 2048 or 4096. save also writes them as "
+        "files into the project folder. detail_from names a fine thing in the same place, whose detail a simple one gets."),
+     "parameters": _object({
+         "names": _NAMES, "size": _INTEGER, "maps": _list(_choice(*baking.MAPS)), "detail_from": _NAMES, "save": {"type": "boolean"}, "apply": {"type": "boolean"}}, ["names"])},
     {"name": "set_lighting", "description": (
         "Replace the assistant's and presets' lights with a ready setup. SOFT, WINDOW and EVENING are for things indoors. DAY, MORNING, SUNSET, "
         "NIGHT and OVERCAST are a whole sky with sun or moon, for anything outdoors: sun_height in degrees over the horizon, sun_from in degrees "
@@ -493,7 +521,9 @@ def needs_approval(name, ask_first, arguments=None):
         return True
     if name == "edit_nodes" and nodes.reads_files(arguments):
         return True
-    if name == "bring_file" and files.asks(arguments):
+    if name == "bring_file" and files.asks(arguments) or name == "use_textures" and dressing.asks(arguments) or name == "add_label" and dressing.asks({"files": [arguments.get("file") or ""]}):
+        return True
+    if name == "bake_textures" and baking.asks(arguments):
         return True
     return ask_first and name not in READ_ONLY
 
@@ -1109,9 +1139,11 @@ def _set_material(args):
             node.inputs["Emission Strength"].default_value = glow
     else:
         raise ToolError("give a preset or a color")
+    kept = aging.keep(objects)
     for obj in objects:
         materials.assign(obj, material)
-    return "material {:s} on {:d} objects{:s}".format(material.name, len(objects), note)
+    again = aging.again(kept)
+    return "material {:s} on {:d} objects{:s}{:s}".format(material.name, len(objects), note, ". " + again if again else "")
 
 
 def _set_lighting(args):
@@ -1260,9 +1292,10 @@ def _check_scene(args):
     if args.get("name"):
         return meshes.analyse(meshes.find_mesh(args["name"]))
     doctor.scan(bpy.context)
-    if not doctor.issues:
-        return "nothing to fix"
-    return "\n".join(issue.text for issue in doctor.issues)
+    lines = [issue.text for issue in doctor.issues]
+    lines += ["{:s} was given another shape since time passed on it, so its rust, dirt or moss no longer fits its edges; call weather for it again".format(one_line(obj.name))
+              for obj in bpy.context.scene.objects if obj.type == 'MESH' and aging.bounds_changed(obj)][:6]
+    return "\n".join(lines) or "nothing to fix"
 
 
 def _run_python(args):
@@ -1301,7 +1334,7 @@ _RUN = {
     "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
-    "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
+    "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
     "small_motion": alive.small_motion, "film": filming.film, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
@@ -1321,7 +1354,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1424,7 +1457,7 @@ def prepare(name, arguments):
     return arguments, ignored
 
 
-_TAKES_MANY = {"simulate", "delete_objects", "set_material", "get_scene", "repeat"}
+_TAKES_MANY = {"use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
 _MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
@@ -1457,7 +1490,7 @@ def _instead(wanted, before):
 
 
 # Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
-_ON_A_SHAPE = {"add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "name_part"}
+_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "name_part"}
 
 
 def execute(name, arguments):
@@ -1552,7 +1585,9 @@ def describe(name, arguments):
     words = {
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
-        "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
+        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on",
+        "weather": "Taking the traces of time off" if args.get("remove") or args.get("amount") == 0 else "Letting time pass on", "add_label": "Taking a label off" if args.get("remove") else "Putting a label on",
+        "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
@@ -1568,7 +1603,7 @@ def describe(name, arguments):
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
     }[name]
-    if name in {"delete_objects", "set_material", "repeat", "simulate"}:
+    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures"}:
         names = args.get("names", [])
         target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
     else:
@@ -1580,6 +1615,12 @@ def describe(name, arguments):
         text += " with " + ", ".join(one_line(n) for n in args["together"][:20])
     if name == "film":
         text = "Taking shots out of the film" if args.get("remove") else "Filming {:s} ({:s})".format(one_line(args.get("subject") or "the scene"), one_line(args.get("move", "stay")).lower().replace("_", " "))
+    if name == "weather" and args.get("kind"):
+        text += " ({:s})".format(one_line(args["kind"]).lower())
+    if name == "use_textures" and isinstance(args.get("files"), list):
+        text += ": " + ", ".join(one_line(f) for f in args["files"][:8])
+    if name == "add_label":
+        text += ": " + one_line(args.get("label") or args.get("text") or args.get("file") or "")[:60]
     if name in {"small_motion", "move_light"}:
         text += " ({:s})".format(one_line(args.get("expression") or args.get("kind", "")).lower().replace("_", " "))
     if name == "update_object":

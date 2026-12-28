@@ -47,6 +47,14 @@
   in a room. The eyes stay sharp, and what is in the way is noticed. The film strip shows the shots.
 - Moods of light around a person, lamps that light one thing alone, fire, candles, lightning and other light that lives, and a day
   that passes with dusk, stars and moon.
+- Things get old: rust, worn edges, cracks, scratches, stains, soot, dirt, moss, dust, wet and snow, each where it would really be,
+  on as much of the thing as asked, and growing over time in a film.
+- Labels, logos and writing on any shape, straight or round, measured so that they are neither stretched nor torn.
+- Your own texture pictures are recognised by their names and content and laid on at their real size, without seams on round things.
+- Everything on a surface can be worked into plain pictures for games and other programs. A simple copy can carry the fine detail of a
+  sculpture.
+- Painting by hand goes over wood, bricks and other patterns, and under rust and labels. It used to replace the pattern by one colour.
+- The scene shows textures, labels and rust while you build. It used to show one colour for each material until you came to Light.
 - A frame with swinging hair is worked out four times as fast, and what the assistant looks at is ready three times as fast.
 - Door frames in front and back walls stand in the wall. They had stood in the middle of the room.
 - A camera inside a room no longer shows a black picture when it is very near to something.

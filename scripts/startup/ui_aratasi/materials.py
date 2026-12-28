@@ -157,12 +157,27 @@ def assign(obj, material):
             materials[index] = material
 
 
-def base_color_socket(material):
-    """The unlinked Base Color of a material, or ``None``."""
+def own_socket(material, name, plain=True):
+    """
+    The input that holds a plain value of a material, such as its Base Color, or ``None`` if a texture decides it. It is looked for under
+    what lies on the thing: rust and dirt, labels, and paint. Without ``plain``, it is that input also if a texture is joined to it.
+    """
     tree = material and material.node_tree
     if not tree:
         return None
     node = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
-    if node is None or node.inputs["Base Color"].is_linked:
-        return None
-    return node.inputs["Base Color"]
+    socket, word = node.inputs.get(name) if node is not None else None, {"Base Color": "Color"}.get(name, name)
+    while socket is not None and socket.is_linked:
+        node = socket.links[0].from_node
+        if "aratasi_layer" in node and node.type == 'GROUP':
+            socket = node.inputs.get(word)
+        elif node.type == 'MIX' and ("aratasi_mixes" in node or node.name.startswith("Paint over")):
+            socket = next(s for s in node.inputs if s.enabled and s.name == "A")
+        else:
+            return None if plain else socket
+    return socket
+
+
+def base_color_socket(material):
+    """The Base Color of a material if it is a plain one, or ``None``."""
+    return own_socket(material, "Base Color")

@@ -57,11 +57,10 @@ def _look(material):
     """The plain values of a material. Those that a texture decides are left out."""
     if material is None or material.node_tree is None:
         return {}
-    node = next((n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
     found = {}
     for key, name in (("colour", "Base Color"), ("roughness", "Roughness"), ("metallic", "Metallic"), ("glow", "Emission Strength")):
-        socket = node.inputs.get(name) if node is not None else None
-        if socket is not None and not socket.is_linked:
+        socket = materials.own_socket(material, name)
+        if socket is not None:
             value = socket.default_value
             found[key] = tuple(round(v, 4) for v in value[:3]) if key == "colour" else round(value, 4)
     return found
@@ -455,6 +454,29 @@ def _wanted(name, args, before, new):
                 look.update({key: float(args[key]) for key in ("roughness", "metallic", "glow") if key in args})
                 for key, value in look.items():
                     want(thing, key, value, lambda thing=thing, key=key: _look(_obj(thing).active_material)[key], near=2e-3)
+    elif name == "weather":
+        from . import aging
+        off = args.get("remove") or args.get("amount") == 0
+        for obj in aging._things(args["names"]):
+            for kind in [args["kind"]] if args.get("kind") else []:
+                want(obj.name, "has " + aging._WORDS[kind], not off, lambda obj=obj.name, kind=kind: any(kind in aging.layers_of(slot.material) for slot in _obj(obj).material_slots))
+    elif name == "use_textures":
+        from . import dressing
+        for thing in dict.fromkeys(args["names"]):
+            want(thing, "has these pictures", True, lambda thing=thing: any(slot.material is not None and dressing._SET in slot.material for slot in _obj(thing).material_slots))
+    elif name == "add_label" and not args.get("remove"):
+        from . import labels
+        before_ = set(labels.known(_obj(args["name"]).data)) if _obj(args["name"]) is not None and _obj(args["name"]).type == 'MESH' else set()
+
+        def share():
+            names = labels.known(_obj(args["name"]).data)
+            last = [v for k, v in names.items() if k not in before_] or list(names.values())
+            return last[-1]["lies"] if last else 0.0
+        want(args["name"], "share of the label that lies on it", 1.0, share, near=0.05)
+    elif name == "bake_textures" and args.get("apply", True):
+        for thing in dict.fromkeys(args["names"]):
+            want(thing, "wears finished pictures", True, lambda thing=thing: _obj(thing).active_material is not None and any(
+                n.bl_idname == 'ShaderNodeUVMap' and n.uv_map == "Baked" for n in _obj(thing).active_material.node_tree.nodes))
     elif name == "set_lighting":
         want("", "lamps in the scene", True, lambda: any(o.type == 'LIGHT' and o.data.energy > 0 for o in bpy.context.scene.objects))
     elif name == "set_camera":
@@ -583,7 +605,7 @@ def _wanted_movement(args, before):
 
 
 # Steps that are about the things they name and no others. The rest may rightly change whatever they like.
-_ABOUT_ONE = {"repeat", "add_object", "create_mesh", "create_surface", "update_object", "place", "add_modifier", "delete_objects", "set_material",
+_ABOUT_ONE = {"repeat", "add_object", "create_mesh", "create_surface", "update_object", "place", "add_modifier", "delete_objects", "set_material", "use_textures", "weather", "add_label", "bake_textures",
               "add_light", "animate", "move_vertices", "sculpt", "name_part", "set_render"}
 MAKES = {"add_object", "create_mesh", "create_surface"}
 # Steps whose whole point is a change that can be measured.

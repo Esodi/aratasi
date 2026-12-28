@@ -1,7 +1,7 @@
 title: Materials
-for: colour and surface, such as wood, metal, glass, stone, cloth and worn edges
+for: colour and surface, such as wood, metal, glass, stone and cloth
 stage: PAINT
-words: material, paint, looks like, look like, colour, color, texture, wood, metal, glass, gold, copper, silver, plastic, leather, fabric, shiny, matte, rust, worn, marble, brick, transparent, stripe, glow, glowing
+words: material, paint, looks like, look like, colour, color, texture, wood, metal, glass, gold, copper, silver, plastic, leather, fabric, shiny, matte, marble, brick, transparent, stripe, glow, glowing
 ---
 Start with set_material and one of its ready-made materials. Refine it with edit_nodes on the Principled BSDF.
 
@@ -17,8 +17,9 @@ Values that look real:
 - Skin, wax, marble: subsurface 0.05 to 0.2.
 - Glow: emission strength 2 to 10.
 
-Colour in an exact place (a stripe, a label, lips, dirt in a corner): paint, over the material that is there. Colour or
-wear all over: edit_nodes.
+Rust, dirt, moss, snow, labels and the person's own texture pictures: read_skill textures. They lie on top of the material made here.
+
+Colour in an exact place (a stripe, lips, a spot): paint, over the material that is there. Patterns all over: edit_nodes.
 
 Colours: nothing real is pure black, white or full red. Stay between #101010 and #F0F0F0 and take the strength out of
 strong colours by a fifth. Two or three colours for one object are enough.

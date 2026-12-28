@@ -88,32 +88,69 @@ def _painted(obj):
     return found
 
 
-def _layer(obj, image, places):
-    """Lay the picture over the colour of every material of ``obj``."""
+def surface_of(material):
+    """The ordinary surface of a material, or None."""
+    tree = material.node_tree
+    return next((n for n in tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'), None) if tree is not None else None
+
+
+def beneath(material):
+    """The inputs that hold the colour, the roughness and the metal of the thing itself: under the rust, the dirt and the snow, if there are any."""
+    from . import aging
+    first, shader = aging.lowest(material), surface_of(material)
+    return {name: first.inputs[word] if first is not None else shader.inputs[name] for word, name in aging.ENDS}
+
+
+def own_materials(obj, strange=()):
+    """
+    The materials of a thing, each for this shape alone, so that what is laid on them is seen nowhere else, and the names of those that
+    have no ordinary surface to lay it on. ``strange`` are names of materials with the wear of another shape, which is taken off.
+    """
+    from . import aging
     if not any(slot.material for slot in obj.material_slots):
-        material = bpy.data.materials.new(obj.name)
-        if material.node_tree is None:
-            material.use_nodes = True
+        made = materials.create(obj.name, (0.6, 0.6, 0.6, 1.0))
         if obj.material_slots:
-            obj.material_slots[0].material = material
+            obj.material_slots[0].material = made
         else:
-            obj.data.materials.append(material)
+            obj.data.materials.append(made)
+    found, left = [], []
     for slot in obj.material_slots:
         material = slot.material
         if material is None:
             continue
-        if material.users > 1 and any(other.data is not obj.data and material.name in {s.material.name for s in other.material_slots if s.material}
-                                      for other in bpy.data.objects):
-            material = slot.material = material.copy()  # What else has it stays as it is.
         if material.node_tree is None:
             material.use_nodes = True
+        if surface_of(material) is None:
+            left.append(one_line(material.name))
+            continue
+        if any(other.data is not obj.data and any(s.material == material for s in other.material_slots) for other in bpy.data.objects if other.data is not None) or material.library is not None:
+            known = next((m for m in found if m.get("aratasi_from") == material.name), None)
+            if known is None:
+                known = material.copy()
+                known["aratasi_from"] = material.name
+                for tag in (materials._TAG, "aratasi_made_of", "aratasi_pattern"):
+                    if tag in known:
+                        del known[tag]
+            if material.name in strange:
+                aging.strip(known)
+            material = slot.material = known
+        elif material.name in strange:
+            aging.strip(material)
+        if material not in found:
+            found.append(material)
+    return found, left
+
+
+def _layer(obj, image, places):
+    """Lay the picture over the colour of every material of ``obj``."""
+    found, left = own_materials(obj)
+    if left:
+        raise ToolError("the material {:s} has no ordinary surface to paint on".format(left[0]))
+    for material in found:
         tree = material.node_tree
         if any(node.get(_MARK) == places for node in tree.nodes):
             continue
-        surface = next((n for n in tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'), None)
-        if surface is None:
-            raise ToolError("the material {:s} has no ordinary surface to paint on".format(one_line(material.name)))
-        color = surface.inputs["Base Color"]
+        surface, color = surface_of(material), beneath(material)["Base Color"]
         picture = tree.nodes.new('ShaderNodeTexImage')
         picture.image, picture.name, picture.label = image, "Paint", "Paint"
         picture[_MARK] = places

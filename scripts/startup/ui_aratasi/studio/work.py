@@ -49,6 +49,47 @@ def _use_tool(name):
         print("aratasi: tool", name, ex)
 
 
+def _has_pictures():
+    """Whether some material in use shows more than one colour: a texture, a label, or what time left on a thing."""
+    return any(material.users > material.use_fake_user and material.node_tree is not None and any(node.type == 'TEX_IMAGE' and node.image is not None for node in material.node_tree.nodes)
+               for material in bpy.data.materials)
+
+
+def _show_surfaces(context, shading, stage):
+    """The quick view with one colour for each material, or their real surfaces where that would hide something."""
+    lit = stage in {'LIGHT', 'RENDER'}
+    if context.mode == 'PAINT_TEXTURE':  # Paint on a full picture shows at once in the quick view. A clear one over wood would be black there.
+        real = stages.paints_over(context.view_layer.objects.active)
+    else:
+        real = stage != 'SCULPT' and hardware.profile_name() != "LIGHT" and _has_pictures()
+    kind = 'MATERIAL' if lit or real else 'SOLID'
+    if shading.type != kind:
+        shading.type = kind
+    shading.color_type = 'TEXTURE' if context.mode == 'PAINT_TEXTURE' else 'MATERIAL'
+    if kind == 'MATERIAL':
+        shading.use_scene_lights = lit
+        shading.use_scene_world = lit
+        shading.studiolight_background_alpha = 0.0
+        shading.studiolight_background_blur = 0.5
+
+
+_waiting = {"surfaces": False}
+
+
+def surfaces_changed():
+    """A material was changed, by the person or the assistant: soon look whether the view still shows it."""
+    if _waiting["surfaces"] or shell.place() != 'SCENE':
+        return
+    _waiting["surfaces"] = True
+
+    def check():
+        _waiting["surfaces"] = False
+        space, stage = view(), shell.stage(bpy.context)
+        if space is not None and shell.place() == 'SCENE' and stage not in {'LIGHT', 'RENDER'}:
+            _show_surfaces(bpy.context, space.shading, stage)
+    shell.later(check, 0.15)
+
+
 def arrive(context, leaving=None):
     """Put the view into the state its stage needs. Safe to call at any time."""
     stage = shell.stage(context)
@@ -79,14 +120,7 @@ def arrive(context, leaving=None):
             stages.set_mode('OBJECT')
 
     lit = stage in {'LIGHT', 'RENDER'}
-    shading.type = 'MATERIAL' if lit else 'SOLID'
-    # Painted pictures show at once this way, without waiting for materials to be made ready.
-    shading.color_type = 'TEXTURE' if context.mode == 'PAINT_TEXTURE' else 'MATERIAL'
-    if shading.type == 'MATERIAL':
-        shading.use_scene_lights = lit
-        shading.use_scene_world = lit
-        shading.studiolight_background_alpha = 0.0
-        shading.studiolight_background_blur = 0.5
+    _show_surfaces(context, shading, stage)
     from . import floor
     floor.show(overlay, stage)
     # Lamps and cameras are drawn by the studio, and only where they matter.

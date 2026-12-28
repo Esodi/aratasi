@@ -148,15 +148,32 @@ def set_shading(screen, kind):
 
 def paint_image(obj):
     """The picture that painting would change, or ``None``."""
+    node = _paint_node(obj)
+    return node.image if node is not None else None
+
+
+def paints_over(obj):
+    """Whether what is painted by hand lies as a clear layer over a pattern, so that only real materials show it."""
+    node = _paint_node(obj) if obj is not None and obj.type == 'MESH' else None
+    return node is not None and any(link.to_node.type == 'MIX' for output in node.outputs for link in output.links)
+
+
+def _paint_node(obj):
     if not obj.data.uv_layers:
         return None
     material = obj.active_material
+    # Not the person's own texture files, which are laid on without a layout, nor what the assistant keeps in pictures: where edges are, and labels.
     if material is None or material.node_tree is None:
         return None
-    images = [n.image for n in material.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image is not None]
-    for image in images:
+    own = next((n for n in material.node_tree.nodes if "aratasi_by_hand" in n and n.image is not None), None)
+    if own is not None or "aratasi_pictures" in material:
+        return own
+    for node in material.node_tree.nodes:
+        if node.type != 'TEX_IMAGE' or node.image is None or "aratasi_layer" in node or "aratasi_label" in node:
+            continue
+        image = node.image
         if image.packed_file or image.source == 'GENERATED' or os.path.exists(bpy.path.abspath(image.filepath)):
-            return image
+            return node
     return None
 
 
@@ -193,6 +210,7 @@ def enter(context, stage, *, ask=True):
             if ask:
                 _dialog("aratasi.paint_setup")
         else:
+            mesh.active_material.node_tree.nodes.active = _paint_node(mesh)
             set_mode('TEXTURE_PAINT')
             set_shading(screen, 'MATERIAL')
         return
@@ -400,8 +418,9 @@ class ARATASI_OT_paint_setup(bpy.types.Operator):
             return {'CANCELLED'}
         set_mode('OBJECT')
         mesh = obj.data
-        if not mesh.uv_layers:
-            mesh.uv_layers.new(name="UVMap")
+        if all(layer.name in {"Wear", "Paint", "Label"} for layer in mesh.uv_layers):  # Those are the assistant's, which makes them anew when it needs to.
+            mesh.uv_layers.active = mesh.uv_layers.new(name="UVMap")
+            mesh.uv_layers.active.active_render = True
             set_mode('EDIT')
             bpy.ops.mesh.select_all(action='SELECT')
             bpy.ops.uv.smart_project(island_margin=0.02)
@@ -422,24 +441,27 @@ class ARATASI_OT_paint_setup(bpy.types.Operator):
             self.report({'ERROR'}, "This material is custom built, add a picture to it in the node editor")
             return {'CANCELLED'}
 
-        socket = bsdf.inputs["Base Color"]
-        if socket.is_linked:
-            # A patterned material, such as wood: start from its main colour.
-            label = material.name.partition(".")[0]
-            hexa = next((p[1] for p in materials.PRESETS.values() if p[0] == label), "#C9D0CD")
-            color = materials.hex_color(hexa)
-        else:
-            color = tuple(socket.default_value)
+        socket = materials.own_socket(material, "Base Color", plain=False)  # Under rust, dirt and labels.
         side = int(self.size)
         image = bpy.data.images.new(obj.name + " paint", side, side, alpha=True)
-        # Material colours are linear, the picture is stored as seen on screen.
-        image.generated_color = [materials.linear_to_srgb(c) for c in color[:3]] + [1.0]
         # Painted strokes are packed into the file when it is saved.
-
         node = tree.nodes.new("ShaderNodeTexImage")
         node.image = image
+        node["aratasi_by_hand"] = True
         node.location = (bsdf.location.x - 350, bsdf.location.y)
-        tree.links.new(node.outputs["Color"], socket)
+        if socket.is_linked:  # A pattern, such as wood or bricks, stays and is painted over.
+            image.generated_color = 0.0, 0.0, 0.0, 0.0
+            image.alpha_mode = 'CHANNEL_PACKED'
+            mix = tree.nodes.new("ShaderNodeMix")
+            mix.data_type, mix.name, mix.label = 'RGBA', "Paint over", "Paint over"
+            mix.location = (bsdf.location.x - 180, bsdf.location.y + 120)
+            tree.links.new(socket.links[0].from_socket, mix.inputs[6])
+            tree.links.new(node.outputs["Color"], mix.inputs[7])
+            tree.links.new(node.outputs["Alpha"], mix.inputs[0])
+            tree.links.new(mix.outputs[2], socket)
+        else:  # Material colours are linear, the picture is stored as seen on screen.
+            image.generated_color = [materials.linear_to_srgb(c) for c in socket.default_value[:3]] + [1.0]
+            tree.links.new(node.outputs["Color"], socket)
         tree.nodes.active = node
 
         context.scene.tool_settings.image_paint.mode = 'MATERIAL'

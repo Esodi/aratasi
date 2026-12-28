@@ -222,9 +222,12 @@ def the_skills():
     for text, stage, wanted in (
             ("make a simple wooden chair", 'MODEL', "modeling"), ("make the ball bounce twice", 'MODEL', "animating"),
             ("shape this into a friendly face", 'SCULPT', "sculpting"), ("paint it like old copper", 'PAINT', "materials"),
+            ("make this drum rusty and dirty", 'MODEL', "textures"), ("use my textures for it", 'PAINT', "textures"),
+            ("bake it for a game", 'MODEL', "textures"), ("make it of gold", 'MODEL', "materials"),
             ("light it like a rainy evening", 'LIGHT', "lighting"), ("I want to 3d print this", 'MODEL', "printing"),
             ("move it to the door", 'ANIMATE', "animating")):
         check("{!r} gets {:s}".format(text, wanted), fits(text, stage)[:1] == [wanted], fits(text, stage))
+    check("a logo on a bottle brings the guide for labels along", "textures" in fits("put our logo on the bottle"), fits("put our logo on the bottle"))
     check("moving a thing is no film", "animating" not in fits("move the chair a little to the left"), fits("move the chair a little to the left"))
     check("a car is not in care", fits("take care of it") == [], fits("take care of it"))
     check("a plain yes gets nothing new", fits("yes") == [])
@@ -233,7 +236,7 @@ def the_skills():
     text, _image, failed = tools.run("read_skill", {"skill": "lighting"})
     check("tool read_skill", not failed and "Key:" in text, text[:80])
     every = " ".join(skill.text for skill in known.values())
-    for tool in ("add_object", "place", "create_surface", "add_modifier", "check_scene", "set_material", "edit_nodes", "set_lighting"):
+    for tool in ("add_object", "place", "create_surface", "add_modifier", "check_scene", "set_material", "edit_nodes", "set_lighting", "use_textures", "weather", "add_label", "bake_textures"):
         check("the skills use tools that exist: " + tool, tool in every and tool in tools._BY_NAME)
 
 
