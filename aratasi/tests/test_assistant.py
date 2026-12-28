@@ -392,6 +392,7 @@ def every_tool():
         ("furnish", {"kind": "CHAIR", "location": [8, 0, 0]}),
         ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
         ("act", {"name": "Walker", "motion": "NOD"}),
+        ("small_motion", {"kind": "BLINK", "name": "Walker"}),
     )
     from ui_aratasi import project, state
     folder = os.path.join(common.out_folder(), "tool files")

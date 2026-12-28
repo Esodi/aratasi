@@ -12,7 +12,7 @@ _TOOLS = {
                  "move_vertices", "place", "name_part", "combine", "repeat"),
     "Making a figure": ("add_person",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
     "Painting": ("paint",), "Drawing": ("draw",), "Reading": ("read_reference",),
-    "Sculpting": ("sculpt",), "Animating": ("animate",), "Directing": ("act",), "Letting it drive": ("travel",),
+    "Sculpting": ("sculpt",), "Animating": ("animate",), "Directing": ("act",), "Bringing to life": ("small_motion",), "Letting it drive": ("travel",),
     "Working out the physics": ("simulate",), "Shaping the land": ("landscape",), "Growing plants": ("grow",), "Furnishing": ("furnish",), "Choosing materials": ("set_material", "edit_nodes"),
     "Lighting": ("set_lighting", "add_light"), "Placing the camera": ("set_camera",),
     "Preparing the picture": ("set_render",), "Looking at it": ("look", "get_scene"), "Checking": ("check_scene",),

@@ -87,6 +87,12 @@ def _path(bone, what):
     return 'pose.bones["{:s}"].{:s}'.format(bone, what)
 
 
+def _bone_of(curve):
+    """The name of the bone that a saved movement belongs to, or nothing."""
+    parts = curve.data_path.split('"')
+    return parts[1] if len(parts) > 2 else ""
+
+
 def _sample(rig, bone, what, frames):
     """What is saved, or stands, for a bone at each of ``frames``."""
     now = getattr(rig.pose.bones[bone], what)
@@ -135,10 +141,15 @@ def _save(rig, bone, what, frames, table, *, soft=False):
     if bag is None:
         rig.pose.bones[bone].keyframe_insert(what, frame=frames[0])
         bag = _bag(rig)
+    # What did not move so far stood still until now. Without a word about that it would take its first new place from the beginning on.
+    started = any(c.keyframe_points[0].co.x < frames[0] - 0.5 for c in bag.fcurves if len(c.keyframe_points) and not skeleton.on_face(_bone_of(c)))
+    stood = getattr(rig.pose.bones[bone], what)[:] if started else ()
     for i in range(table.shape[1]):
         path = _path(bone, what)
         curve = bag.fcurves.find(path, index=i) or bag.fcurves.new(path, index=i, group_name=bone)
         rows = [(p.co.x, p.co.y, p.interpolation) for p in curve.keyframe_points if not frames[0] - 0.5 < p.co.x < frames[-1] + 0.5]
+        if started and not len(curve.keyframe_points):
+            rows.append((frames[0] - 1, stood[i], 'LINEAR'))
         rows += [(frames[k], table[k, i], 'BEZIER' if soft else 'LINEAR') for k in chosen]
         rows.sort()
         curve.keyframe_points.clear()
@@ -151,9 +162,10 @@ def _save(rig, bone, what, frames, table, *, soft=False):
 
 
 def last_frame(rig):
-    """The last frame at which something is saved for a figure, or None."""
+    """The last frame at which something is saved for a figure, or None. The face goes its own ways."""
     bag = _bag(rig)
-    found = [curve.keyframe_points[-1].co.x for curve in bag.fcurves if len(curve.keyframe_points)] if bag is not None else []
+    found = [curve.keyframe_points[-1].co.x for curve in bag.fcurves
+             if len(curve.keyframe_points) and not skeleton.on_face(_bone_of(curve))] if bag is not None else []
     return round(max(found)) if found else None
 
 
@@ -583,7 +595,8 @@ def _went(figure, kind, points, facing, seconds):
         for n, (land, print_, reach) in enumerate(stays):
             leaves = None
             if n + 1 < len(stays):
-                leaves = max(land + stance, 0.12) if land > -1 else max(stays[n + 1][0] - (2 - stance), 0.12)
+                leaves = max(land + stance, 0.12) if land > -1 else max(stays[n + 1][0] - (2 - stance), 0.18 if run else 0.3)
+            peels = max(leaves - 0.42 * stance, 0.0 if land < -1 else -1e9) if leaves is not None else 0.0  # Both feet are flat when it sets off.
             after = stays[n + 1][2] if n + 1 < len(stays) else 0.0
             up = lifted * max(min(after, 1.0), 0.3 if leaves is not None else 0.0)
             down = landing * min(reach, 1.0)
@@ -592,7 +605,7 @@ def _went(figure, kind, points, facing, seconds):
                 if now < land or leaves is not None and now >= leaves:
                     continue
                 tilt = down * (1 - float(_smooth((now - land) / (0.2 * stance)))) if land > -1 else 0.0
-                rise = float(_smooth((now - (leaves - 0.42 * stance)) / (0.42 * stance))) if leaves is not None else 0.0
+                rise = float(_smooth((now - peels) / (leaves - peels))) if leaves is not None else 0.0
                 tilt += up * rise
                 if print_ is None:
                     if rise == 0.0:

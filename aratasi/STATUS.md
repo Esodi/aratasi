@@ -122,8 +122,21 @@ Where it ends:
 - **Nature is worked out**: things that fall, topple and are thrown, cloth, flags in the wind, jelly, water, smoke, fire, rain and
   snow. aratasi measures what came of it: where things came to rest, and whether something fell through or burst.
 - The assistant sees up to twelve moments of a movement in one picture, so it can judge it.
-- **Limits:** the hands have no single fingers, and faces do not move yet. Water, smoke and fire are made for a room or a yard, not
+- **Limits:** the hands have no single fingers, and mouths do not open yet, so nobody speaks. Water, smoke and fire are made for a room or a yard, not
   for a sea. Things do not break into pieces yet. Sound and effects on real film are not there yet either.
+
+### Small movements
+
+- **A figure lives**: it blinks, looks about, breathes, shifts its weight from foot to foot, and none of it repeats in step. This lies
+  over whatever else it does, and stays when its story goes on.
+- **Faces show feelings**: smiling, sad, angry, surprised, afraid, disgusted, tired, strained, thoughtful, each as strong as wanted
+  and changing at any moment. It winks, and its eyes follow what moves.
+- **Hair swings** when the head turns or stops, comes to rest, and blows in the wind. Strands keep their length and stay outside the head.
+- **Sweat, tears and blushing**: beads come out one after the other, grow and run down round the eyes. They stay on the skin while the
+  face moves, within half a millimetre.
+- **Wind** bends trees, and runs over grass in waves. The same wind blows through hair.
+- **Limits:** all of this is for figures made in aratasi. Leaves and branches bend, but do not break off. A tear or a drop does not fall
+  from the chin.
 
 ### Landscapes
 
@@ -133,8 +146,7 @@ Where it ends:
   differently, in four seasons. They keep off roads, water, cliffs and houses.
 - **Sky**: day, morning, sunset, night with stars, overcast; the sun where you want it, clouds that can drift, fog.
 - Change the land later and what stands on it keeps standing, plants included. Cars and people follow the ground.
-- **Limits:** near the camera the ground is a coloured surface unless grass grows there. Waves do not break on a beach, and plants do
-  not move in the wind yet.
+- **Limits:** near the camera the ground is a coloured surface unless grass grows there. Waves do not break on a beach.
 
 ### Rooms, houses and furniture
 
@@ -150,7 +162,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 51 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 52 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -361,6 +373,8 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_adapt.py              # forgetful, clumsy, busy and picky models
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_scale.py              # a millimetre to 100 km, thousands of parts
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_nature.py             # driving, falling, cloth, water, fire, weather
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_build.py -Window    # home, building, cards, handles
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_stages.py -Window   # clay to a finished picture

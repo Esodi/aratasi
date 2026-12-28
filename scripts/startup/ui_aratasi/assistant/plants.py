@@ -23,7 +23,7 @@ KINDS = {  # Usual height, how many differ, and how far apart they stand for the
     'OAK': (9.0, 3, 0.8), 'BIRCH': (11.0, 3, 0.4), 'PINE': (14.0, 3, 0.33), 'PALM': (7.0, 3, 0.7), 'BUSH': (1.4, 3, 1.1), 'GRASS': (0.28, 3, 0.35),
     'FLOWERS': (0.35, 3, 0.8), 'CACTUS': (3.5, 3, 2.0), 'ROCK': (0.9, 4, 2.5)}
 SEASONS = ('SPRING', 'SUMMER', 'AUTUMN', 'WINTER')
-_TREES = {'OAK', 'BIRCH', 'PINE', 'PALM', 'CACTUS'}
+_TREES = land.TREES
 
 
 class _Parts:
@@ -549,6 +549,7 @@ def grow(args):
         here = land.of(bpy.context.scene)
         level = land.height_at(here, place.x, place.y) if here is not None and abs(place.z) < 1e-9 else None
         obj.location = place if level is None else (place.x, place.y, level)
+        obj["aratasi_grown"] = kind  # The wind knows by this how far it gives way.
         bpy.context.view_layer.update()
         size = obj.dimensions
         return "grew {:s}, {:.3g} m high and {:.3g} m wide, with {:d} points, its foot at {!s}".format(
@@ -567,8 +568,10 @@ def grow(args):
     for obj in bpy.context.scene.objects:
         if obj == ground or obj.type not in {'MESH', 'CURVE'} or lighting.AROUND in obj or obj.get("aratasi_plant") or not obj.visible_get():
             continue
-        a, b = motion._bounds(obj)
+        a, b = land.footing(obj, 0.3 if kind in _TREES else 0.05)  # Under a crown there is room for grass, but not for another tree.
         if copies.TAG in obj or max((b - a).xy) > 0.6 * max((high - low).xy):
+            continue
+        if obj.get("aratasi_grown") in {'GRASS', 'FLOWERS'}:
             continue
         away.append(((a.x - room, a.y - room), (b.x + room, b.y + room, b.z + 1)))
     chance = np.random.default_rng(seed)

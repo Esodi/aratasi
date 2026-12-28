@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, attach, auto, commands, details, feedback, files, furnish, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views
+from . import acting, adapt, alive, attach, auto, commands, details, face, feedback, files, furnish, land, maths, meshes, nodes, painting, person, physics, plan, plants, precision, repeating, sculpting, skeleton, skills, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 _MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
@@ -279,6 +279,15 @@ TOOLS = [
              "frame": _INTEGER, "joints": _list(_object({
                  "joint": _choice(*acting.JOINTS), "forward": _NUMBER, "side": _NUMBER, "twist": _NUMBER}, ["joint"])),
              "places": _list(_object({"part": _choice(*acting.PLACES), "at": _VECTOR}, ["part", "at"]))}, ["frame"]))}, ["name"])},
+    {"name": "small_motion", "description": (
+        "The small movements that make a figure from add_person live, laid over whatever else it does. ALIVE: it breathes, blinks, looks about and "
+        "shifts its weight, and its hair swings; use it for every figure that is seen for longer than a moment. BLINK (side for a wink), GAZE (its eyes "
+        "follow thing or rest on at), EXPRESSION, HAIR (swings with the head; needs hair of 12 mm or more), SWEAT (beads that grow and run down; where), "
+        "TEARS, BLUSH. WIND blows through all plants and hair, wind in metres a second: 2 a breeze, 6 moves branches, 20 a storm; name is not needed. "
+        "strength in percent, 0 takes it away. It begins at first_frame and lasts seconds; without them, the whole film."),
+     "parameters": _object({
+         "kind": _choice(*alive.KINDS), "name": _TEXT, "expression": _choice(*face.EXPRESSIONS), "strength": _NUMBER, "first_frame": _INTEGER, "seconds": _NUMBER,
+         "times": _INTEGER, "side": _choice('LEFT', 'RIGHT'), "at": _VECTOR, "thing": _TEXT, "where": _choice(*wet.WHERE), "wind": _VECTOR, "seed": _INTEGER}, ["kind"])},
     {"name": "travel", "description": (
         "Let a vehicle, animal, ball or anything else but a person go along a way: a smooth line through the points of path, beginning where it "
         "stands. It looks where it goes, stays on the ground and tilts with it if it stands on the ground (ground false flies), and leans in "
@@ -1255,9 +1264,10 @@ def _with_skeleton(tool):
 _RUN = {
     "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
-    "update_object": _with_skeleton(_update_object), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
+    "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "set_lighting": _set_lighting, "add_light": _add_light,
-    "set_camera": _set_camera, "animate": _animate, "act": acting.act, "travel": travel.travel, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
+    "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
+    "small_motion": alive.small_motion, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
     "find_commands": lambda args: commands.find_commands(args["query"]),
     "command_help": lambda args: commands.command_help(args["command"]),
@@ -1267,7 +1277,7 @@ _RUN = {
     "set_settings": lambda args: commands.set_settings(args["changes"]),
     "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
     "combine": meshes.combine, "repeat": repeating.repeat, "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes, "paint": painting.paint, "draw": painting.draw,
-    "measure": precision.measure, "calculate": precision.calculate, "place": _with_skeleton(precision.place),
+    "measure": precision.measure, "calculate": precision.calculate, "place": alive.with_layers(_with_skeleton(precision.place)),
     "create_surface": precision.create_surface,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
     "read_skill": lambda args: skills.read(args["skill"]),
@@ -1275,7 +1285,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"act", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"act", "small_motion", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
 
 
 def _which(arguments, given):
@@ -1353,7 +1363,7 @@ def prepare(name, arguments):
         everything = name == "update_object" and expand([arguments.get("name")]) != [meant(arguments.get("name"))]  # A collection.
         if tool["parameters"]["properties"].get("name") is _OBJECT and "name" in arguments and not everything:
             arguments["name"] = _which(arguments, given)
-        for key in ("name", "object", "other", "names", "together", "on", "path", "against", "wheels", "inside"):
+        for key in ("name", "object", "other", "names", "together", "on", "path", "against", "wheels", "inside", "thing"):
             value = arguments.get(key) if key not in {"on", "path"} or name == "repeat" or name == "act" and key == "on" else None
             if isinstance(value, list):
                 arguments[key] = expand(value, copies_only=name == "delete_objects") if key == "names" and name in _TAKES_MANY else [
@@ -1505,7 +1515,7 @@ def describe(name, arguments):
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
         "delete_objects": "Removing", "set_material": "Choosing a material for", "set_lighting": "Lighting the scene",
-        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating", "act": "Directing", "travel": "Letting travel", "simulate": "Working out the physics of",
+        "add_light": "Adding a lamp", "set_camera": "Placing the camera", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
@@ -1530,6 +1540,8 @@ def describe(name, arguments):
         text += " ({:s})".format(one_line(args["motion"]).lower())
     if name in {"animate", "act"} and isinstance(args.get("together"), list) and args["together"]:
         text += " with " + ", ".join(one_line(n) for n in args["together"][:20])
+    if name == "small_motion":
+        text += " ({:s})".format(one_line(args.get("expression") or args.get("kind", "")).lower())
     if name == "update_object":
         changes = [key.replace("_", " ") for key in args if key != "name"]
         if changes:

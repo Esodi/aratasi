@@ -212,13 +212,20 @@ def people():
     run("add_person", kind="MAN", name="Tom", height=1.8, location=[0, 0, 0])
     text = tools.run("act", {"name": "Tom", "motion": "WALK", "path": [[0, 4.5, 0]]})[0]
     check("he walks through the open one", "NOTE" not in text or "Room" not in text.split("NOTE", 1)[1].split("\n")[0], text)
-    for kind in ("CHAIR", "ARMCHAIR", "SOFA", "BENCH", "STOOL"):
+
+
+def sitting(kinds=("CHAIR", "ARMCHAIR", "SOFA")):
+    for kind in kinds:
         fresh()
         run("furnish", kind=kind, name="Seat", location=[0, 2, 0])
         run("add_person", kind="WOMAN", name="Eva", height=1.68, location=[0, 0, 0])
         text = run("act", name="Eva", motion="SIT", on="Seat")
         gap = float(text.split("with ")[1].split(" m between")[0]) if " m between" in text else 0.0
         check("she sits on a " + kind.lower(), "sits down on Seat" in text and abs(gap) < (0.045 if kind in {"ARMCHAIR", "SOFA"} else 0.03), text[:300])  # Cushions give way.
+
+
+def sitting_too():
+    sitting(("BENCH", "STOOL"))
 
 
 def no_false_alarms():
@@ -243,7 +250,7 @@ def no_false_alarms():
     check("nor does the check at the end of a request", not found, found)
 
 
-for part in (every_kind, rooms, tables, houses, people, no_false_alarms):
+for part in (every_kind, rooms, tables, houses, people, sitting, sitting_too, no_false_alarms):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

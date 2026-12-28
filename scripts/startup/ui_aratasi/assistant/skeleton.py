@@ -12,14 +12,17 @@ Which bone moves which part of the skin is worked out on a coarse copy of the fi
 to the fine skin: on half a million points the usual way finds no answer, and says it is finished.
 """
 
+import contextlib
 import math
 
 import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 from .. import stages
+from ..weave import Weave
 from .base import ToolError, one_line
 
 TAG = "aratasi_skeleton"  # On the skeleton: the name of its figure.
@@ -27,6 +30,12 @@ LANDMARKS = "aratasi_landmarks"
 SIDES = ("L", "R")
 FACING = Vector((0.0, -1.0, 0.0))  # Where a figure looks that has not been turned.
 _HEAD_HAIR = ("scalp", "eyebrows", "lashes", "stubble", "beard", "moustache")
+_FACE = ("eye", "lid top", "lid low", "brow in", "brow out", "cheek", "mouth", "lip top", "lip low")  # The bones of face.py.
+
+
+def on_face(name):
+    """Whether a bone moves a part of the face. Nothing but the skin and what grows there hangs on these."""
+    return name.partition(".")[0] in _FACE
 
 
 def of(obj):
@@ -40,6 +49,22 @@ def of(obj):
             return obj
         obj = obj.parent
     return None
+
+
+@contextlib.contextmanager
+def lightly(rig):
+    """Without what hair and drops do by themselves, so that going through many frames is quick."""
+    resting = [m for obj in (rig.children_recursive if rig is not None else ()) if obj.type == 'CURVES' for m in obj.modifiers if m.show_viewport]
+    try:
+        for modifier in resting:
+            modifier.show_viewport = False
+        yield
+    finally:
+        for modifier in resting:
+            try:
+                modifier.show_viewport = True
+            except ReferenceError:
+                pass
 
 
 def body(rig):
@@ -190,8 +215,17 @@ def _coarse(figure, rig, height):
         low.data.remesh_voxel_size = 0.0058 * height
         low.data.use_remesh_fix_poles = False
         bpy.ops.object.voxel_remesh()
-    with _only(low, rig):
-        bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    fine = [bone for bone in rig.data.bones if bone.use_deform and on_face(bone.name)]
+    for bone in fine:
+        bone.use_deform = False
+    try:
+        with _only(low, rig):
+            bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    finally:
+        for bone in fine:
+            bone.use_deform = True
+    for group in [group for group in low.vertex_groups if on_face(group.name)]:
+        low.vertex_groups.remove(group)
     low.modifiers.clear()
     table = _weights(low)
     names = [group.name for group in low.vertex_groups]
@@ -210,6 +244,14 @@ def _coarse(figure, rig, height):
         raise ToolError("the skin of {:s} could not be tied to a skeleton: {:.0f} % of it found no bone. It is no longer one closed skin ({:s})".format(
             one_line(figure.name), 100 * float(lost.mean()), one_line(name)))
     table[~lost] /= total[~lost, None]
+    # A skull does not bend: the whole face goes with the head, and only the skin of the throat and the nape gives way.
+    if "head" in names:
+        nominal = points * 1.75 / height
+        back = np.clip((nominal[:, 1] + 0.05) / 0.12, 0, 1)
+        share = np.clip((nominal[:, 2] - 1.448 - 0.047 * back) / (0.082 + 0.018 * back), 0, 1) * np.clip((0.125 - np.abs(nominal[:, 0])) / 0.04, 0, 1)
+        share = share * share * (3 - 2 * share)
+        table *= 1 - share[:, None]
+        table[:, names.index("head")] += share
     for i, group in enumerate(low.vertex_groups):
         rounded = np.round(table[:, i], 3)
         group.remove(range(len(points)))
@@ -251,9 +293,61 @@ def _to_bone(rig, obj, bone):
     obj.matrix_world = place
 
 
+def bind(curves, figure, *, points=False):
+    """
+    Tell every strand (or every point of a line) which point of the skin it belongs to, and how the skin lies there at rest.
+    Known once, nothing has to be searched for at each frame, on half a million points.
+    """
+    data = curves.data
+    places = np.empty(len(data.points) * 3, np.float32)
+    data.points.foreach_get("position", places)
+    places = places.reshape(-1, 3)
+    if not points:
+        first = np.empty(len(data.curves), np.int32)
+        data.curves.foreach_get("first_point_index", first)
+        places = places[first]
+    mesh = figure.data
+    skin = _points(mesh)
+    normals = np.empty(len(skin) * 3, np.float32)
+    mesh.vertex_normals.foreach_get("vector", normals)
+    low, high = places.min(axis=0) - 0.02, places.max(axis=0) + 0.02
+    near = np.flatnonzero(((skin > low) & (skin < high)).all(axis=1))
+    near = near if len(near) else np.arange(len(skin))
+    tree = KDTree(len(near))
+    for number, place in zip(near.tolist(), skin[near].tolist()):
+        tree.insert(place, number)
+    tree.balance()
+    index = np.array([tree.find(place)[1] for place in places.tolist()], np.int32)
+    domain = 'POINT' if points else 'CURVE'
+    for name, kind, key, values in (("skin_point", 'INT', "value", index), ("skin_rest", 'FLOAT_VECTOR', "vector", skin[index].astype(np.float32)),
+                                    ("skin_facing", 'FLOAT_VECTOR', "vector", normals.reshape(-1, 3)[index])):
+        kept = data.attributes.get(name)
+        if kept is not None:
+            data.attributes.remove(kept)
+        data.attributes.new(name, kind, domain).data.foreach_set(key, values.ravel())
+
+
+def on_skin(w, skin):
+    """
+    In a weave: where the skin is now for each strand that was told by :func:`bind`, and which way it looks there. Returns the place
+    of the skin, its direction, and the turn it has made since it was at rest. ``skin`` is its geometry.
+    """
+    def own(word, kind):
+        return w.out('GeometryNodeInputNamedAttribute', (("Name", word),), data_type=kind)
+
+    def now(field):
+        return w.out('GeometryNodeSampleIndex', (("Geometry", skin), ("Value", w.out(field)), ("Index", own("skin_point", 'INT'))), data_type='FLOAT_VECTOR', domain='POINT')
+    facing = now('GeometryNodeInputNormal')
+    was = w.vector('NORMALIZE', own("skin_facing", 'FLOAT_VECTOR'))
+    axis = w.vector('CROSS_PRODUCT', was, facing)
+    straight = w.node('ShaderNodeVectorMath', ((0, was), (1, w.vector('NORMALIZE', facing))), operation='DOT_PRODUCT').outputs["Value"]
+    angle = w.math('ARCCOSINE', w.math('MINIMUM', w.math('MAXIMUM', straight, -1.0), 1.0))
+    return now('GeometryNodeInputPosition'), facing, w.out('FunctionNodeAxisAngleToRotation', (("Axis", axis), ("Angle", angle))), own("skin_rest", 'FLOAT_VECTOR')
+
+
 def _hair_nodes():
     """Strands on a body that bends: each goes where its root goes, and turns as the skin there does."""
-    name = "Aratasi hair on moving skin"
+    name = "Aratasi hair on its skin"
     tree = bpy.data.node_groups.get(name)
     if tree is not None:
         return tree
@@ -262,76 +356,25 @@ def _hair_nodes():
     face.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
     face.new_socket("Skin", in_out='INPUT', socket_type='NodeSocketObject')
     face.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    new, link = tree.nodes.new, tree.links.new
-
-    def node(kind, **settings):
-        made = new(kind)
-        for key, value in settings.items():
-            setattr(made, key, value)
-        return made
-    start, end = node('NodeGroupInput'), node('NodeGroupOutput')
-    skin = node('GeometryNodeObjectInfo', transform_space='RELATIVE')
-    link(start.outputs["Skin"], skin.inputs["Object"])
-    rest = node('GeometryNodeInputNamedAttribute', data_type='FLOAT_VECTOR')
-    rest.inputs["Name"].default_value = "rest_position"
-    keep = node('GeometryNodeCaptureAttribute', domain='POINT')
-    keep.capture_items.new('VECTOR', "Now")
-    link(skin.outputs["Geometry"], keep.inputs["Geometry"])
-    link(node('GeometryNodeInputPosition').outputs[0], keep.inputs["Now"])
-    normal = node('GeometryNodeInputNormal')
-    keep_normal = node('GeometryNodeCaptureAttribute', domain='POINT')
-    keep_normal.capture_items.new('VECTOR', "Normal")
-    link(keep.outputs["Geometry"], keep_normal.inputs["Geometry"])
-    link(normal.outputs[0], keep_normal.inputs["Normal"])
-    back = node('GeometryNodeSetPosition')
-    link(keep_normal.outputs["Geometry"], back.inputs["Geometry"])
-    link(rest.outputs["Attribute"], back.inputs["Position"])
-    root = node('GeometryNodeFieldAtIndex', data_type='FLOAT_VECTOR', domain='POINT')
-    first = node('GeometryNodePointsOfCurve')
-    link(first.outputs["Point Index"], root.inputs["Index"])
-    link(node('GeometryNodeInputPosition').outputs[0], root.inputs["Value"])
-    root_of = node('GeometryNodeFieldOnDomain', data_type='FLOAT_VECTOR', domain='CURVE')
-    link(root.outputs[0], root_of.inputs[0])
-
-    def there(field):
-        found = node('GeometryNodeSampleNearestSurface', data_type='FLOAT_VECTOR')
-        link(back.outputs["Geometry"], found.inputs["Mesh"])
-        link(field, found.inputs["Value"])
-        link(root_of.outputs[0], found.inputs["Sample Position"])
-        return found.outputs["Value"]
-    now, was = there(keep.outputs["Now"]), there(rest.outputs["Attribute"])
-    looks, looked = there(keep_normal.outputs["Normal"]), there(normal.outputs[0])
-
-    def direction(field):
-        made = node('FunctionNodeAlignRotationToVector', axis='Z')
-        link(field, made.inputs["Vector"])
-        return made.outputs[0]
-    turn = node('FunctionNodeRotateRotation')
-    undo = node('FunctionNodeInvertRotation')
-    link(direction(looked), undo.inputs[0])
-    link(undo.outputs[0], turn.inputs[0])
-    link(direction(looks), turn.inputs[1])
-    off = node('ShaderNodeVectorMath', operation='SUBTRACT')
-    link(node('GeometryNodeInputPosition').outputs[0], off.inputs[0])
-    link(was, off.inputs[1])
-    turned = node('FunctionNodeRotateVector')
-    link(off.outputs[0], turned.inputs["Vector"])
-    link(turn.outputs[0], turned.inputs["Rotation"])
-    put = node('ShaderNodeVectorMath', operation='ADD')
-    link(turned.outputs[0], put.inputs[0])
-    link(now, put.inputs[1])
-    move = node('GeometryNodeSetPosition')
-    link(start.outputs["Geometry"], move.inputs["Geometry"])
-    link(put.outputs[0], move.inputs["Position"])
-    link(move.outputs["Geometry"], end.inputs["Geometry"])
+    w = Weave(tree)
+    start, end = tree.nodes.new('NodeGroupInput'), tree.nodes.new('NodeGroupOutput')
+    skin = w.node('GeometryNodeObjectInfo', (("Object", start.outputs["Skin"]),), transform_space='RELATIVE').outputs["Geometry"]
+    place, _facing, turn, rest = on_skin(w, skin)
+    off = w.out('FunctionNodeRotateVector', (("Vector", w.vector('SUBTRACT', w.out('GeometryNodeInputPosition'), rest)), ("Rotation", turn)))
+    move = w.node('GeometryNodeSetPosition', (("Geometry", start.outputs["Geometry"]), ("Position", w.vector('ADD', place, off))))
+    tree.links.new(move.outputs[0], end.inputs[0])
     return tree
 
 
 def _hair(rig, figure, hair):
-    if any(word in hair.name.lower() for word in _HEAD_HAIR):
+    if any(word in hair.name.lower() for word in _HEAD_HAIR) and ("lid top.L" not in rig.data.bones or "scalp" in hair.name.lower()):
         _to_bone(rig, hair, "head")
         return
-    figure.add_rest_position_attribute = True
+    if any(m.type == 'NODES' and m.node_group == _hair_nodes() for m in hair.modifiers):
+        return
+    hair.parent, hair.parent_type = figure, 'OBJECT'
+    hair.matrix_parent_inverse, hair.matrix_basis = Matrix(), Matrix()
+    bind(hair, figure)
     tree = _hair_nodes()
     follow = hair.modifiers.new("On moving skin", 'NODES')
     follow.node_group = tree
@@ -370,7 +413,7 @@ def wear(rig, others, low=None):
                     said.append("{:s} bends with the body".format(one_line(obj.name)))
                     continue
             middle = place @ (sum((Vector(c) for c in obj.bound_box), Vector()) / 8 if obj.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} else Vector())
-            bone = min((b for b in rig.data.bones if b.use_deform), key=lambda b: _off(middle, b.head_local, b.tail_local))
+            bone = min((b for b in rig.data.bones if b.use_deform and not on_face(b.name)), key=lambda b: _off(middle, b.head_local, b.tail_local))
             _to_bone(rig, obj, bone.name)
             said.append("{:s} goes along with the {:s}".format(one_line(obj.name), _word(bone.name)))
     finally:

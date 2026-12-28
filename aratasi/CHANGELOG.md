@@ -39,6 +39,10 @@
   deletes or overwrites files, starts programs, goes online or changes aratasi itself.
 - Landscapes: hills, mountains, dunes, islands, canyons and valleys with roads, water and level places to build on; trees, bushes,
   grass, flowers, cactuses and rocks by the thousand; and a sky with sun, moon, clouds, stars and fog.
+- Small movements: people blink, look about, breathe and shift their weight while they do other things. Faces show nine feelings,
+  eyes follow what moves, hair swings with the head, and skin sweats, weeps and blushes. Wind blows through trees, grass and hair.
+- The face goes with the head as one piece. The chin used to stay behind when the head turned. Someone who first waves and
+  then walks keeps both feet on the ground until the walk begins. Grass grows under single trees.
 - Rooms, houses, towers and 18 kinds of furniture, ready at real size: windows and doors that open, chairs that set themselves round a
   table, sofas that find a free place at the wall, stairs, fences and street lamps.
 - A figure can no longer be squashed out of its proportions by the assistant.

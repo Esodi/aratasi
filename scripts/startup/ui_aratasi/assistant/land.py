@@ -314,6 +314,22 @@ def _set_down(form, grid, water):
         count, "; {:d} are gone, where a path, a building or water is now".format(gone) if gone else "")
 
 
+TREES = {'OAK', 'BIRCH', 'PINE', 'PALM', 'CACTUS'}
+
+
+def footing(obj, wide=0.05):
+    """
+    The room a thing takes up where it stands. Of a tree that is the foot of its trunk, not its crown, and its roots are in the
+    ground: ``wide`` is the share of its height kept free around it.
+    """
+    low, high = motion._bounds(obj)
+    if obj.get("aratasi_grown") not in TREES:
+        return low, high
+    foot = obj.matrix_world.translation
+    wide *= high.z - low.z
+    return Vector((foot.x - wide, foot.y - wide, foot.z)), Vector((foot.x + wide, foot.y + wide, high.z))
+
+
 def _standing(old):
     """
     Where things stand already: the middle and half the width of each, and the height of its foot. ``old`` is the land
@@ -322,7 +338,7 @@ def _standing(old):
     found = []
     things = [o for o in bpy.context.scene.objects if o.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} and o.visible_get()
               and lighting.AROUND not in o and lighting.FLOOR_TAG not in o]
-    boxes = [motion._bounds(o) for o in things]
+    boxes = [footing(o) for o in things]
     def standing_at(level):
         return sum((high.x - low.x) * (high.y - low.y) for low, high in boxes if abs(low.z - level) < 0.3)
     ground_ = max((low.z for low, _high in boxes), key=lambda level: (round(standing_at(level), 3), -level), default=0.0)

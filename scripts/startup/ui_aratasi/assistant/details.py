@@ -145,6 +145,9 @@ def _grown(obj, kind, args, random):
     size = max(obj.matrix_world.median_scale, 1e-9)
     length = args.get("length", length) / size
     lie, curl, clump = args.get("lie_down", lie), args.get("curl", curl), args.get("clump", clump)
+    falls = kind == 'SCALP' and "around" not in args and _marks(obj)[0] is not None and length * size > 0.095
+    if falls:  # Long hair needs more points to lie round a head.
+        steps = int(np.clip(8 + length * size / 0.022, 12, 34))
     t = np.linspace(0, 1, steps, dtype=np.float32)[None, :, None]
     if kind == 'LASHES' and "around" not in args:
         root, way, bend, long = _lashes(obj, count, length, random)
@@ -187,6 +190,8 @@ def _grown(obj, kind, args, random):
     # Rises from the skin, turns over to where it is combed, and hangs by its own weight.
     hang = np.clip(length * size / 0.12, 0, 1) * (0 if kind in {'GRASS', 'STUBBLE'} else 1)
     strands = root[:, None] + (way[:, None] * t + flat[:, None] * 0.35 * lie * t ** 2 + down * hang * 0.8 * t ** 2) * long
+    if falls:
+        strands = _fallen(obj, root, normal, comb, length, long, steps, scale, args.get("parting", "MIDDLE"), random)
     if clump > 0 and count > 20:
         leaders = random.choice(count, max(1, count // 60), replace=False)
         from mathutils.kdtree import KDTree
@@ -214,6 +219,67 @@ def _grown(obj, kind, args, random):
     if marks is not None and kind in {'SCALP', 'BEARD', 'EYEBROWS'}:
         strands = _outside(_as_long(strands, long), scale)
     return _as_long(strands, long)
+
+
+def _fallen(obj, root, normal, comb, length, long, steps, scale, parting, random):
+    """
+    Long hair: it lies on the head, goes round the face and hangs from there, over neck and shoulders. That is found for
+    some hundred guides that feel the skin at every step; the strands between them do as their neighbours do.
+    """
+    from mathutils.bvhtree import BVHTree
+    from mathutils.kdtree import KDTree
+    corners, _normals, _areas = _surface(obj)
+    near = corners[(corners[:, 0, 2] > 1.05 * scale) & (np.abs(corners[:, 0, 0]) < 0.3 * scale)]
+    tree = BVHTree.FromPolygons(near.reshape(-1, 3).tolist(), np.arange(len(near) * 3).reshape(-1, 3).tolist())
+    line = {"LEFT": 0.03, "MIDDLE": 0.0, "RIGHT": -0.03}.get(parting, 0.0) * scale
+    side = np.where(root[:, 0] >= line, 1.0, -1.0)
+    chosen = random.choice(len(root), min(1100, len(root)), replace=False)
+    p, sign = root[chosen] / scale, side[chosen]
+    out, way = normal[chosen], _unit(comb[chosen])
+    # Away from the parting in front, from the crown to all sides behind.
+    front = np.clip((0.035 - p[:, 1]) / 0.06, 0, 1)[:, None]
+    aside = np.stack([sign, np.full(len(p), 0.55), np.full(len(p), 0.1)], axis=1)
+    way = _unit(way * (1 - front) + aside * front)
+    over = 0.0022 + 0.011 * np.clip((p[:, 2] - 1.6) / 0.14, 0, 1) * random.uniform(0.5, 1.2, len(p))  # The hair of the crown lies over the rest.
+    step, guides, now = length / scale / (steps - 1), [p], _unit(out * 0.5 + way)
+    for i in range(1, steps):
+        s = i * step
+        ahead = np.clip((-0.028 - p[:, 1]) / 0.03, 0, 1) * np.clip((0.088 - np.abs(p[:, 0])) / 0.02, 0, 1) * (p[:, 2] > 1.5)  # Before the face.
+        round_ = np.stack([sign * 1.0, np.full(len(p), 0.9), np.full(len(p), 0.0)], axis=1) * ahead[:, None] * 2.2
+        now = _unit(now * 0.8 + way * 0.5 * np.exp(-s / 0.06) + np.array((0, 0, -1.0)) * (0.15 + 0.75 * min(s / 0.1, 1)) + round_)
+        goal = p + now * step
+        for k, place in enumerate(goal):
+            found, facing, _index, _far = tree.find_nearest(place * scale)
+            if found is None:
+                continue
+            found, facing = np.array(found) / scale, np.array(facing)
+            high = float((place - found) @ facing)
+            if high < over[k]:
+                goal[k] = place + facing * (over[k] - high)
+        now = _unit(goal - p)
+        p = p + now * step
+        guides.append(p)
+    guides = np.stack(guides, axis=1)
+    offsets = (guides - guides[:, :1]) * scale
+    strands = np.zeros((len(root), steps, 3))
+    for which in (1.0, -1.0):
+        mine, led = np.flatnonzero(side == which), np.flatnonzero(sign == which)
+        if not len(mine) or not len(led):
+            continue
+        known = KDTree(len(led))
+        for i in led:
+            known.insert(guides[i, 0] * scale, int(i))
+        known.balance()
+        found = [known.find_n(place, 3) for place in root[mine]]
+        index = np.array([[hit[1] for hit in (hits * 3)[:3]] for hits in found])
+        share = 1 / (np.array([[hit[2] for hit in (hits * 3)[:3]] for hits in found]) + 0.002 * scale) ** 2
+        share /= share.sum(axis=1, keepdims=True)
+        strands[mine] = (offsets[index] * share[:, :, None, None]).sum(axis=1)
+    # Not all lie equally close, and not all are equally long.
+    t = np.linspace(0, 1, steps)[None, :, None]
+    loose = _unit(normal + random.normal(0, 0.5, normal.shape))[:, None] * (0.007 * scale * np.abs(random.normal(0, 1, len(root))))[:, None, None]
+    strands = strands * (long / length) + loose * np.minimum(t * 5, 1)
+    return root[:, None] + strands
 
 
 def _as_long(strands, long):
@@ -258,7 +324,16 @@ def add_hair(args):
     if old is not None and old.type != 'CURVES':
         raise ToolError("there already is an object called {!r}".format(name))
     random = np.random.default_rng(int(args.get("seed", 1)))
-    strands = _grown(body, kind, args, random).astype(np.float32)
+    from . import skeleton
+    rig = skeleton.of(body)
+    if rig is not None and skeleton.body(rig) != body:
+        rig = None
+    keep = skeleton._at_rest(rig) if rig is not None else None  # It grows on the body as it stands, and goes along from there.
+    try:
+        strands = _grown(body, kind, args, random).astype(np.float32)
+    finally:
+        if rig is not None:
+            skeleton._put_back(rig, keep)
     count, steps = strands.shape[:2]
     data = bpy.data.hair_curves.new(name)
     data.add_curves([steps] * count)
@@ -279,6 +354,12 @@ def add_hair(args):
     hair.parent = body
     data.surface = body
     bpy.context.scene.collection.objects.link(hair)
+    if rig is not None:
+        keep = skeleton._at_rest(rig)
+        try:
+            skeleton._hair(rig, body, hair)
+        finally:
+            skeleton._put_back(rig, keep)
     bpy.context.view_layer.update()
     lengths = np.linalg.norm(np.diff(strands, axis=1), axis=2).sum(axis=1) * body.matrix_world.median_scale
     return "{:s} {:s}: {:d} single strands on {:s}, {:.3g} to {:.3g} m long, {:.2g} mm thick at the root. They move with it".format(
@@ -502,6 +583,9 @@ def add_skin(args):
     shader.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)
     shader.inputs["Subsurface Scale"].default_value = 0.004
     shader.inputs["Specular IOR Level"].default_value = 0.45
+    if "aratasi_wet" in obj:
+        from . import wet
+        wet.again(obj)
     text = "{:s} has skin: pores about 1 mm apart, fine lines, redness in patches".format(one_line(obj.name))
     if known["marks"]:
         text += ", and {:d} marks".format(len(known["marks"]))
