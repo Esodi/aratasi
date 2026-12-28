@@ -7,17 +7,25 @@ Colour put exactly where it is wanted: strokes on the surface of a mesh, and lin
 
 A stroke is measured on the thing itself and not on the screen, so that its width is right in metres, whichever way
 the surface runs, and it needs no window. The paint is a layer of its own over whatever the material was before.
+
+One picture for the whole of a field or a ship cannot show a line as wide as a finger. Such strokes get a patch: a small sharp picture
+that lies only where they are.
 """
+
+import json
 
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
 from .. import materials, stages
+from . import room
 from .base import ToolError, figure, find_mesh, one_line, rounded
 
-_LEAST, _MOST = 1024, 4096  # Pixels along a side of the paint layer: as many as the finest stroke needs.
+_LEAST, _MOST = 1024, 4096  # Pixels along a side of the paint layer: as many as the finest stroke needs. More where nothing else helps.
 _MARK = "aratasi_paint"
+_PATCH = "aratasi_patch"  # On the picture of a patch: where it lies on the thing, as JSON.
+_NOWHERE = -9.0
 _CHUNK = 400_000  # Pixels looked at together.
 
 
@@ -71,21 +79,21 @@ def _flat(obj, name):
     return name
 
 
-def _new_picture(name, side):
-    image = bpy.data.images.new(name, side, side, alpha=True)
+def _new_picture(name, wide, high=0):
+    image = bpy.data.images.new(name, wide, high or wide, alpha=True)
     image.generated_color = (0.0, 0.0, 0.0, 0.0)
     image.alpha_mode = 'CHANNEL_PACKED'
     return image
 
 
 def _painted(obj):
-    """``(picture, name of the UV map)`` of the topmost layer of paint, or two Nones."""
-    found = None, None
+    """The layers of paint, the newest last: ``(picture, name of the UV map, where it lies if it is a patch)``."""
+    found = {}
     for slot in obj.material_slots:
         for node in slot.material.node_tree.nodes if slot.material and slot.material.node_tree else ():
             if node.get(_MARK) and node.bl_idname == 'ShaderNodeTexImage' and node.image is not None and node[_MARK] in obj.data.uv_layers:
-                found = node.image, node[_MARK]  # The newest comes last.
-    return found
+                found[node[_MARK]] = node.image, node[_MARK], json.loads(node[_PATCH]) if _PATCH in node else None
+    return list(found.values())
 
 
 def surface_of(material):
@@ -141,19 +149,24 @@ def own_materials(obj, strange=()):
     return found, left
 
 
-def _layer(obj, image, places):
+def _layer(obj, image, places, patch=None):
     """Lay the picture over the colour of every material of ``obj``."""
     found, left = own_materials(obj)
     if left:
         raise ToolError("the material {:s} has no ordinary surface to paint on".format(left[0]))
     for material in found:
         tree = material.node_tree
-        if any(node.get(_MARK) == places for node in tree.nodes):
+        there = next((node for node in tree.nodes if node.get(_MARK) == places), None)
+        if there is not None:
+            if patch is not None:
+                there[_PATCH] = json.dumps(patch)
             continue
         surface, color = surface_of(material), beneath(material)["Base Color"]
         picture = tree.nodes.new('ShaderNodeTexImage')
         picture.image, picture.name, picture.label = image, "Paint", "Paint"
         picture[_MARK] = places
+        if patch is not None:
+            picture[_PATCH], picture.extension = json.dumps(patch), 'CLIP'
         where = tree.nodes.new('ShaderNodeUVMap')
         where.uv_map = places
         mix = tree.nodes.new('ShaderNodeMix')
@@ -169,6 +182,131 @@ def _layer(obj, image, places):
         tree.links.new(picture.outputs["Color"], above)
         tree.links.new(picture.outputs["Alpha"], share)
         tree.links.new(mix.outputs[2], color)
+
+
+def _unlay(obj, image, places):
+    """Take a layer of paint away as if it had never been there."""
+    for slot in obj.material_slots:
+        tree = slot.material.node_tree if slot.material is not None else None
+        for picture in [node for node in tree.nodes if node.get(_MARK) == places] if tree is not None else ():
+            over = {link.to_node for output in picture.outputs for link in output.links}
+            for mix in over:
+                below = mix.inputs[6]
+                for link in list(mix.outputs[2].links):
+                    if below.is_linked:
+                        tree.links.new(below.links[0].from_socket, link.to_socket)
+                    else:
+                        target = link.to_socket
+                        tree.links.remove(link)
+                        target.default_value = below.default_value
+                tree.nodes.remove(mix)
+            for link in list(picture.inputs[0].links):
+                tree.nodes.remove(link.from_node)
+            tree.nodes.remove(picture)
+    if places in obj.data.uv_layers:
+        obj.data.uv_layers.remove(obj.data.uv_layers[places])
+    if not image.users:
+        bpy.data.images.remove(image)
+
+
+# -----------------------------------------------------------------------------
+# Patches. One is a frame on a plane beside the surface, kept as three rows of numbers that turn a point of the thing (as its mesh has it)
+# into shares of the width and of the height and into metres in front of the plane.
+
+def _frame_of(obj, lines, radius, before):
+    """
+    The patch for some strokes: a new one, or one that takes in an older patch beside them. Returns ``(patch, older one)`` or two Nones,
+    if they lie too far apart to be seen sharply in one picture, or go around the thing.
+    """
+    facing = np.concatenate([faces for _line, faces in lines])
+    points = np.concatenate([line for line, _faces in lines])
+    way = facing.mean(axis=0)
+    if np.linalg.norm(way) < 0.5 or (facing @ (way / np.linalg.norm(way))).min() < 0.45:
+        return None, None
+    matrix = np.array(obj.matrix_world, np.float64)
+    for older in [*reversed(before), None]:  # Beside an older one, if that goes, so that they do not become more and more.
+        if older is None:
+            out = way / np.linalg.norm(way)
+            right = np.cross((0.0, 0.0, 1.0), out)
+            right = np.array((1.0, 0.0, 0.0)) if np.linalg.norm(right) < 1e-3 else right / np.linalg.norm(right)
+            right -= out * (right @ out)
+            right /= np.linalg.norm(right)
+            up, zero, old = np.cross(out, right), points.mean(axis=0), None
+        else:
+            old = older[2]
+            rows = np.array(old["rows"]) @ np.linalg.inv(matrix)  # Of points in the scene.
+            wide, high = (1 / np.linalg.norm(rows[i, :3]) for i in (0, 1))
+            right, up, out = rows[0, :3] * wide, rows[1, :3] * high, rows[2, :3] / np.linalg.norm(rows[2, :3])
+            if (facing @ out).min() < 0.45 or abs(right @ up) > 1e-3:
+                continue
+            zero = np.linalg.solve(np.stack([right, up, out]), np.array([-rows[0, 3] * wide, -rows[1, 3] * high, -rows[2, 3] / np.linalg.norm(rows[2, :3])]))
+        flat = np.stack([(points - zero) @ right, (points - zero) @ up], axis=1)
+        away = (points - zero) @ out
+        edge = 2.0 * radius
+        low, top = flat.min(axis=0) - edge, flat.max(axis=0) + edge
+        deep = float(abs(away).max() * 1.5 + 4 * radius)
+        if old is not None:
+            low, top, deep = np.minimum(low, 0.0), np.maximum(top, (wide, high)), max(deep, old["deep"])
+        size = top - low
+        pixel = max(radius / 4, float(size.max()) / _MOST)
+        if old is not None:
+            pixel = max(min(pixel, old["pixel"]), float(size.max()) / _MOST)
+        if pixel > radius / 1.6:
+            continue
+        pixels = [int(np.clip(np.ceil(v / pixel / 4) * 4, 32, _MOST)) for v in size]
+        rows = np.eye(4)[:3]
+        for i, along in enumerate((right, up)):
+            rows[i, :3], rows[i, 3] = along / size[i], -((zero @ along) + low[i]) / size[i]
+        rows[2, :3], rows[2, 3] = out, -(zero @ out)
+        return {"rows": (rows @ matrix).tolist(), "size": size.tolist(), "pixels": pixels, "pixel": pixel, "deep": deep}, older
+    return None, None
+
+
+def _lay(obj, places, patch):
+    """Write where each corner of the mesh is on a patch. Returns which faces are on it."""
+    mesh, rows = obj.data, np.array(patch["rows"])
+    points, loops = np.empty(len(mesh.vertices) * 3, np.float32), np.empty(len(mesh.loops), np.int32)
+    normals = np.empty(len(mesh.polygons) * 3, np.float32)
+    starts, totals = np.empty(len(mesh.polygons), np.int32), np.empty(len(mesh.polygons), np.int32)
+    mesh.vertices.foreach_get("co", points)
+    mesh.loops.foreach_get("vertex_index", loops)
+    mesh.polygons.foreach_get("normal", normals)
+    mesh.polygons.foreach_get("loop_start", starts)
+    mesh.polygons.foreach_get("loop_total", totals)
+    turn = np.linalg.inv(np.array(obj.matrix_world, np.float64)[:3, :3])  # Normals go the other way round.
+    normals = normals.reshape(-1, 3).astype(np.float64) @ turn
+    out = rows[2, :3] @ turn
+    facing = normals @ (out / np.linalg.norm(out)) > 0.2 * np.linalg.norm(normals, axis=1)
+    there = (points.reshape(-1, 3).astype(np.float64) @ rows[:, :3].T + rows[:, 3])[loops]
+    low, top = (step.reduceat(there, starts) for step in (np.minimum, np.maximum))
+    on = facing & (low[:, :2] < 1).all(axis=1) & (top[:, :2] > 0).all(axis=1) & (low[:, 2] < patch["deep"]) & (top[:, 2] > -patch["deep"])
+    flat = np.where(np.repeat(on, totals)[:, None], there[:, :2], _NOWHERE)
+    layer = mesh.uv_layers.get(places) if places else None
+    if layer is None:
+        kept, shown = mesh.uv_layers.active_index, next((i for i, other in enumerate(mesh.uv_layers) if other.active_render), 0)
+        layer = mesh.uv_layers.new(name="Fine paint", do_init=False)
+        if layer is None:
+            raise ToolError("{:s} has eight UV maps already, which is the most, so there is no place for fine paint here; remove one with "
+                            "mesh.uv_texture_remove, or paint with replace".format(one_line(obj.name)))
+        if len(mesh.uv_layers) > 1:
+            mesh.uv_layers.active_index = kept
+            mesh.uv_layers[shown].active_render = True
+    layer.uv.foreach_set("vector", flat.astype(np.float32).ravel())
+    return layer.name, on
+
+
+def _moved(pixels, old, patch):
+    """What was painted on an older patch, on a new one that takes it in."""
+    wide, high = patch["pixels"]
+    a, b = np.linalg.solve(np.vstack([np.array(patch["rows"]), (0, 0, 0, 1)]).T, np.vstack([np.array(old["rows"]), (0, 0, 0, 1)]).T).T[:2]
+    x, y = (np.arange(wide) + 0.5) / wide, (np.arange(high) + 0.5) / high
+    across, along = a[0] * x + a[3], b[1] * y + b[3]
+    before = pixels.reshape(old["pixels"][1], old["pixels"][0], 4)
+    column, row = np.floor(across * before.shape[1]).astype(int), np.floor(along * before.shape[0]).astype(int)
+    inside = (row >= 0) & (row < before.shape[0])
+    found = np.zeros((high, wide, 4), np.float32)
+    found[inside] = np.where(((column >= 0) & (column < before.shape[1]))[None, :, None], before[row[inside]][:, np.clip(column, 0, before.shape[1] - 1)], 0.0)
+    return found.reshape(-1, 4)
 
 
 # -----------------------------------------------------------------------------
@@ -200,16 +338,28 @@ def _flat_size(where):
     return np.abs(one[:, 0] * other[:, 1] - one[:, 1] * other[:, 0])
 
 
-def _pixels_of(where, side):
-    """For flat triangles, the pixels they cover: ``(triangle, x, y, barycentric)`` in portions."""
+def _pixels_of(where, side, clip=False):
+    """For flat triangles, the pixels they cover: ``(triangle, x, y, barycentric)`` in portions. With ``clip`` only those in the picture."""
+    side = np.broadcast_to(np.array(side), 2)
     spots = where * side - 0.5
-    low = np.floor(spots.min(axis=1) - 1).astype(np.int64)
-    span = np.ceil(spots.max(axis=1) + 1).astype(np.int64) - low + 1
-    size = np.maximum(span[:, 0], 1) * np.maximum(span[:, 1], 1)
+    low, top = np.floor(spots.min(axis=1) - 1), np.ceil(spots.max(axis=1) + 1)
+    if clip:
+        low, top = np.maximum(low, 0), np.minimum(top, side - 1)
+    low, span = low.astype(np.int64), np.maximum((top - low).astype(np.int64) + 1, 0)
+    owner = np.arange(len(where))
+    if (span[:, 0] * span[:, 1]).max(initial=0) > _CHUNK:  # Large ones in bands, or the memory would not do.
+        rows = np.maximum(_CHUNK // np.maximum(span[:, 0], 1), 1)
+        bands = np.maximum(-(-span[:, 1] // rows), 1)
+        owner = np.repeat(owner, bands)
+        step = np.arange(len(owner)) - np.repeat(np.cumsum(bands) - bands, bands)
+        begin, rest = low[owner, 1] + step * rows[owner], span[owner, 1] - step * rows[owner]
+        low, span = np.stack([low[owner, 0], begin], axis=1), np.stack([span[owner, 0], np.minimum(rows[owner], rest)], axis=1)
+        spots = spots[owner]
+    size = span[:, 0] * span[:, 1]
     a, b, c = spots[:, 0], spots[:, 1], spots[:, 2]
     area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
     longest = np.sqrt(np.max(np.stack([((q - p) ** 2).sum(axis=1) for p, q in ((a, b), (b, c), (c, a))]), axis=0))
-    usable = np.flatnonzero(np.abs(area) > 1e-9)
+    usable = np.flatnonzero((np.abs(area) > 1e-9) & (size > 0))
     begin = 0
     while begin < len(usable):
         ends = np.cumsum(size[usable[begin:]])
@@ -226,7 +376,7 @@ def _pixels_of(where, side):
         # A pixel and a half over the edge, so that no seam shows.
         over = -1.5 * longest[which] / np.abs(area[which])
         inside = (first >= over) & (second >= over) & (third >= over)
-        yield which[inside], x[inside] % side, y[inside] % side, np.stack([first, second, third], axis=1)[inside]
+        yield owner[which[inside]], x[inside] % side[0], y[inside] % side[1], np.stack([first, second, third], axis=1)[inside]
 
 
 def _distance(points, line):
@@ -259,7 +409,9 @@ def paint(args):
     erase = bool(args.get("erase"))
     stages.set_mode('OBJECT')
     bpy.context.view_layer.update()
-    image, places = _painted(obj)
+    layers = _painted(obj)
+    image, places, _none = next((row for row in reversed(layers) if row[2] is None), (None, None, None))
+    patches = [row for row in layers if row[2] is not None]
     corners, where = _triangles(obj, obj.data.uv_layers[places] if places else None)
     normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     size = np.linalg.norm(normal, axis=1)
@@ -295,98 +447,173 @@ def paint(args):
                     lines.append((own @ matrix[:3, :3].T + matrix[:3, 3],
                                   turned / np.maximum(np.linalg.norm(turned, axis=1), 1e-20)[:, None]))
 
-    if not places:
-        places = _flat(obj, "Paint")
-        corners, where = _triangles(obj, obj.data.uv_layers[places])
-    # A stroke is eight pixels wide at least, if the picture may be that large.
-    used = max(float(_flat_size(where).sum()) / 2, 1e-6)
-    wanted = np.sqrt(size.sum() / 2 / used) / (radius / 4) if strokes else _LEAST
-    side = int(min(max(2 ** int(np.ceil(np.log2(max(wanted, 1.0)))), _LEAST), _MOST))
-    if image is None:
-        image = _new_picture(one_line(obj.name) + " paint", 8)
-        pixels = np.zeros((side * side, 4), np.float32)
-    else:
-        old = image.size[0]
-        pixels = np.empty(old * old * 4, np.float32)
-        image.pixels.foreach_get(pixels)
-        if old < side:  # Finer now than before: what is there is kept.
-            pixels = pixels.reshape(old, old, 4).repeat(side // old, axis=0).repeat(side // old, axis=1)
-        side = max(side, old)
-        pixels = pixels.reshape(-1, 4)
-    _layer(obj, image, places)
-    earlier = bool((pixels[::7, 3] > 0.02).any())
-    if args.get("replace"):
-        pixels[:], earlier = 0.0, False
-    amount, worth = np.zeros(side * side, np.float32), np.zeros(side * side, np.float32)
-    metres = size / np.maximum(_flat_size(where) * side * side, 1e-12)  # Square metres in a pixel of each triangle.
+    replace = bool(args.get("replace"))
+    if patches and (replace or everywhere and strength > 0.999):  # Nothing of them would be left to see.
+        for row in patches:
+            _unlay(obj, *row[:2])
+        patches = []
+    # What one picture for all of it can show at the best. Where that is too coarse for a stroke, it gets a patch.
+    laid_out = float(_flat_size(where).sum()) / 2 if places else 0.6
+    coarsest = float(np.sqrt(size.sum() / 2 / max(laid_out, 1e-6)))  # Metres along the whole side of the picture.
+    fine, most = None, _MOST
+    if strokes and not everywhere and not erase and radius < 2 * coarsest / _MOST:
+        fine, older = _frame_of(obj, lines, radius, patches)
+        if fine is None:
+            most = room.side()
 
-    def cover(some, share_of):
-        for which, x, y, weights in _pixels_of(where[some], side):
-            which = some[which]
-            real = weights.min(axis=1) > -1e-6  # What reaches over the edges is not there on the surface.
-            worth[(y * side + x)[real]] = metres[which[real]]
-            share = share_of(which, np.einsum('ij,ijk->ik', weights, corners[which]))
-            np.maximum.at(amount, y * side + x, share.astype(np.float32))
-
-    if everywhere:
-        cover(np.arange(len(corners)), lambda which, _points: np.ones(len(which)))
     middle = corners.mean(axis=1)
     reach = np.linalg.norm(corners - middle[:, None], axis=2).max(axis=1)
-    for line, faces in lines:
-        near = np.flatnonzero(_distance(middle, line)[0] <= reach + radius)
 
-        def share_of(which, points, line=line, faces=faces):
-            away, piece = _distance(points, line)
-            share = np.clip((radius - away) / max(radius * soft, 1e-9), 0.0, 1.0)
-            share = share * share * (3 - 2 * share)
-            # Not through to the other side of something thin.
-            return np.where((normal[which] * faces[piece]).sum(axis=1) > -0.2, share, 0.0)
-        cover(near, share_of)
-    amount *= strength
-    touched = np.flatnonzero(amount > 0)
-    if not len(touched):
-        pixel = np.sqrt(size.sum() / 2 / max(_flat_size(where).sum() / 2 * side * side, 1e-9))
-        if strokes and radius < pixel:
-            raise ToolError("{:s} is so large that one pixel of its paint is {:s} m, and these strokes are {:s} m wide. Make what carries fine "
-                            "paint an object of its own, such as a thin panel just over it, or use edit_nodes".format(
-                                one_line(obj.name), figure(pixel), figure(radius * 2)))
+    def put(places, where, sides, pixels, clip=False, some=None, beneath_too=False):
+        """
+        Paint on one picture. Returns the square metres that were painted, or None if nothing of it is touched. If what lies beneath is
+        painted as well (``beneath_too``), this one only takes on the colour where it has paint: both together would count twice.
+        """
+        count = sides[0] * sides[1]
+        amount, worth = np.zeros(count, np.float32), np.zeros(count, np.float32)
+        metres = size / np.maximum(_flat_size(where) * count, 1e-12)  # Square metres in a pixel of each triangle.
+
+        def cover(some, share_of):
+            for which, x, y, weights in _pixels_of(where[some], sides, clip):
+                which = some[which]
+                real = weights.min(axis=1) > -1e-6  # What reaches over the edges is not there on the surface.
+                worth[(y * sides[0] + x)[real]] = metres[which[real]]
+                share = share_of(which, np.einsum('ij,ijk->ik', weights, corners[which]))
+                np.maximum.at(amount, y * sides[0] + x, share.astype(np.float32))
+
+        usable = np.ones(len(corners), bool) if some is None else some
+        if everywhere:
+            cover(np.flatnonzero(usable), lambda which, _points: np.ones(len(which)))
+        for line, faces in lines:
+            near = np.flatnonzero(usable & (_distance(middle, line)[0] <= reach + radius))
+
+            def share_of(which, points, line=line, faces=faces):
+                away, piece = _distance(points, line)
+                share = np.clip((radius - away) / max(radius * soft, 1e-9), 0.0, 1.0)
+                share = share * share * (3 - 2 * share)
+                # Not through to the other side of something thin.
+                return np.where((normal[which] * faces[piece]).sum(axis=1) > -0.2, share, 0.0)
+            cover(near, share_of)
+        amount *= strength
+        touched = np.flatnonzero(amount > 0)
+        if not len(touched):
+            return None
+        share, old = amount[touched, None], pixels[touched, 3:4]
+        if erase:
+            pixels[touched, 3:4] = old * (1 - share)
+        elif beneath_too:
+            pixels[touched, :3] = color * share + pixels[touched, :3] * (1 - share)
+        else:
+            alpha = share + old * (1 - share)
+            pixels[touched, :3] = (color * share + pixels[touched, :3] * old * (1 - share)) / np.maximum(alpha, 1e-6)
+            pixels[touched, 3:4] = alpha
+        return float((amount[touched].astype(np.float64) * worth[touched]).sum())
+
+    def on_patch(name, patch, pixels, **more):
+        """The same on a patch. Returns its UV map and what was painted."""
+        name, on = _lay(obj, name, patch)
+        obj.data.calc_loop_triangles()
+        belongs = np.empty(len(obj.data.loop_triangles), np.int32)
+        obj.data.loop_triangles.foreach_get("polygon_index", belongs)
+        rows = np.array(patch["rows"]) @ np.linalg.inv(np.array(obj.matrix_world, np.float64))
+        flat = corners @ rows[:2, :3].T + rows[:2, 3]
+        return name, put(name, flat, patch["pixels"], pixels, clip=True, some=on[belongs], **more)
+
+    def read(image):
+        pixels = np.empty(image.size[0] * image.size[1] * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        return pixels.reshape(-1, 4)
+
+    def keep(image, sides, pixels):
+        """Undo does not keep the colours of a picture, only which picture it is and what is packed in it. So there is a new one each time."""
+        fresh, name = _new_picture(image.name, *sides), image.name
+        fresh.pixels.foreach_set(pixels.ravel())
+        fresh.update()
+        fresh.pack()
+        image.user_remap(fresh)
+        bpy.data.images.remove(image)
+        fresh.name = name
+
+    said, earlier, painted, finest, covered = "", False, None, 0.0, 0.0
+    if fine is not None:
+        # What lies under the new paint is hidden by it; what lies over it takes on its colour.
+        patches = patches[next(i for i, row in enumerate(patches) if row is older) + 1:] if older is not None else []
+        wide, high = fine["pixels"]
+        if older is None:
+            picture_, name, pixels = _new_picture(one_line(obj.name) + " fine paint", 8), None, np.zeros((wide * high, 4), np.float32)
+        else:
+            picture_, name, _old = older
+            pixels, earlier = _moved(read(picture_), older[2], fine), True
+        name, painted = on_patch(name, fine, pixels)
+        _layer(obj, picture_, name, fine)
+        keep(picture_, (wide, high), pixels)
+        finest = fine["pixel"]
+        covered = float(pixels[:, 3].sum()) * finest * finest
+        said = ". The paint for the whole of it would be too coarse for this, so it is on a sharp picture of its own there, {:.3g} by {:.3g} m, where one pixel is {:s} m".format(
+            *fine["size"], figure(finest))
+        if painted is None:
+            _unlay(obj, next(row[0] for row in _painted(obj) if row[1] == name), name)
+    for picture_, name, patch in patches:
+        if strokes and radius < patch["pixel"]:
+            continue  # It would only become a row of dots there.
+        pixels = read(picture_)
+        _name, there = on_patch(name, patch, pixels, beneath_too=True)
+        if there is not None:
+            keep(picture_, patch["pixels"], pixels)
+            painted = max(painted or 0.0, there)
+            earlier = True
+    if fine is None:
+        if not places:
+            places = _flat(obj, "Paint")
+            corners, where = _triangles(obj, obj.data.uv_layers[places])
+        # A stroke is eight pixels wide at least, if the picture may be that large.
+        used = max(float(_flat_size(where).sum()) / 2, 1e-6)
+        wanted = np.sqrt(size.sum() / 2 / used) / (radius / 4) if strokes else _LEAST
+        side = int(min(max(2 ** int(np.ceil(np.log2(max(wanted, 1.0)))), _LEAST), most))
+        if image is None:
+            image = _new_picture(one_line(obj.name) + " paint", 8)
+            pixels = np.zeros((side * side, 4), np.float32)
+        else:
+            old = image.size[0]
+            pixels = read(image)
+            if old < side:  # Finer now than before: what is there is kept.
+                pixels = pixels.reshape(old, old, 4).repeat(side // old, axis=0).repeat(side // old, axis=1)
+            side = max(side, old)
+            pixels = pixels.reshape(-1, 4)
+        _layer(obj, image, places)
+        if replace:
+            pixels[:] = 0.0
+        earlier = earlier or bool((pixels[::7, 3] > 0.02).any())
+        there = put(places, where, (side, side), pixels)
+        finest = float(np.sqrt(size.sum() / 2 / max(_flat_size(where).sum() / 2 * side * side, 1e-9)))
+        if there is not None:
+            keep(image, (side, side), pixels)
+            painted = there
+            covered = float(pixels[:, 3].sum()) * finest * finest
+    if painted is None:
+        if strokes and radius < finest:
+            raise ToolError("{:s} is so large that one pixel of its paint is {:s} m, and these strokes are {:s} m wide and reach too far for a sharp "
+                            "picture of their own. Paint fewer of them at a time, those that are near each other and on one side".format(
+                                one_line(obj.name), figure(finest), figure(radius * 2)))
         raise ToolError("nothing of the surface is within the radius of these strokes")
-    share, old = amount[touched, None], pixels[touched, 3:4]
-    if erase:
-        pixels[touched, 3:4] = old * (1 - share)
-    else:
-        alpha = share + old * (1 - share)
-        pixels[touched, :3] = (color * share + pixels[touched, :3] * old * (1 - share)) / np.maximum(alpha, 1e-6)
-        pixels[touched, 3:4] = alpha
-    # Undo does not keep the colours of a picture, only which picture it is and what is packed in it. So there is a new one each time.
-    fresh, name = _new_picture(image.name, side), image.name
-    fresh.pixels.foreach_set(pixels.ravel())
-    fresh.update()
-    fresh.pack()
-    covered = float(pixels[:, 3].sum())
-    image.user_remap(fresh)
-    bpy.data.images.remove(image)
-    fresh.name = name
     obj.data.update()
 
     # What it came to, on the surface and not on the picture.
-    on_picture = _flat_size(where).sum() / 2 * side * side
-    painted = float((amount[touched].astype(np.float64) * worth[touched]).sum())
-    finest = np.sqrt(size.sum() / 2 / max(on_picture, 1e-9))
     text = "{:s} {:s}: about {:.4g} square metres in {:s}".format(
         "took paint off" if erase else "painted", one_line(obj.name), painted, args["color"])
     if strokes:
         text += ", {:d} stroke{:s} {:g} m wide".format(len(lines), "" if len(lines) == 1 else "s", radius * 2)
         if radius < finest * 1.5:
-            text += ". WARNING: one pixel of the paint is {:.4g} m here, so this is finer than it can show. On something this large, make what " \
-                "carries fine paint a separate object, or paint it with nodes".format(finest)
+            text += ". WARNING: one pixel of the paint is {:.4g} m here, so this is finer than it can show. Paint fewer strokes at a time, those that " \
+                "are near each other and on one side: then they get a sharp picture of their own".format(finest)
+    text += said
     others = sum(other.data is obj.data for other in bpy.data.objects) - 1
     if others:
         text += ". {:d} other object{:s} its shape and {:s} painted too; object.make_single_user would separate them".format(
             others, " shares" if others == 1 else "s share", "is" if others == 1 else "are")
     if earlier and not erase:
-        text += ". The paint from before is still there under and beside it; all paint together covers {:.4g} square metres. If this was meant " \
-            "to take its place, paint again with replace".format(covered * finest * finest)
+        text += ". The paint from before is still there under and beside it; all paint together covers {:.4g} square metres{:s}. If this was meant " \
+            "to take its place, paint again with replace".format(covered, " on that picture" if fine is not None or patches else "")
     return text
 
 

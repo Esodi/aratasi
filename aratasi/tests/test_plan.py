@@ -112,7 +112,7 @@ def held_to_the_plan():
     empty()
     session, = together(("One", "make a stool", [
         [("plan", STOOL)], [box("Leg", [0.3, 0.3, 0.42], [0, 0, 0.21])], "The stool is ready.",
-        [box("Seat", [0.35, 0.35, 0.03], [0, 0, 0.435])], "Now it is."]))
+        [box("Seat", [0.35, 0.35, 0.03], [0, 0, 0.435]), ("set_material", {"names": ["Leg", "Seat"], "preset": "OAK"})], "Now it is."]))
     heard = session.provider.heard
     check("a planned part that is missing comes back", "Seat is in your plan but not in the scene" in heard[1], heard[1:2])
     check("then all is right", "nothing found wrong" in session.log[-1][1], session.log[-2:])

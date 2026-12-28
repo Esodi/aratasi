@@ -38,13 +38,17 @@ def do(work, *steps):
         work.saw(name, arguments, text, failed, changes=name not in tools.READ_ONLY)
 
 
-def after(request, *steps, before=()):
-    """What is found after ``steps`` were done for ``request``."""
+def after(request, *steps, before=(), dressed=True):
+    """What is found after ``steps`` were done for ``request``. Most of these tests are about form, so what was made gets a material."""
     for name, arguments in before:
         text, _image, failed = tools.run(name, arguments)
         assert not failed, text
     work = verify.Check(request)
     do(work, *steps)
+    for obj in bpy.data.objects if dressed else ():
+        if obj.type == 'MESH' and not any(obj.data.materials):
+            obj.data.materials.clear()
+            obj.data.materials.append(bpy.data.materials.get("Any") or bpy.data.materials.new("Any"))
     return work.faults(), work
 
 
@@ -55,7 +59,8 @@ def kinds(faults):
 def chair(seat=0.43, back=(0, 0.21, 0.65)):
     legs = [box("Leg {:d}".format(i + 1), [0.04, 0.04, 0.41], [x, y, 0.205])
             for i, (x, y) in enumerate(((-0.2, -0.2), (0.2, -0.2), (-0.2, 0.2), (0.2, 0.2)))]
-    return [*legs, box("Seat", [0.45, 0.45, 0.04], [0, 0, seat]), box("Back", [0.45, 0.03, 0.4], list(back))]
+    wood = "set_material", {"names": [*(leg[1]["name"] for leg in legs), "Seat", "Back"], "color": "#805030"}
+    return [*legs, box("Seat", [0.45, 0.45, 0.04], [0, 0, seat]), box("Back", [0.45, 0.03, 0.4], list(back)), wood]
 
 
 def good_work():
@@ -300,6 +305,49 @@ def stray_changes():
     check("the numbers before and after are in the facts", "before, its size was [1.0, 1.0, 0.7]" in work.facts(), work.facts())
 
 
+def without_material():
+    """Things that stay grey among others that do not are noticed, and nothing is said where it does not matter."""
+    def box_(name, x):
+        return box(name, [1, 1, 1], [x, 0, 0.5])
+
+    def after(*args, **more):
+        return globals()["after"](*args, dressed=False, **more)[0]
+    wood = ("set_material", {"names": ["A"], "color": "#805030"})
+    empty()
+    found = after("Make two boxes", box_("A", 0), box_("B", 3), wood)
+    check("one of two has no material", "B" in found.get(("bare", ""), "") and "A" not in found[("bare", "")].split("No material on ")[1][:3], found)
+    empty()
+    check("both have one", "bare" not in kinds(after("Make two boxes", box_("A", 0), box_("B", 3), wood, ("set_material", {"names": ["B"], "color": "#104080"}))), "")
+    empty()
+    check("a single box may be grey", "bare" not in kinds(after("Add a box", box_("A", 0))), "")
+    empty()
+    check("a red one may not", "bare" in kinds(after("Add a red box", box_("A", 0))), "")
+    empty()
+    check("nor three of them", "bare" in kinds(after("Build steps", box_("A", 0), box_("B", 3), box_("C", 6))), "")
+    empty()
+    check("unless only the form is wanted", "bare" not in kinds(after("Build steps, without materials", box_("A", 0), box_("B", 3), box_("C", 6))), "")
+    empty()
+    found = after("Make a wooden box", box_("New", 3), ("set_material", {"names": ["New"], "color": "#805030"}), ("transform", {"name": "Old", "location": [-3, 0, .5]}), before=[box_("Old", -6)])
+    check("what was grey before is left alone", "bare" not in kinds(found), found)
+    empty()
+    found = after("Make a wooden frame", box_("A", 0), wood, box("Gap", [.6, 2, .6], [0, 0, .5]), ("combine", {"name": "A", "other": "Gap", "how": "CUT"}))
+    check("where something was cut out, the inside is of the same material", not found and len(bpy.data.objects["A"].data.polygons) > 6, (found, list(bpy.data.objects["A"].data.materials)))
+    empty()
+    tools.run(*box_("Two", 0))
+    tools.run("set_material", {"names": ["Two"], "color": "#805030"})
+    work = verify.Check("Move the box")
+    work.starts()
+    bpy.data.objects["Two"].data.materials.append(None)
+    for face in list(bpy.data.objects["Two"].data.polygons)[:2]:
+        face.material_index = 1
+    bpy.data.objects["Two"].location.x = 1
+    work.saw("transform", {"name": "Two"}, "", False, changes=True)
+    found = work.faults()
+    check("a third of the surface without one", "33 %" in found.get(("bare", "Two"), ""), found)
+    bpy.data.objects["Two"].data.materials.clear()
+    check("a material that got lost", ("bare", "") in work.faults(), work.faults())
+
+
 def movement():
     empty()
     ball = box("Ball", [0.3, 0.3, 0.3], [0, 0, 0.15], "SPHERE")
@@ -439,7 +487,7 @@ def every_model_gets_them():
             empty()
             assistant.reset()
             state.data.update(assistant_provider=choice, assistant_check=True, assistant_ask_first=False)
-            model = Scripted([box("Box", [1, 1, 1], [0, 0, 0.5])], "I made it.", "ALL RIGHT")
+            model = Scripted([box("Box", [1, 1, 1], [0, 0, 0.5]), ("set_material", {"names": ["Box"], "color": "#805030"})], "I made it.", "ALL RIGHT")
             assistant.make_provider = lambda: model
             problem = assistant.send("make a wooden box")
             session = assistant.session()
@@ -477,6 +525,6 @@ def it_waits():
         agent.person_is_busy = real
 
 
-for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, movement, broken_shapes, the_loop, every_model_gets_them, it_waits):
+for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, without_material, movement, broken_shapes, the_loop, every_model_gets_them, it_waits):
     common.section(part)
 common.finish()

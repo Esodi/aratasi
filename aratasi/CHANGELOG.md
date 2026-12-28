@@ -149,7 +149,10 @@
 - For the finished picture: glow, looks, dark corners, grain, cinema bars, fades, titles, and subtitles of what is spoken.
 - Real film: put things into your own video or photo, with a camera that moves like the real one, the right light, and shadows on the real
   ground. Cut somebody out of a green screen, or let a film run on a television.
-- Films can be attached to a conversation, and the assistant sees moments of them.
+- Films can be attached to a conversation, and the assistant sees moments of them. PDFs too: it reads the words in them on every
+  computer, and sees their pages on Windows, so that a plan can be measured against.
+- Things that were left without a material are noticed when the assistant's work is tested.
+- How large a shape may become follows the free memory of the computer. Fine paint on something huge is sharp now.
 - Glass is see-through in quick pictures too.
 - When a person is deleted, their eyes and hair go with them.
 - The assistant can read a timeline of what happens at which frame, and sets sounds, gestures and cuts to it.

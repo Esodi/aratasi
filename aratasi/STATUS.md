@@ -85,7 +85,7 @@ When the assistant says it has finished, aratasi does not take its word for it:
 1. **Tests.** The scene is measured. Does something hang in the air, sink into what carries it, or reach under the floor?
    Is a shape inside out, or made twice? Does it move if movement was asked for? Did anything change that was not meant?
    Did "a bit" become a lot? Did a step fail without being done another way? Would it fall over? Is a part where nobody can
-   see it, or a tool left behind that only cut a hole?
+   see it, or a tool left behind that only cut a hole? Did something stay plain grey among things that have a material?
 2. **Repair.** What is found goes back to the assistant with the numbers, and the tests run again. At most three times.
 3. **Comparing.** It gets a measured list of what it made and compares it with your request. A model that sees pictures
    also looks at it from several sides. If it changes something, the tests run again.
@@ -107,10 +107,12 @@ pictures a second on your PC.
 
 Where it ends:
 
-- Positions are stored with about seven digits. A ring 4 km from the middle of the scene loses its form, a house does not. The
-  tests say so when it happens; fine work belongs near the middle.
-- One shape can have about 4 million points. Finer relief belongs in bump, or in a separate object where it is seen.
-- One layer of paint has at most 4096 by 4096 pixels. On a field of 2 km that is half a metre for each, and aratasi says so.
+- Positions are stored with about seven digits. A ring 50 km from the middle of the scene keeps its form if it was made there from points, but
+  its place is only exact to a few millimetres, and pictures of it shake. The tests say so when it happens; fine work belongs near the middle.
+- How many points one shape can have follows the free memory: 5 million with 6 GB free, 24 million at the most. Finer relief belongs in
+  bump, or in a separate object where it is seen.
+- Fine paint on something huge gets a small sharp picture of its own where the strokes are: a line 10 cm wide on 4 km of ground is crisp.
+  Fine strokes spread over a whole huge thing are still too coarse, and aratasi says so.
 - How well a complex thing is designed depends on the model. The tools make its work exact, not its ideas good.
 
 ### Movement and physics

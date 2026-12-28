@@ -68,6 +68,14 @@ _THIS_OPEN = (re.compile(_AMOUNT + r"\s+(?:inside|inner|internal|interior)\b", r
 _THIS_FAR = re.compile(r"\b(?:move|shift|raise|lift|lower|push|slide)\b[^.,;]{0,60}?\b" + _AMOUNT, re.I)
 _THIS_TURN = re.compile(r"\b(?:turn|rotate|tilt)\b[^.,;]{0,60}?\b(?P<number>\d+(?:[.,]\d+)?)\s*(?:degrees?\b|\u00b0)", re.I)
 
+# Whether the look of things matters in a request, and whether it says that it does not.
+_LOOKS = re.compile(r"\b(colou?r\w*|materials?|textur\w+|realis\w+|photo\w*|paint\w*|wood\w*|metal\w*|glass|stone|marble|leather|fabric|gold\w*|"
+                    r"red|blue|green|yellow|orange|purple|pink|brown|black|white|grey|gray|silver|transparent|shiny|"
+                    r"films?|movie|video|render\w*|scene|beautiful|detailed|high quality)\b", re.I)
+_ONLY_FORM = re.compile(r"\b(no|without|skip|ignore|leave out|untextured|don'?t (?:add|give|use))\b[^.!?\n]{0,24}\b(materials?|textures?|colou?rs?)\b|\buntextured\b|\bclay\b|"
+                        r"\b(only|just)\b[^.!?\n]{0,16}\b(shape|form|mesh|model|geometry)\b|\b(remove|delete|take (?:off|away))\b[^.!?\n]{0,24}\b(materials?|textures?|colou?rs?)\b", re.I)
+_NOT_SHOWN = re.compile(r"cut(?:ter|out)|collision|proxy|helper|guide|(?<![a-z])(?:hole|tool)s?(?![a-z])", re.I)
+
 _HEAD = "(This is aratasi checking the work. The person did not write it and does not see it.)\n"
 
 
@@ -91,6 +99,29 @@ def _shows(obj):
 
 # -----------------------------------------------------------------------------
 # The tests. Each returns sentences a model can act on, with the numbers in them, by what is wrong with which thing.
+
+def _without_material(obj):
+    """The share of the surface that has no material; None for what has no surface."""
+    if obj.type not in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} or obj.type == 'CURVE' and not (obj.data.bevel_depth or obj.data.extrude or obj.data.bevel_object):
+        return None
+    if obj.type == 'MESH' and not len(obj.data.polygons) and not obj.modifiers:
+        return None
+    slots = [slot.material is not None for slot in obj.material_slots]
+    if not any(slots) and any(modifier.type == 'NODES' for modifier in obj.modifiers):  # They can bring materials along.
+        there = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        slots = [material is not None for material in getattr(there.data, "materials", ())]
+        if copies.TAG in obj or not len(getattr(there.data, "polygons", ())):
+            return None  # It only shows other things again, and those are looked at themselves.
+        return 0.0 if any(slots) else 1.0
+    if not any(slots):
+        return 1.0
+    if all(slots) or obj.type != 'MESH' or not len(obj.data.polygons):
+        return 0.0
+    index, area = numpy.zeros(len(obj.data.polygons), numpy.int32), numpy.zeros(len(obj.data.polygons), numpy.float32)
+    obj.data.polygons.foreach_get("material_index", index)
+    obj.data.polygons.foreach_get("area", area)
+    return float(area[~numpy.array(slots)[numpy.minimum(index, len(slots) - 1)]].sum() / max(area.sum(), 1e-12))
+
 
 class _Touching:
     """Which of ``shapes``, as (low, high) rows, touch or overlap. Worked out for one at a time, so that thousands are no trouble."""
@@ -857,6 +888,39 @@ class Check:
                                      axis, one_line(name), old["size"][i], new["size"][i]))
         return found
 
+    def _bare(self, now, new, altered):
+        """Things that were left without a material among others that have one, so that they stay plain grey."""
+        if _ONLY_FORM.search(self.request):
+            return {}
+        objects, parts = bpy.context.scene.objects, desk.now().plan.parts if desk.now().plan is not None else {}
+        bare, half, dressed, lost = [], [], 0, False
+        for name in new + altered:
+            obj = objects[name]
+            if not _shows(obj) or obj.hide_render or obj.is_holdout or obj.is_shadow_catcher or name in self.cutters or _NOT_SHOWN.search(name):
+                continue
+            had = bool(self.before[name]["materials"]) if name in altered else None
+            open_ = _without_material(obj) if had is not False else None  # Else it was like that before.
+            if open_ is None:
+                continue
+            if open_ > 0.999:
+                bare.append(name)
+                lost = lost or bool(had)
+            elif open_ > 0.005:
+                half.append((name, open_))
+            else:
+                dressed += 1
+        planned = [n for n in bare if n in parts and parts[n].material]
+        found = {}
+        if bare and (dressed or planned or lost or len(bare) > 2 or _LOOKS.search(self.request)):
+            found["bare", ""] = "No material on {:s}, so {:s} plain grey in the picture{:s}. Use {:s}, or say why {:s} to stay like that.".format(
+                _listed([one_line(n) for n in bare], 8), "it is" if len(bare) == 1 else "they are",
+                "; your plan says " + ", ".join("{:s} for {:s}".format(one_line(parts[n].material), one_line(n)) for n in planned[:4]) if planned else "",
+                " and ".join(word for word, meant in (("add_skin for the figure", True), ("set_material or a texture", False)) if any(("aratasi_kind" in objects[n]) == meant for n in bare)),
+                "it is" if len(bare) == 1 else "they are")
+        for name, open_ in half[:4]:
+            found["bare", name] = "{:.0f} % of the surface of {:s} has no material and is plain grey, while the rest has one. Give those faces one too.".format(max(100 * open_, 1), one_line(name))
+        return found
+
     def _heard(self):
         """What is wrong with what is heard, and what was asked for but is not heard."""
         known, others = mixing.ours(), mixing.others()
@@ -967,6 +1031,7 @@ class Check:
                 found["tool", name] = ("{:s} was only there to cut a shape out of another one, and is still seen in the scene. Delete it if it is not "
                                        "needed any more, or say what it is for.".format(one_line(name)))
         found.update(_broken([n for n in new + altered if n not in self.before or self.before[n]["mark"] != now[n]["mark"]][:60]))
+        found.update(self._bare(now, new, altered))
         found.update(self._still(now, new, altered))
         found.update(self._heard())
         found.update({("effect", title): text for title, text in effects.faults().items()})

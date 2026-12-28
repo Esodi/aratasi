@@ -22,7 +22,8 @@ from mathutils import Vector
 import common
 from common import check
 from ui_aratasi import copies, motion, stages
-from ui_aratasi.assistant import base, feedback, meshes, precision, tools, verify
+from ui_aratasi.assistant import base, feedback, meshes, precision, sculpting, tools, verify
+from ui_aratasi.assistant.base import ToolError
 
 OUT = common.out_folder()
 SIZES = (0.001, 0.01, 1.0, 1000.0, 100000.0)
@@ -72,6 +73,7 @@ def a_table_of_any_size():
             ("combine", dict(name="Top", other="Drill", how="CUT")), ("add_modifier", dict(name="Top", kind="BEVEL", amount=0.004 * k)),
             ("set_material", dict(names=["Top"], preset="OAK", pattern_size=0.05 * k)),
             ("paint", dict(name="Top", color="#FF0000", width=0.02 * k, strokes=[{"points": [at(-0.39, 0.1, 0.45), at(0.39, 0.1, 0.45)]}])),
+            ("set_material", dict(names=["Leg {:d}".format(i) for i in range(4)], color="#805030")),
             ("place", dict(name="Leg 0", against="Top", z={"mine": "MAX", "theirs": "MIN"})), ("measure", dict(name="Top", other="Leg 1")),
             ("check_scene", dict(name="Top"))]
         said = {}
@@ -344,6 +346,8 @@ def a_whole_side():
     gaps = numpy.diff(across) - 1.6
     check("evenly, with as much room at the edges", len(across) == 10 and gaps.std() < 1e-3 and abs(across[0] - 0.8 - (-9.2) - gaps[0]) < 2e-3, (across, gaps))
     check("the glass stays in the frame", (bpy.data.objects["Frame"].matrix_world.translation - bpy.data.objects["Glass"].matrix_world.translation).length < 1e-4)
+    check("what is still grey is said, and of the copies only the first", "No material on Tower, Frame, so" in follow.faults().get(("bare", ""), ""), follow.faults())
+    step("set_material", names=["Tower", "Frame"], color="#8090A0")
     check("nothing is wrong with the tower", not follow.faults(), follow.faults())
     text, pixels = picture("tower", view="CORNER")
     check("it is seen", pixels is not None and pixels.std() > 0.05, text)
@@ -493,6 +497,15 @@ def thousands_of_things():
 
 
 def a_million_points():
+    from ui_aratasi import hardware
+    real, hardware.free_bytes = hardware.free_bytes, lambda: 4.8e9  # Room for four million points, whatever else runs here.
+    try:
+        _a_million_points()
+    finally:
+        hardware.free_bytes = real
+
+
+def _a_million_points():
     empty()
     run("add_object", shape="SPHERE", name="Rock", size=[2, 2, 2], location=[0, 0, 1])
     text, _image, bad = run("add_modifier", name="Rock", kind="SUBSURF", levels=6)
@@ -544,9 +557,100 @@ def fine_paint():
     red, green, blue = pixels.T
     check("every layer shows", all((one > other * 1.5).sum() > least for one, other, least in (
         (red, green, 300), (green, red, 1500), (blue, red, 20000))), [int((a > b * 1.5).sum()) for a, b in ((red, green), (green, red), (blue, red))])
-    run("add_object", shape="PLANE", name="Field", size=[2000, 2000, 1])
-    text, _image, bad = run("paint", name="Field", color="#FFFFFF", width=0.1, strokes=[{"points": [[0, 0, 0], [5, 0, 0]]}])
-    check("what is too fine for so much ground is said", bad and "one pixel" in text, text)
+
+
+def _seen(name, colour):
+    """The share of a picture that has about this colour."""
+    _text, pixels = picture(name, view="TOP", style="RENDERED", around=[1000, 2, 0], width=6)
+    return (numpy.abs(pixels - numpy.array(colour)).max(axis=1) < 0.25).mean()
+
+
+def fine_paint_on_a_field():
+    """Strokes that one picture for the whole of something huge cannot show get a sharp one where they are."""
+    empty()
+    run("add_object", shape="PLANE", name="Field", size=[4000, 4000, 1])
+    run("set_material", names=["Field"], color="#303030")
+    run("set_lighting", preset="OVERCAST")
+    field = bpy.data.objects["Field"]
+    line = lambda *points, **more: run("paint", name="Field", strokes=[{"points": [[x, y, 0] for x, y in points]}], **more)  # noqa: E731
+    text, _image, bad = line((998, 1), (1002, 1), color="#FFFFFF", width=0.1)
+    check("a line as wide as a hand on 4 km of ground", not bad and "sharp picture" in text and "WARNING" not in text, text)
+    check("its area is right", abs(float(text.split("about ")[1].split(" ")[0]) - 0.4) < 0.05, text)
+    _text, pixels = picture("line", view="TOP", style="RENDERED", around=[1000, 1, 0], width=2)
+    high = (pixels.reshape(-1, round(len(pixels) ** 0.5), 3).mean(axis=2) > 0.5) if round(len(pixels) ** 0.5) ** 2 == len(pixels) else None
+    share = (pixels.mean(axis=1) > 0.5).mean()
+    check("and it is that wide to the eye", 0.02 < share < 0.12, (share, None if high is None else high.shape))
+    maps = len(field.data.uv_layers)
+    text, _image, bad = line((998, 2), (1002, 2), color="#E01010", width=0.1)
+    check("the next line beside it goes on the same picture", not bad and len(field.data.uv_layers) == maps and 0.68 < float(text.split("covers ")[1].split(" ")[0]) < 0.85, text)
+    check("both are there", min(_seen("both", (.72, .72, .72)), _seen("both", (.72, .2, .16))) > 0.008, (_seen("both", (.72, .72, .72)), _seen("both", (.72, .2, .16))))
+    text, _image, bad = line((-900, -900), (-899, -899), color="#10E010", width=0.05)
+    check("one far away gets its own", not bad and len(field.data.uv_layers) == maps + 1, (text, len(field.data.uv_layers)))
+    text, _image, bad = run("paint", name="Field", color="#FFFFFF", width=0.1, strokes=[{"points": [[-1500, 0, 0], [1500, 0, 0]]}])
+    check("what is too fine for so long a way is said", bad and "near each other" in text, text)
+    text, _image, bad = line((998, 1), (1002, 1), color="#FFFFFF", width=0.3, erase=True)
+    layers = [node.image for node in field.material_slots[0].material.node_tree.nodes if node.bl_idname == 'ShaderNodeTexImage']
+    check("it can be rubbed out", not bad and "took paint off" in text and len(layers) == 3, (text, layers))
+    text, _image, bad = run("paint", name="Field", color="#2040C0", fill=True)
+    left = [node.image for node in field.material_slots[0].material.node_tree.nodes if node.bl_idname == 'ShaderNodeTexImage']
+    check("and painted over as a whole, with nothing left over", not bad and len(left) == 1 and len(field.data.uv_layers) == maps, (text, left, list(field.data.uv_layers.keys())))
+    # On something round and turned, on one side only.
+    empty()
+    run("add_object", shape="SPHERE", name="Ball", size=[100, 100, 100], location=[0, 0, 50])
+    run("set_material", names=["Ball"], color="#303030")
+    run("update_object", name="Ball", rotation=[20, 30, 40])
+    ball = bpy.data.objects["Ball"]
+    bpy.context.view_layer.update()
+    ends = [ball.matrix_world @ ball.ray_cast(ball.matrix_world.inverted() @ Vector((x, -80, 50)), ball.matrix_world.to_3x3().inverted() @ Vector((0, 1, 0)))[1] for x in (-.5, .5)]
+    text, _image, bad = run("paint", name="Ball", color="#FFFFFF", width=0.04, strokes=[{"points": [list(p) for p in ends]}])
+    check("on a ball of 100 m", not bad and "sharp picture" in text and abs(float(text.split("about ")[1].split(" ")[0]) - 0.04) < 0.006, text)
+    run("set_lighting", preset="OVERCAST")
+    _text, front = picture("front", view="FRONT", style="RENDERED", around=[0, -50, 50], width=1.5)
+    _text, back = picture("back", view="BACK", style="RENDERED", around=[0, 50, 50], width=1.5)
+    check("it is seen on its side and not on the other", (front.mean(axis=1) > 0.6).mean() > 0.01 and (back.mean(axis=1) > 0.6).mean() < 0.002, ((front.mean(axis=1) > 0.6).mean(), (back.mean(axis=1) > 0.6).mean()))
+
+
+def far_away():
+    """A shape whose points are given far from the middle keeps its form."""
+    empty()
+    far = [50000.0, 20000.0, 0.0]
+    points = [[far[0] + x * 0.05, far[1] + y * 0.05, z * 0.1] for z in (0, 1) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    faces = [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    text, _image, bad = run("create_mesh", name="Cup", vertices=points, faces=faces)
+    cup = bpy.data.objects["Cup"]
+    check("10 cm at 50 km are 10 cm", not bad and all(abs(v - 0.1) < 1e-6 for v in cup.dimensions), (tuple(cup.dimensions), text))
+    check("nothing about it is called wrong", "DEVIATION" not in text, text)
+    check("it is where it was put", max(abs(a - b) for a, b in zip(cup.location, (*far[:2], 0.05))) < 0.01, tuple(cup.location))
+    run("create_mesh", name="Near", vertices=[[p[0] - far[0] + 1, p[1] - far[1], p[2]] for p in points], faces=faces)
+    check("near things are left as given", tuple(bpy.data.objects["Near"].location) == (0, 0, 0))
+    text, _image, bad = run("create_surface", name="Vase", profile=[[0, 0], [0.05, 0], [0.04, 0.2], [0, 0.2]], location=far)
+    check("nor does a turned shape suffer", not bad and abs(bpy.data.objects["Vase"].dimensions.z - 0.2) < 1e-6, text)
+
+
+def as_large_as_the_memory_allows():
+    """More on a large computer, less on a full one."""
+    from ui_aratasi import hardware
+    from ui_aratasi.assistant import room
+    check("the free memory is known", 1e8 < hardware.free_bytes() < 4e12, hardware.free_bytes())
+    real = hardware.free_bytes
+    try:
+        found = []
+        for free in (0.5e9, 6e9, 100e9):
+            hardware.free_bytes = lambda free=free: free
+            found.append(room.points())
+        check("the most points grow with it, within reason", found == [1_000_000, 5_000_000, 24_000_000], found)
+        hardware.free_bytes = lambda: 1e9
+        empty()
+        run("add_object", shape="CUBE", name="Block", size=[2, 2, 2], location=[0, 0, 1])
+        try:
+            text = str(sculpting.rebuilt(bpy.data.objects["Block"], 0.003))
+        except ToolError as error:
+            text = str(error)
+        check("too fine for what is free is refused with what goes", "free memory" in text and "finest here is" in text, text)
+        finest = float(text.split("finest here is ")[1].split(" ")[0])
+        check("and that does go", 0.6e6 < sculpting.rebuilt(bpy.data.objects["Block"], finest)[1] <= 1.1e6, finest)
+    finally:
+        hardware.free_bytes = real
 
 
 def patterns():
@@ -581,7 +685,7 @@ def a_camera_set_before_the_tower():
 
 ONLY = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else ()
 for section in (a_table_of_any_size, light_and_the_real_camera, words_and_numbers, the_same_again, a_whole_side, thousands_of_things, a_million_points, rebuilding,
-                fine_paint, patterns, a_camera_set_before_the_tower):
+                fine_paint, fine_paint_on_a_field, far_away, as_large_as_the_memory_allows, patterns, a_camera_set_before_the_tower):
     if ONLY and section.__name__ not in ONLY:
         continue
     began = time.perf_counter()

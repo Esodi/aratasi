@@ -174,13 +174,15 @@ def trades():
     began = time.monotonic()
     session, said = work(
         "make a man", [plan, ("add_person", {"kind": 'MAN', "name": "Omar"})],
-        [("add_hair", {"name": "Omar", "kind": 'SCALP', "count": 8000}), ("add_hair", {"name": "Omar", "kind": 'EYEBROWS'})],
+        [("add_hair", {"name": "Omar", "kind": 'SCALP', "count": 8000}), ("add_hair", {"name": "Omar", "kind": 'EYEBROWS'}), ("add_skin", {"name": "Omar"})],
         "A man.", "ALL RIGHT", "ALL RIGHT", [("add_skin", {"name": "Omar", "marks": [{"kind": 'PIMPLE', "at": [0, -0.095, 1.535]}]})], "With a pimple now.", sees=True)
     print("     a man, looked at by three trades: {:.1f} s".format(time.monotonic() - began))
     check("each looks once", [line for line in said if line.startswith("Looking at it again")] == [
         "Looking at it again as an anatomist", "Looking at it again as a skin artist", "Looking at it again as a hair artist"], said)
     check("with the planned details before it", any("Omar: a pimple on the chin" in text for text in session.provider.heard))
     check("a figure with eyes and hair raises no false alarm", said[-1].startswith("Checked: nothing found wrong"), said[-3:])
+    session, said = work("make a man", [("add_person", {"kind": 'MAN', "name": "Ben"})], "A man.", [("add_skin", {"name": "Ben"})], "With skin now.", sees=False)
+    check("one without skin is noticed, with what helps", any("No material on Ben" in text and "add_skin for the figure" in text for text in session.provider.heard), session.provider.heard[1:3])
     session, said = work("make a man", [plan, ("add_person", {"kind": 'MAN', "name": "Omar"})], "A man.")
     check("a model that cannot see is only asked for what it planned", [line for line in said if "again as" in line] == [
         "Looking at it again as the one who planned it"] and "change nothing else" in session.provider.heard[-1], said)

@@ -106,6 +106,65 @@ def attached():
     check("and works without a project", not failed and "brought in from part.obj" in text and len(bpy.data.objects) == 2, text)
 
 
+def pdf_of(name, *pages, packed=False):
+    """A PDF with a line of text for each string of a page, and a red square on it."""
+    import zlib
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
+               "<< /Type /Pages /Count {:d} /Kids [{:s}] >>".format(len(pages), " ".join("{:d} 0 R".format(4 + 2 * i) for i in range(len(pages)))).encode(),
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+    for i, lines in enumerate(pages):
+        text = "1 0 0 rg 100 100 200 200 re f 0 g BT /F1 14 Tf 72 720 Td 18 TL " + " ".join("({:s}) Tj T*".format(line.replace("(", "\\(").replace(")", "\\)")) for line in lines) + " ET"
+        data = zlib.compress(text.encode("cp1252")) if packed else text.encode("cp1252")
+        objects.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {:d} 0 R >>".format(5 + 2 * i).encode())
+        objects.append("<< /Length {:d}{:s} >>\nstream\n".format(len(data), " /Filter /FlateDecode" if packed else "").encode() + data + b"\nendstream")
+    out, places = b"%PDF-1.4\n", []
+    for i, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += "{:d} 0 obj\n".format(i).encode() + body + b"\nendobj\n"
+    end = len(out)
+    out += "xref\n0 {:d}\n0000000000 65535 f \n".format(len(objects) + 1).encode() + b"".join("{:010d} 00000 n \n".format(p).encode() for p in places)
+    out += "trailer << /Size {:d} /Root 1 0 R >>\nstartxref\n{:d}\n%%EOF\n".format(len(objects) + 1, end).encode()
+    path = os.path.join(common.out_folder(), name)
+    with open(path, "wb") as handle:
+        handle.write(out)
+    return path
+
+
+def papers_read():
+    """PDFs: their words on every computer, and their pages as pictures on Windows."""
+    from ui_aratasi.assistant import papers
+    empty()
+    at = desk.now()
+    path = pdf_of("plan.pdf", ["The table (oak) is 1.2 m long", "Legs: 60 mm"], ["Second page: 35\u00b0 roof"], packed=True)
+    attach.add([path, pdf_of("drawn.pdf", [])])
+    text, _image, failed = run("read_reference", reference="plan.pdf")
+    check("the words of a PDF, page by page", not failed and "The table (oak) is 1.2 m long\nLegs: 60 mm" in text and "page 2 of 2 ---\nSecond page: 35\u00b0 roof" in text, text)
+    text, _image, failed = run("read_reference", reference="2")
+    check("one without words says so", failed and "hardly any writing" in text, text)
+    check("the model is told of it", "a PDF: " in attach.note(at) and "read_reference 1" in attach.note(at), attach.note(at))
+    for name, data, word in (("fake.pdf", b"hello", "is no PDF"), ("torn.pdf", open(path, "rb").read()[:60], "no pages"), ("locked.pdf", open(path, "rb").read().replace(b"trailer <<", b"trailer << /Encrypt 9 0 R"), "protected")):
+        bad = os.path.join(common.out_folder(), name)
+        with open(bad, "wb") as handle:
+            handle.write(data)
+        attach.add([bad])
+        text, _image, failed = run("read_reference", reference=name)
+        check("{:s} is refused with a reason".format(name), failed and word in text, text)
+        attach.remove(os.path.abspath(bad))
+    if not papers.can_show():
+        text, _image, failed = run("look", view="REFERENCE", reference="1")
+        check("where pages cannot be shown that is said", failed and "read_reference" in text, text)
+        return
+    text, image, failed = run("look", view="REFERENCE", reference="1", page=2)
+    check("a page is shown", not failed and "page 2 of 2" in text and max(size_of(image)) == 1536, (text, image and size_of(image)))
+    text, _image, failed = run("look", view="REFERENCE", reference="1", page=9)
+    check("a page that is not there", failed and "no page 9" in text, text)
+    given = attach.pictures(at)
+    check("a model is given the first pages", len(given) == 2 and all(image for _text, image in given), [text for text, _image in given])
+    box("Square", [1, .1, 1], [0, 0, .5])
+    text, _image, failed = run("compare_picture", view="FRONT", reference="drawn.pdf", page=1)
+    check("a drawing in a PDF can be measured against", not failed and "drawn.pdf by 100 %" in text, text)
+
+
 def measured():
     empty()
     path = drawing("bottle.png", bottle)
@@ -251,6 +310,6 @@ def pictures_with_the_request():
     check("a local model without eyes is not sent any", not blind.sees_images)
 
 
-for part in (attached, measured, nothing_attached, seen_while_working, pictures_with_the_request):
+for part in (attached, papers_read, measured, nothing_attached, seen_while_working, pictures_with_the_request):
     common.section(part)
 common.finish()

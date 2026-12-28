@@ -21,10 +21,9 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
-_MAX_POINTS = 4_000_000  # What modifiers may grow one object to.
 
 
 def _object(properties, required=()):
@@ -424,21 +423,21 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
-        "are straight-on views without perspective; REFERENCE is a picture, film or page the person attached (reference: its number or name; of a film, frame or moments). style SOLID shows only the "
+        "are straight-on views without perspective; REFERENCE is a picture, film or page the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page). style SOLID shows only the "
         "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
          "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
          "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
-         "around": _THREE, "width": _NUMBER, "reference": _TEXT})},
+         "around": _THREE, "width": _NUMBER, "reference": _TEXT, "page": _INTEGER})},
     {"name": "compare_picture", "description": (
         "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
         "wide or too narrow, in metres. For a picture with a plain or transparent background that shows the thing straight from one side. "
         "names limits it to some objects. Use it again after every correction until it agrees."),
      "parameters": _object({
-         "reference": _TEXT, "view": _choice("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM"), "names": _NAMES}, ["view"])},
-    {"name": "read_reference", "description": "Read a text file the person attached, by its number or name.",
+         "reference": _TEXT, "page": _INTEGER, "view": _choice("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM"), "names": _NAMES}, ["view"])},
+    {"name": "read_reference", "description": "Read a text file or PDF the person attached, by its number or name.",
      "parameters": _object({"reference": _TEXT, "from_line": _INTEGER}, ["reference"])},
     {"name": "check_scene", "description": (
         "Without name: what is wrong or slow in the scene. With the name of a mesh: its faults (holes, overlaps, "
@@ -928,18 +927,22 @@ def _create_mesh(args):
     faces = args["faces"]
     if not vertices or max(len(vertices), len(faces)) > 1_000_000:
         raise ToolError("a mesh needs 1 to 1000000 vertices and at most 1000000 faces")
-    points = [_vector(v, "vertex") for v in vertices]
+    if any(len(v) != 3 for v in vertices):
+        raise ToolError("a vertex needs three numbers")
+    points, off = precision.near_its_middle([[float(c) for c in v] for v in vertices])
     for face in faces:
         if len(face) < 3 or len(set(face)) != len(face) or any(not 0 <= i < len(points) for i in face):
             raise ToolError("face {!s} is not valid for {:d} vertices".format(face, len(points)))
     mesh = bpy.data.meshes.new(args["name"])
     mesh.from_pydata(points, [], [[int(i) for i in f] for f in faces])
+    if any(off):
+        mesh["aratasi_middle"] = off
     mesh.validate()
     if args.get("smooth"):
         mesh.shade_smooth()
     mesh.update()
     stages.set_mode('OBJECT')
-    obj = _new_object(args["name"], mesh, _vector(args.get("location", (0, 0, 0)), "location"))
+    obj = _new_object(args["name"], mesh, [a + b for a, b in zip(_vector(args.get("location", (0, 0, 0)), "location"), off)])
     return "added {:s} with {:d} points and {:d} faces".format(obj.name, len(mesh.vertices), len(mesh.polygons))
 
 
@@ -1111,11 +1114,12 @@ def _add_modifier(args):
     elif kind == 'SUBSURF':
         wanted = levels = min(max(int(args.get("levels", 2)), 1), 6)
         modifier.levels = modifier.render_levels = levels
-        while levels > 1 and _points_after_modifiers(obj) > _MAX_POINTS:
+        most = room.points()
+        while levels > 1 and _points_after_modifiers(obj) > most:
             levels -= 1  # As smooth as this computer can bear.
             modifier.levels = modifier.render_levels = levels
         if levels < wanted:
-            note = " with {:d} levels: {:d} would be more than {:d} million points".format(levels, wanted, _MAX_POINTS // 1_000_000)
+            note = " with {:d} levels: {:d} would be more than {:s}".format(levels, wanted, room.told(most))
     elif kind == 'MIRROR':
         axis = "XYZ".index(args.get("axis", 'X'))
         modifier.use_axis = [i == axis for i in range(3)]
@@ -1138,10 +1142,10 @@ def _add_modifier(args):
         raise
     with_it = alike(obj, args)
     points = _points_after_modifiers(obj)
-    if points * (len(with_it) + 1) > _MAX_POINTS:
+    if points * (len(with_it) + 1) > room.points():
         obj.modifiers.remove(modifier)
-        raise ToolError("that would make about {:d} million points, too heavy to work with; use fewer copies or levels. Many copies that "
-                        "cost next to nothing are made with repeat".format(round(points / 1e6)))
+        raise ToolError("that would make about {:d} million points, and it can be {:s}; use fewer copies or levels. Many copies that "
+                        "cost next to nothing are made with repeat".format(round(points * (len(with_it) + 1) / 1e6), room.told(room.points())))
     for copy in with_it:
         same = copy.modifiers.new(modifier.name, kind)
         for key in modifier.bl_rna.properties.keys():

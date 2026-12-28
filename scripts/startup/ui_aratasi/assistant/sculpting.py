@@ -18,6 +18,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 
 from .. import stages
+from . import room
 from .base import ToolError, figure, find_mesh, rounded, vector
 
 _LIBRARY = "brushes/essentials_brushes-mesh_sculpt.blend/Brush/"
@@ -33,7 +34,6 @@ _DRAGS = frozenset(("Grab", "Snake Hook", "Elastic Grab", "Pull", "Thumb", "Nudg
 # Of those, these carry on where the drag leaves the surface; the rest are placed on what is under them.
 _LEAVES_SURFACE = _DRAGS - {"Nudge"}
 _MAX_DABS = 2000
-_MOST_POINTS = 4_000_000  # What a mesh may be rebuilt to.
 
 
 def _positions(mesh):
@@ -61,11 +61,11 @@ def rebuilt(obj, apart):
         scale = obj.matrix_world.to_scale()
     factor = sum(map(abs, scale)) / 3
     area = sum(p.area for p in obj.data.polygons) if len(obj.data.polygons) < 100_000 else _area(obj.data)
-    wanted = area * factor * factor / (apart * apart)
-    if wanted > _MOST_POINTS:
-        raise ToolError("detail {:s} m would make about {:d} million points of {:s}, more than this can work with. The finest here is {:s} m. For "
+    wanted, most = 1.5 * area * factor * factor / (apart * apart), room.points()
+    if wanted > most:
+        raise ToolError("detail {:s} m would make about {:d} million points of {:s}. It can be {:s}. The finest here is {:s} m. For "
                         "finer work in one place, make that place an object of its own".format(
-                            figure(apart), round(wanted / 1e6), obj.name, figure(math.sqrt(area / _MOST_POINTS) * factor * 1.02)))
+                            figure(apart), round(wanted / 1e6), obj.name, room.told(most), figure(math.sqrt(1.5 * area / most) * factor * 1.02)))
     if any(m.type == 'MULTIRES' for m in obj.modifiers):
         raise ToolError("{:s} has a multiresolution modifier, which holds its details; leave out detail".format(obj.name))
     stages.set_mode('OBJECT')

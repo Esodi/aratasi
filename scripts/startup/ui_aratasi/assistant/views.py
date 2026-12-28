@@ -47,7 +47,13 @@ def _reference(which=None, args=None):
         raise ToolError("the reference {:s} is no longer there".format(project.words_for(kind)))
     if kind == 'FILM':
         return _reel(path, args or {})
-    if kind != 'PICTURE':
+    from . import papers
+    said, title = "", one_line(os.path.basename(path))
+    if papers.is_one(path):
+        page = _page(args or {})
+        path, count = papers.picture(path, page)
+        said = "page {:d} of {:d} of the person's PDF {:s}".format(page, count, title)
+    elif kind != 'PICTURE':
         raise ToolError("{:s} is not a picture".format(one_line(os.path.basename(path))))
     image = bpy.data.images.load(path, check_existing=False)
     try:
@@ -63,7 +69,11 @@ def _reference(which=None, args=None):
         image.save()
     finally:
         bpy.data.images.remove(image)
-    return "the person's reference picture {:s}, {:d} by {:d}".format(one_line(os.path.basename(path)), width, height), _encoded(target)
+    return said or "the person's reference picture {:s}, {:d} by {:d}".format(title, width, height), _encoded(target)
+
+
+def _page(args):
+    return max(int(args.get("page") or args.get("frame") or 1), 1)
 
 
 def _reel(path, args):
@@ -536,8 +546,13 @@ def compare_picture(args):
     twentieth of it. Returns words and the two outlines over each other.
     """
     from . import attach
-    path = attach.path_of(args.get("reference"), 'PICTURE')
+    from . import papers
+    named = args.get("reference") not in (None, "") and any(papers.is_one(p) for p in attach.all_of())
+    path = attach.path_of(args["reference"]) if named else ""
+    path = path if papers.is_one(path) else attach.path_of(args.get("reference"), 'PICTURE')
     title = one_line(os.path.basename(path))
+    if papers.is_one(path):
+        path = papers.picture(path, _page(args))[0]
     view = args.get("view", "FRONT")
     objects = [find(name) for name in args.get("names") or ()] or [
         obj for obj in bpy.context.view_layer.objects if obj.type in _SEEN and obj.visible_get()]

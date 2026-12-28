@@ -23,7 +23,7 @@ from . import maths
 from .base import ToolError, figure, find, one_line, rounded, vector
 
 _SOLID = {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}
-_MAX_BUILT = 600_000  # Points of one built surface.
+_MAX_BUILT = 2_000_000  # Points of one built surface.
 _MAX_COMPARED = 100_000  # Points looked at to find how close two surfaces are.
 
 
@@ -274,6 +274,19 @@ def _from_formulas(args):
     return points, _grid(columns, rows, *wraps)
 
 
+def near_its_middle(points):
+    """
+    Points around the middle of the thing they form, and where that is, if they are far from it. Numbers are kept with seven digits, so a
+    cup whose points are given 50 km away would lose its form.
+    """
+    low, high = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
+    size, away = max(b - a for a, b in zip(low, high)), max(map(abs, (*low, *high)))
+    if not size > 0 or away < 500 * size:
+        return points, (0.0, 0.0, 0.0)
+    middle = [(a + b) / 2 for a, b in zip(low, high)]
+    return [[a - b for a, b in zip(p, middle)] for p in points], middle
+
+
 def create_surface(args):
     if "profile" in args:
         points, faces = _revolved(args)
@@ -281,9 +294,13 @@ def create_surface(args):
         points, faces = _from_formulas(args)
     else:
         raise ToolError("give profile, or all three of the formulas x, y and z")
+    points, off = near_its_middle(points)
     location = vector(args.get("location", (0, 0, 0)), "location")
+    location = type(location)([a + b for a, b in zip(location, off)])
     mesh = bpy.data.meshes.new(args["name"])
     mesh.from_pydata(points, [], faces)
+    if any(off):
+        mesh["aratasi_middle"] = off
     work = bmesh.new()
     try:
         work.from_mesh(mesh)

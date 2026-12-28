@@ -103,7 +103,8 @@ def gpu_label():
 # -----------------------------------------------------------------------------
 # Memory
 
-def _windows_ram_bytes():
+def _windows_memory():
+    """What Windows says about its memory."""
     import ctypes
 
     class Status(ctypes.Structure):
@@ -122,7 +123,25 @@ def _windows_ram_bytes():
     status = Status()
     status.length = ctypes.sizeof(Status)
     ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
-    return status.total_physical
+    return status
+
+
+def _windows_ram_bytes():
+    return _windows_memory().total_physical
+
+
+def free_bytes():
+    """Memory that nothing uses at this moment. A careful guess where the system does not say."""
+    try:
+        if sys.platform == "win32":
+            status = _windows_memory()
+            return int(min(status.available_physical, status.available_page))
+        if sys.platform.startswith("linux"):
+            with open("/proc/meminfo", encoding="ascii") as handle:
+                return next(int(line.split()[1]) * 1024 for line in handle if line.startswith("MemAvailable:"))
+    except (AttributeError, ValueError, OSError, StopIteration):
+        pass
+    return int(ram_gb() * 0.3 * 1024 ** 3)
 
 
 def ram_gb():

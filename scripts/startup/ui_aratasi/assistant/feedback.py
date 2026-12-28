@@ -368,7 +368,9 @@ def _wanted(name, args, before, new):
         if not new:
             want(args.get("name", "the new thing"), "was made", True, lambda: False)
             return found
-        place(new, args.get("location", (0, 0, 0)))
+        # Of something whose points were given far from the middle of the scene, the place says where it is, and not its points.
+        off = _obj(new).data.get("aratasi_middle") if name in {"create_mesh", "create_surface"} else None
+        place(new, [a + b for a, b in zip(args.get("location", (0, 0, 0)), off or (0, 0, 0))])
     if name == "add_person":
         thing = args.get("name") or "Person"
         want(thing, "height", float(args.get("height", 1.75 if args["kind"] == 'MAN' else 1.63)), lambda: _obj(thing).dimensions.z)
