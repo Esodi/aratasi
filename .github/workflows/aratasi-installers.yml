@@ -172,12 +172,13 @@ jobs:
   macos:
     name: macOS disk image
     if: ${{ !contains(github.event.head_commit.message, '[linux only]') }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 355
     steps:
       - name: Make room
         run: |
-          for app in /Applications/Xcode_*.app; do case "$app" in *16.4*) ;; *) sudo rm -rf "$app" ;; esac; done
+          keep=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          for app in /Applications/Xcode_*.app; do [ "$(cd "$app" && pwd -P)" = "$keep" ] || sudo rm -rf "$app"; done
           sudo rm -rf "$HOME/Library/Developer/CoreSimulator" /Library/Developer/CoreSimulator
           df -h /
 
