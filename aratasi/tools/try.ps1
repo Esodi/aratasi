@@ -19,6 +19,12 @@ New-Item -ItemType Directory -Force (Join-Path $scripts "startup") | Out-Null
 foreach ($name in "ui_aratasi", "aratasi_words") {
     Copy-Item -Recurse (Join-Path $repo "scripts\startup\$name") (Join-Path $scripts "startup")
 }
+# About and reports name the commit these scripts are of; a + means there are changes nobody has committed.
+$commit = git -C $repo rev-parse --short=8 HEAD
+if ($commit -match '^[0-9a-f]{8}$') {
+    if (git -C $repo status --porcelain -- scripts/startup/ui_aratasi scripts/startup/aratasi_words) { $commit += "+" }
+    [IO.File]::WriteAllText((Join-Path $scripts "startup\ui_aratasi\build_code.txt"), $commit)
+}
 
 $arguments = @($Rest | Where-Object { $_ })
 $before = $env:BLENDER_USER_RESOURCES, $env:BLENDER_SYSTEM_SCRIPTS

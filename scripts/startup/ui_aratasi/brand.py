@@ -5,14 +5,15 @@
 """Version, colours, typeface and logo."""
 
 import os
+import re
 
 import bpy
 import bpy.utils.previews
 
 from .materials import hex_color
 
-# Of aratasi itself; bpy.app.version is that of the core it is built on.
-VERSION = "1.0.0"
+# Of aratasi itself; bpy.app.version is that of the core it is built on. Changed by aratasi/tools/version.py, in all places at once.
+VERSION = "1.1.0"
 STUDIO = "With AI Studio"  # What the layout is called in which one scene fills the window. The other one is "Classic".
 COMPANY = "Xplosion Studio"  # Who makes aratasi. What it is built on keeps its own authors: see About.
 
@@ -34,6 +35,8 @@ THEME_VERSION = 3
 
 _ASSETS = os.path.join(os.path.dirname(__file__), "assets")
 FONT = os.path.join(_ASSETS, "AtkinsonHyperlegibleNext.ttf")
+# Only in a copy whose scripts are newer than its program: which state of the source they are.
+_CODE = os.path.join(os.path.dirname(__file__), "build_code.txt")
 
 _previews = None
 
@@ -50,6 +53,29 @@ _REPLACE = {
 
 
 BAR = "#2C6B4F"
+
+
+def build_codes():
+    """
+    Which state of the source this copy is, for the scripts and for the program. Two copies of one version need not be the same.
+    Empty where it is not known.
+    """
+    program = bpy.app.build_hash.decode("ascii", "replace")[:8] if os.path.basename(bpy.app.binary_path).lower().startswith("aratasi") else ""
+    if not re.fullmatch(r"[0-9a-f]{8}", program):
+        program = ""  # Another program that runs these scripts, or a build that does not know.
+    try:
+        with open(_CODE, encoding="ascii") as handle:
+            scripts = handle.read(40).strip()
+    except (OSError, ValueError):
+        scripts = ""
+    return (scripts if re.fullmatch(r"[0-9a-f]{8}\+?", scripts) else program), program
+
+
+def full_version():
+    """The version with the build, as it is told in About and in reports."""
+    scripts, program = build_codes()
+    text = VERSION + (", build {:s}".format(scripts) if scripts else "")
+    return text + (" (program {:s})".format(program) if program and program != scripts else "")
 
 
 def _rgb(text):

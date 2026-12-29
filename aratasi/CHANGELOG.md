@@ -185,6 +185,8 @@
   second program without a window, so nothing of it gets into your scene. If the assistant forgets to measure against it, the final
   check reminds it.
 - A figure or lamp made again after it was deleted has the same names for its eyes, skeleton and light as before.
+- The About window names the build beside the version, so that two copies of one version can be told apart. The system report and bug
+  reports name both too. They used to give only the number of the Blender underneath.
 
 ## 1.0.0 (2026-12-27)
 

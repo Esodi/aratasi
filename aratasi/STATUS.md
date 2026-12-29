@@ -1,4 +1,4 @@
-# aratasi 1.0.0 status, 2026-12-27
+# aratasi 1.1.0 status (not released yet), 2026-12-29
 
 ## Try it
 
@@ -355,23 +355,36 @@ asset folder, which is `Documents\aratasi\Assets` for new setups.
 - Other interface languages: their translations still name Blender.
 - Code, comments and source folders. Renaming them would make every future merge conflict.
 
-## Version 1.0.0
+## Versions
 
-The About window, the window title, the splash picture and the file properties of both programs say 1.0.0, with
-Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. The tag
-`v1.0.0` is on your PC only.
+aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The next one is **1.1.0**.
+
+| It goes from 1.1.0 to | When |
+|---|---|
+| 1.1.1 | Something was only put right, or a small Blender update came in |
+| 1.2.0 | There is something new, or a larger Blender update came in |
+| 2.0.0 | Something people rely on changes or stops working |
+
+- **Every day:** changes go to the branch `aratasi` and are written under "Unreleased" in `aratasi/CHANGELOG.md`.
+- **A new number:** `python aratasi/tools/version.py 1.2.0` writes it in all three places. It refuses a lower number, and a test fails if the
+  places do not agree. The window title, the splash picture and the file properties show it after the next build.
+- **A release:** when all tests pass, `python aratasi/tools/version.py --release` turns "Unreleased" into that version with the date. Then this
+  state is committed and gets a tag, such as `v1.1.0`. From the tag the installers are made. The command itself never tags or publishes.
+- **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
+  That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
+- Nothing has been published so far. The tag `v1.0.0` is on your PC only.
 
 ## Where things stand
 
 - The third cloud build succeeded on 29 December (2 hours 7 minutes): https://github.com/Esodi/aratasi/actions/runs/52459098925
 - Its programs are in the copy on your PC, together with all changes up to that day. The graphics card kernels there are from the official
   Blender 5.2.6. With this program the tools, the studio's Build part, sculpting, reading 3D files and renders with CUDA and OptiX were
-  tested. All other tests ran with the program of the second build, which differs in two lines of text.
+  tested. All other tests ran with the program of the second build, which differs in two lines of text. It still says 1.0.0.
 - With everything above, all passed on 29 December, each file run in one piece as GitHub does. Without a window:
   actions 118, assistant 664, adapting to weak models 127, services 122, reach of the tools 49, plans 51, feedback 68, tests of the work 132,
   any size 235, people 45, sight 51, project and skills 120, movements 34, acting 29, travelling and physics 100, nature 36, furniture and
   rooms 195, small movements 97, filming and light 96, sound 94, lips 83, textures 136, effects 123, real film 56, faces after a photograph
-  44, working after a 3D model 60, wording 13. In a real window, with a simulated mouse and keyboard, also at 1100 by 700: the studio 382 in
+  44, working after a 3D model 60, wording 13, versions 43. In a real window, with a simulated mouse and keyboard, also at 1100 by 700: the studio 382 in
   ten parts, sculpting and undo 62, plain screens 17.
 - A small local model (gemma4) was given two real jobs several times, a tower with windows and a ring with stones. Each run
   showed where the tools misled it, and that was put right. It now mostly finishes by itself, in three to seven minutes on your
@@ -387,12 +400,12 @@ Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. Th
 - Small renders ran on the RTX 3060, with CUDA and with OptiX.
 - **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last
   Session*, which Blender and aratasi share. It held a test scene afterwards. Tests now use a folder of their own.
-- GitHub has everything up to 29 December in the morning (commit 0b6d66d9). What came after it is committed on your PC only, on branch
+- GitHub has everything up to 29 December, 11 o'clock (commit feb01ede). What came after it is committed on your PC only, on branch
   `aratasi`, until you say that I may push again. The branch has a rule that asks for a pull request with an approval. My upload went
   directly, which GitHub allows for you as the owner.
 - That upload showed that the tests on GitHub's computers failed: four files had faults that only show when each file runs in one piece or
-  without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults are put right, and the tests now
-  run in four groups side by side. Whether they pass there shows with the next upload.
+  without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults were put right, and the tests now
+  run in four groups side by side. With the next upload, the same day, all passed there: 28 files with 2,950 checks, in 18 minutes.
 - The taskbar of your PC froze while I tested. My tests with a window now run on a desktop of their own that you do not see; measured that way, the
   taskbar always answered within 17 thousandths of a second. What exactly froze it was not proven.
 - The copy takes 0.8 GB. On 29 December your C: drive ran full for a moment while tests ran, because Windows had made its
@@ -496,6 +509,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_likeness.py           # faces after a photograph
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_originals.py          # working after a 3D model
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_version.py            # the version in all its places
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_textures.py           # own pictures, age, labels, baking
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sound.py              # speech, sounds, music, balance, timeline

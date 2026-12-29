@@ -234,12 +234,13 @@ def _about(self, _context, _original):
     split = layout.split(factor=0.65)
 
     col = split.column(align=True)
-    col.label(text="aratasi {:s}".format(brand.VERSION), translate=False)
+    scripts, program = brand.build_codes()
+    col.label(text="aratasi {:s}{:s}".format(brand.VERSION, ", build {:s}".format(scripts) if scripts else ""), translate=False)
     col.label(text="Made by {:s}".format(brand.COMPANY), translate=False)
     col.label(text="Core {:s}".format(bpy.app.version_string), translate=False)
-    col.label(text="Built {:s}, commit {:s}".format(
+    col.label(text="Program of {:s}{:s}".format(
         bpy.app.build_date.decode("utf-8", "replace"),
-        bpy.app.build_hash.decode("ascii", "replace")), translate=False)
+        ", build {:s}".format(program) if program and program != scripts else ""), translate=False)
     col.separator(factor=2.0)
     col.label(text="aratasi is free software,")
     col.label(text="licensed under the GNU General Public License.")

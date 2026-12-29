@@ -32,7 +32,11 @@ def write(output):
             r = r[1:-1]
         return r
 
-    header = "= aratasi {:s} System Information =\n".format(bpy.app.version_string)
+    # The version of aratasi itself. That of the core it is built on follows below.
+    brand = sys.modules.get("ui_aratasi.brand")
+    version = brand.full_version() if brand is not None else "of an unknown version"
+
+    header = "= aratasi {:s} System Information =\n".format(version)
     lilies = "{:s}\n\n".format((len(header) - 1) * "=")
     output.write(lilies[:-1])
     output.write(header)
@@ -43,6 +47,7 @@ def write(output):
 
     # build info
     output.write(title("aratasi"))
+    output.write("aratasi: {:s}\n".format(version))
     output.write(
         "version: {:s}, branch: {:s}, commit date: {:s} {:s}, hash: {:s}, type: {:s}\n".format(
             bpy.app.version_string,

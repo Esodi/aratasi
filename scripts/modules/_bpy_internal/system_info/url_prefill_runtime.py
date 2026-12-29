@@ -13,6 +13,7 @@ def url_from_blender():
     import bpy
     import gpu
     import struct
+    import sys
     import platform
     import urllib.parse
 
@@ -43,6 +44,10 @@ def url_from_blender():
     gpu_backend = gpu.platform.backend_type_get()
     if gpu_backend not in {'NONE', 'UNKNOWN', 'METAL'}:
         query_params["gpu"] += (" {:s} Backend".format(gpu_backend.title()))
+
+    # Of aratasi itself. The numbers after it are those of the core it is built on.
+    brand = sys.modules.get("ui_aratasi.brand")
+    query_params["aratasi"] = brand.full_version() if brand is not None else "unknown"
 
     query_params["broken_version"] = "{:s}, branch: {:s}, commit date: {:s} {:s}, hash: `{:s}`".format(
         bpy.app.version_string,

@@ -74,8 +74,8 @@ jobs:
         run: |
           # About how many minutes the slow ones take here; all others less than one. The longest first, each goes to
           # the group that has the least to do, so that the four end at about the same time.
-          $minutes = @{ real_film = 7; effects = 5; textures = 5; small = 4; likeness = 3; sound = 3; scale = 2; assistant = 2
-                        originals = 4; furnish = 2; people = 2; mouth = 2; verify = 2; filming = 2; outdoors = 1 }
+          $minutes = @{ scale = 7; real_film = 5.5; effects = 5.5; originals = 3.5; likeness = 3; textures = 2.5; small = 2; assistant = 1.5
+                        furnish = 1.5; filming = 1.5; mouth = 1; people = 1; sound = 1; verify = 0.6 }
           # The first lines of a test say whether it needs a window.
           $tests = Get-ChildItem aratasi/tests/test_*.py | Where-Object { -not ((Get-Content $_ -TotalCount 20) -match '-Window') } |
               ForEach-Object {
