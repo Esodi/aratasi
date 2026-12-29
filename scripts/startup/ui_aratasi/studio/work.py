@@ -291,25 +291,60 @@ def _unit(context):
     return min((power, 2 * power, 5 * power, 10 * power), key=lambda v: abs(v - size))
 
 
+def _in_the_way(eye, target, low, high):
+    """Whether a box is between the eye and a place."""
+    near, far = 0.0, 1.0
+    for a, b, least, most in zip(eye, target, low, high):
+        if abs(b - a) < 1e-9:
+            if not least <= a <= most:
+                return False
+            continue
+        one, two = sorted(((least - a) / (b - a), (most - a) / (b - a)))
+        near, far = max(near, one), min(far, two)
+    return near < far and near < 0.999
+
+
+def _both_seen(eye, x, y, radius, boxes):
+    """Whether something new here hides nothing and is not hidden, from where the person looks."""
+    spot = Vector((x, y, radius * 0.2))  # Low: a flat thing is the first to be hidden.
+    aside = (spot - eye).cross(Vector((0.0, 0.0, 1.0)))
+    aside = aside.normalized() * radius * 0.8 if aside.length > 1e-6 else Vector((radius * 0.8, 0.0, 0.0))
+    own = Vector((x - radius, y - radius, 0.0)), Vector((x + radius, y + radius, radius * 2))
+    return not any(_in_the_way(eye, spot + aside * side, low, high) for low, high in boxes for side in (-1, 0, 1)) and \
+        not any(_in_the_way(eye, (low + high) / 2, *own) for low, high in boxes)
+
+
 def free_place(context, radius):
-    """A spot on the floor beside what is there."""
-    taken = []
+    """A spot on the floor beside what is there, and in sight."""
+    taken, boxes = [], []
     for obj in lighting._subjects(context.scene, context.view_layer):
         low, high = world_bounds(obj)
         taken.append((low.x, high.x, low.y, high.y))
+        boxes.append((low, high))
     if not taken:
         return Vector((0.0, 0.0))
 
     def is_free(x, y):
         return all(x + radius < a or x - radius > b or y + radius < c or y - radius > d for a, b, c, d in taken)
+    space = view()
+    eye = space.region_3d.view_matrix.inverted().translation if space is not None else None
+    nearest = None  # The first free one, with its ring. One in sight may be a little farther, not at the other end.
     if is_free(0.0, 0.0):
-        return Vector((0.0, 0.0))
+        if eye is None or _both_seen(eye, 0.0, 0.0, radius, boxes):
+            return Vector((0.0, 0.0))
+        nearest = 0, Vector((0.0, 0.0))
     for ring in range(1, 12):
+        if nearest is not None and ring > nearest[0] + 3:
+            break
         for turn in range(12):
             angle = math.tau * turn / 12 - math.pi / 5
             x, y = math.cos(angle) * ring * radius * 1.3, math.sin(angle) * ring * radius * 1.3
             if is_free(x, y):
-                return Vector((x, y))
+                if eye is None or _both_seen(eye, x, y, radius, boxes):
+                    return Vector((x, y))
+                nearest = nearest or (ring, Vector((x, y)))
+    if nearest is not None:
+        return nearest[1]
     return Vector((max(b for _a, b, _c, _d in taken) + radius * 1.2, 0.0))
 
 

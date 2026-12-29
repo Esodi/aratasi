@@ -279,5 +279,37 @@ def steps():
     finally:
         assistant.send, assistant.problem_before_sending = send, problem
 
+    # New things stand where they can be seen, and hide nothing.
+    for obj in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(obj)
+    yield 0.3
+    from bpy_extras import view3d_utils
+    from ui_aratasi import materials
+    made = []
+    for control in ("box", "ball", "ring", "can", "cone"):
+        yield from click("bench." + control)
+        yield 0.9  # The view may move a little.
+        made.append(active())
+    eye = work.view().region_3d.view_matrix.inverted().translation
+    graph, hidden = bpy.context.evaluated_depsgraph_get(), []
+    for obj in made:
+        points = [obj.matrix_world @ v.co for v in obj.data.vertices]
+        behind = [what.name for _hit, _at, _normal, _index, what, _matrix in (
+            bpy.context.scene.ray_cast(graph, eye, p - eye, distance=(p - eye).length) for p in points)
+            if what is not None and what.name != obj.name]
+        if len(behind) > 0.15 * len(points):
+            hidden.append((obj.name, round(len(behind) / len(points), 2), sorted(set(behind))))
+    check("five new things stand in sight of each other", len(set(made)) == 5 and not hidden, hidden)
+    x, y, w, h = io().zone("card").box
+    ends = [view3d_utils.location_3d_to_region_2d(region(), work.view().region_3d, made[-1].matrix_world @ v.co)
+            for v in made[-1].data.vertices]
+    check("the card does not lie on its own thing", not [p for p in ends if x < p.x < x + w and y < p.y < y + h], (x, y, w, h))
+    gold = materials.preset('GOLD')
+    check("gold is not black while building, and all metal in the picture",
+          gold.metallic < 0.41 and materials.metal(gold) == 1.0, (gold.metallic, materials.metal(gold)))
+    materials.assign(made[1], gold)
+    yield 0.4
+    shot("studio_in_sight")
+
 
 run(steps)

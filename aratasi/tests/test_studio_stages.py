@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 
 from common import check
-from studio_driver import center, click, close, drag, has, point, region, run, shot, until
+from studio_driver import center, click, close, drag, has, io, point, region, run, shot, until
 
 
 def steps():
@@ -78,6 +78,10 @@ def steps():
     check("with a card of its own", has("card.power"))
     place = bulb.matrix_world.translation.copy()
     lamp = center("lamp." + bulb.name)
+    x, y, w, h = io().zone("card").box
+    signs = [z for z in io().zones if z.id.startswith("lamp.")]
+    check("the card covers no lamp, also not one that waits at the edge", len(signs) >= 3 and not [
+        z.id for z in signs if x < z.box[0] + z.box[2] / 2 < x + w and y < z.box[1] + z.box[3] / 2 < y + h], (x, y, w, h))
     yield from drag(lamp, (lamp[0] - 80, lamp[1] - 30))
     check("a lamp can be dragged", (bulb.matrix_world.translation - place).length > 0.05)
     shot("stage_light")

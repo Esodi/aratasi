@@ -132,8 +132,15 @@ def create(name, color, roughness=0.5, metallic=0.0, pattern=None, extra=None):
     # What Solid view shows.
     material.diffuse_color = color
     material.roughness = roughness
-    material.metallic = metallic
+    material.metallic = min(metallic, 0.4)  # There is nothing around it to mirror there: more would be nearly black.
     return material
+
+
+def metal(material):
+    """How much of a metal it is in the finished picture. Solid view is given less, see create()."""
+    socket = next((n.inputs["Metallic"] for n in material.node_tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'), None) \
+        if material.node_tree else None
+    return material.metallic if socket is None or socket.is_linked else socket.default_value
 
 
 def preset(key):

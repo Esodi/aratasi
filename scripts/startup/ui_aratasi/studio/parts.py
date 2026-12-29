@@ -908,6 +908,11 @@ def classic(_context):
 def _screen_box(drawn, obj):
     from bpy_extras import view3d_utils
     context = drawn.context
+    # A lamp is where its sign is, which waits at the edge when the lamp itself is outside. See handles.draw_lamps().
+    sign = next((z.box for z in drawn.zones if z.id == "lamp." + obj.name), None)
+    if sign is not None:
+        x, y, w, h = sign
+        return x, y, x + w, y + h
     found = [view3d_utils.location_3d_to_region_2d(context.region, context.region_data, obj.matrix_world @ Vector(c))
              for c in obj.bound_box]
     found = [c for c in found if c is not None]
@@ -929,22 +934,30 @@ def _card_place(drawn, obj, w, h):
     fresh = _card["object"] != obj.name
     if fresh or not busy or _card["x"] is None:
         away = 58 * s
-        middle_y = min(max((box[1] + box[3]) / 2 - h / 2, bottom + 4 * s), max(bottom + height - h, bottom + 4 * s))
+        lowest, highest = bottom + 4 * s, max(bottom + height - h, bottom + 4 * s)
+        beside = min(max((box[1] + box[3]) / 2 - h / 2, lowest), highest)
         others = [b for o in work.largest(context, 60) if o != obj and (b := _screen_box(drawn, o)) is not None]
+        others += [(x, y, x + wide, y + tall) for z in drawn.zones if z.id.startswith("lamp.") and z.id != "lamp." + obj.name
+                   for x, y, wide, tall in (z.box,)]
 
-        def cost(x, side):
-            covers = 0.0
-            for low_x, low_y, high_x, high_y in others:
-                over = max(min(x + w, high_x) - max(x, low_x), 0) * max(min(middle_y + h, high_y) - max(middle_y, low_y), 0)
-                covers += over / max(min((high_x - low_x) * (high_y - low_y), w * h), 1.0)
-            itself = max(min(x + w, box[2] + 20 * s) - max(x, box[0] - 20 * s), 0) / w
-            far = max(x - box[2], box[0] - x - w, 0) / width
-            # It does not change sides for a small gain.
+        def covered(x, y, low_x, low_y, high_x, high_y):
+            over = max(min(x + w, high_x) - max(x, low_x), 0) * max(min(y + h, high_y) - max(y, low_y), 0)
+            return over / max(min((high_x - low_x) * (high_y - low_y), w * h), 1.0)
+
+        def cost(x, y, side):
+            covers = sum(covered(x, y, *other) for other in others)
+            # The thing itself has its handles around it.
+            itself = covered(x, y, box[0] - 20 * s, box[1] - 20 * s, box[2] + 20 * s, box[3] + 44 * s)
+            far = max(x - box[2], box[0] - x - w, 0) / width + abs(y - beside) / height
+            # It does not change its place for a small gain.
             return covers * 2 + itself * 3 + far + (0.0 if side == _card["side"] and not fresh else 0.35)
-        places = [(min(max(x, left), right - w), side) for x, side in (
-            (box[2] + away, 1), (box[0] - away - w, -1), (right - w, 1), (left, -1))]
-        x, _card["side"] = min(places, key=lambda place: cost(*place))
-        _card.update(object=obj.name, x=x, y=middle_y)
+        places = [(min(max(x, left), right - w), y, (side, level)) for x, side in (
+            (box[2] + away, 1), (box[0] - away - w, -1), (right - w, 1), (left, -1))
+            for y, level in ((beside, 0), (highest, 1), (lowest, -1))]
+        middle_x = min(max((box[0] + box[2] - w) / 2, left), right - w)
+        places += [(middle_x, highest, (0, 1)), (middle_x, lowest, (0, -1))]
+        x, y, _card["side"] = min(places, key=lambda place: cost(*place))
+        _card.update(object=obj.name, x=x, y=y)
     if fresh:
         for key in ("card.x", "card.y", "card"):
             ui.gone(key)
@@ -966,7 +979,7 @@ def _material_texture(material, size):
             code = _hex(socket.default_value)
         return glyphs.material_ball(code, metallic=metal, roughness=rough, glass="Transmission Weight" in extra,
                                     pattern=pattern, size=size)
-    return glyphs.material_ball(_hex(material.diffuse_color), metallic=round(material.metallic, 1),
+    return glyphs.material_ball(_hex(material.diffuse_color), metallic=round(materials.metal(material), 1),
                                 roughness=round(material.roughness, 1), size=size)
 
 
