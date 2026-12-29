@@ -258,6 +258,23 @@ def cut_with_a_part():
     check("and made", "in the place of" in text and "as planned: Band" in text, text)
 
 
+def planned_where_it_begins():
+    """A thing that falls is not blamed for lying on the floor when a later moment is shown."""
+    empty()
+    tools.run("plan", dict(goal="a falling box", parts=[{"name": "Box", "size": [0.1] * 3, "bottom": 0.5}, {"name": "Floor", "size": [3, 3, 0.1], "bottom": -0.1}]))
+    tools.run("add_object", dict(shape="CUBE", name="Floor", size=[3, 3, 0.1], location=[0, 0, -0.05]))
+    tools.run("add_object", dict(shape="CUBE", name="Box", size=[0.1] * 3, location=[0, 0, 0.55], rotation=[0, 0, 0]))
+    text = tools.run("simulate", dict(kind="FALL", names=["Box"], seconds=1))[0]
+    check("as planned when it is let go", "not as planned" not in text, text)
+    scene = bpy.context.scene
+    scene.frame_set(scene.frame_end)
+    low = bpy.data.objects["Box"].matrix_world.translation.z
+    wrong, right = plan.beside(["Box"])
+    check("nor later, when it lies on the floor", abs(low - 0.05) < 0.002 and not wrong and right == ["Box"], (low, wrong))
+    check("nor at the end", not plan.faults({"Box", "Floor"}, []), plan.faults({"Box", "Floor"}, []))
+    check("and the moment that was shown is shown again", scene.frame_current == scene.frame_end, scene.frame_current)
+
+
 def two_at_once():
     empty()
     first, second = together(
@@ -276,6 +293,6 @@ def two_at_once():
     check("each keeps its own plan", first.desk.plan is None and first.desk is not second.desk)
 
 
-for part in (planning, held_to_the_plan, places_worked_out, a_second_try, on_the_side, said_loosely, numbered, removed_and_made_again, another_name, cut_with_a_part, two_at_once):
+for part in (planning, held_to_the_plan, places_worked_out, a_second_try, on_the_side, said_loosely, numbered, removed_and_made_again, another_name, cut_with_a_part, planned_where_it_begins, two_at_once):
     common.section(part)
 common.finish()

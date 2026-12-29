@@ -11,6 +11,7 @@ measured against: after every step that touches a planned part, and again at the
 is checked too: parts that rest on each other have to add up.
 """
 
+import contextlib
 import math
 import re
 
@@ -221,21 +222,36 @@ def settle(names):
             part.bottom, part.on, part.worked_out = float(motion._bounds(obj)[0].z), "", False
 
 
+@contextlib.contextmanager
+def _where_it_begins(names):
+    """What moves is planned for where it begins, whatever moment of the film is shown just now."""
+    scene = bpy.context.scene
+    shown = scene.frame_current
+    there = shown != scene.frame_start and any(feedback.goes_along(scene.objects[name]) for name in names if name in scene.objects)
+    if there:
+        scene.frame_set(scene.frame_start)
+    try:
+        yield
+    finally:
+        if there:
+            scene.frame_set(shown)
+
+
 def beside(names):
     """``(sentences about what differs from the plan, names that are as planned)`` among ``names``."""
     plan = desk.now().plan
     wrong, right = [], []
     if plan is not None:
         _adopt(names)
-    for name in names:
-        part = plan.parts.get(name) if plan is not None else None
-        if part is None:
-            continue
-        said = [feedback.sentence(expected, found) for expected in part.wanted() for found, good in [expected.measured()] if not good]
-        if said:
-            wrong += said
-        elif part.wanted():
-            right.append(name)
+    names = [name for name in names if plan is not None and name in plan.parts]
+    with _where_it_begins(names):
+        for name in names:
+            part = plan.parts[name]
+            said = [feedback.sentence(expected, found) for expected in part.wanted() for found, good in [expected.measured()] if not good]
+            if said:
+                wrong += said
+            elif part.wanted():
+                right.append(name)
     return wrong, right
 
 
@@ -262,8 +278,9 @@ def faults(present, pieces):
         if wrong:
             found["plan", name] = "Not as planned: {:s}. Correct it, or change the plan if the new measure is better.".format("; ".join(wrong))
     wanted = feedback.written(plan.values)
-    for expected in wanted:
-        value, good = expected.measured()
-        if not good:
-            found["plan", expected.thing, expected.quantity] = "Not as planned: {:s}.".format(feedback.sentence(expected, value))
+    with _where_it_begins([expected.thing for expected in wanted]):
+        for expected in wanted:
+            value, good = expected.measured()
+            if not good:
+                found["plan", expected.thing, expected.quantity] = "Not as planned: {:s}.".format(feedback.sentence(expected, value))
     return found
