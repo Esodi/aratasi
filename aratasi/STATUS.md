@@ -341,7 +341,7 @@ The helper scripts beside the program are renamed too (they were also broken: th
 graphics card messages, file-type errors and the thumbnail handler, the animation player's title, and the default
 asset folder, which is `Documents\aratasi\Assets` for new setups.
 
-**Waits for the next build**: two lines in the console window, when aratasi starts without a window and when it closes.
+**New with the third build**: two lines in the console window, when aratasi starts without a window and when it closes.
 
 **Left as it is, on purpose:**
 
@@ -363,10 +363,11 @@ Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. Th
 
 ## Where things stand
 
-- The second cloud build succeeded (1 hour 38 minutes): https://github.com/Esodi/aratasi/actions/runs/52121072752
-- It was built from what GitHub had, which is everything up to the layout choice at the first start. The graphics card kernels in
-  the copy on your PC are from the official Blender 5.2.6.
-- With the new program and everything above, all passed on 29 December, each file run in one piece as GitHub does. Without a window:
+- The third cloud build succeeded on 29 December (2 hours 7 minutes): https://github.com/Esodi/aratasi/actions/runs/52459098925
+- Its programs are in the copy on your PC, together with all changes up to that day. The graphics card kernels there are from the official
+  Blender 5.2.6. With this program the tools, the studio's Build part, sculpting, reading 3D files and renders with CUDA and OptiX were
+  tested. All other tests ran with the program of the second build, which differs in two lines of text.
+- With everything above, all passed on 29 December, each file run in one piece as GitHub does. Without a window:
   actions 118, assistant 664, adapting to weak models 127, services 122, reach of the tools 49, plans 51, feedback 68, tests of the work 132,
   any size 235, people 45, sight 51, project and skills 120, movements 34, acting 29, travelling and physics 100, nature 36, furniture and
   rooms 195, small movements 97, filming and light 96, sound 94, lips 83, textures 136, effects 123, real film 56, faces after a photograph
