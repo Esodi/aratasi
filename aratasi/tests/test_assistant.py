@@ -889,6 +889,8 @@ def nodes_and_views():
     tree = bpy.data.materials["Skin"].node_tree
     check("builds a material", not failed and tree.nodes["Principled BSDF"].inputs["Roughness"].is_linked and
           tree.nodes["Pores"].inputs["Scale"].default_value == 40, text)
+    check("and the plain view shows its colour", all(abs(a - b) < 1e-4 for a, b in zip(
+        bpy.data.materials["Skin"].diffuse_color, tree.nodes["Principled BSDF"].inputs["Base Color"].default_value)), tuple(bpy.data.materials["Skin"].diffuse_color))
     text, _image, failed = run("edit_nodes", {"target": "MATERIAL", "name": "Skin",
                                               "add": [{"type": "ShaderNodeScript"}]})
     check("no script nodes", failed, text)

@@ -158,6 +158,17 @@ def listing(tree):
     return "\n".join(lines)
 
 
+def _shown(name, tree):
+    """The plain working view has a colour of its own, which is to be the one that was just given to the surface."""
+    material = bpy.data.materials.get(name)
+    shader = next((node for node in tree.nodes if node.type == 'BSDF_PRINCIPLED'), None)
+    if material is None or shader is None or shader.inputs["Base Color"].is_linked:
+        return
+    color = tuple(shader.inputs["Base Color"].default_value)[:3]
+    if max(abs(a - b) for a, b in zip(color, material.diffuse_color)) > 1e-4:
+        material.diffuse_color = (*color, material.diffuse_color[3])
+
+
 def edit_nodes(args):
     tree, label = _tree(args["target"], args.get("name", ""))
     added = args.get("add", ())
@@ -188,6 +199,8 @@ def edit_nodes(args):
             raise ToolError("{:s} cannot feed {:s}".format(item["from_output"], item["to_input"]))
     for name in args.get("remove", ()):
         tree.nodes.remove(_node(tree, name))
+    if args["target"] == 'MATERIAL':
+        _shown(args["name"], tree)
     text = "{:s} now has:\n{:s}".format(label, listing(tree))
     return text if len(text) <= 7000 else text[:7000] + "\n..."
 
