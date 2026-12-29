@@ -382,6 +382,8 @@ def _status(drawn, x, y, w, now):
                      lambda c: shell.later(lambda: (session.bring_back if taken else session.take_back)()), icon="redo" if taken else "undo", kind='SOFT', size=13,
                      tip="Do it all again" if taken else "Take back everything it did for this request")
         w -= wide + 6 * s
+    if paint.text_width(text, 13 * s, True) > w - 30 * s:
+        text = "{:s} in {:s}".format(words, progress.duration(seconds)) if not taken else text
     p.icon("check" if what == "done" else "alert", x + 1 * s, middle - 7 * s, 14 * s, 'PLAIN' if what == "done" else 'BAD')
     p.text(x + 26 * s, middle - 5 * s, text, 13, "ink", bold=True, width=w - 30 * s)
 

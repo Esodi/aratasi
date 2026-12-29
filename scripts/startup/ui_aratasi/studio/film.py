@@ -108,6 +108,21 @@ def sounds(scene):
     return rows
 
 
+def close_together(frames, at, least):
+    """Poses too near each other to be shown one by one, as ``(first, last, how many)``, and those that stand alone."""
+    runs, alone, row = [], [], []
+    for frame in [*frames, None]:
+        if row and (frame is None or at(frame) - at(row[-1]) >= least):
+            if len(row) > 3:
+                runs.append((row[0], row[-1], len(row)))
+            else:
+                alone += row
+            row = []
+        if frame is not None:
+            row.append(frame)
+    return runs, alone
+
+
 def _under(rows):
     return SOUNDS * len(rows) + UNDER if rows else 0
 
@@ -270,15 +285,23 @@ def strip(drawn):
 
     # The poses: a picture when there is one, otherwise a numbered card.
     cell_w, cell_h = 62 * s, 46 * s
-    if len(frames) > 1:
-        cell_w = min(cell_w, max(min(at(b) - at(a) for a, b in zip(frames, frames[1:])) - 3 * s, 16 * s))
+    runs, alone = close_together([f for f in frames if first <= f <= last], at, 14 * s)
+    if len(alone) > 1:
+        cell_w = min(cell_w, max(min(at(b) - at(a) for a, b in zip(alone, alone[1:])) - 3 * s, 16 * s))
+    for begins, ends, count in runs:  # What physics or a flickering light has saved for every single moment.
+        a, wide = at(begins), max(at(ends) - at(begins), 16 * s)
+        p.rect(a - 2 * s, y + 25 * s, wide + 4 * s, cell_h + 4 * s, "line", 9 * s)
+        p.rect(a, y + 27 * s, wide, cell_h, "well", 7 * s)
+        if wide > 90 * s:
+            p.text(a + wide / 2, y + 22 * s + cell_h / 2, "Moving all the time, {:d} poses".format(count) if wide > 230 * s else "{:d} poses".format(count),
+                   13, "quiet", align='CENTER', width=wide - 12 * s)
     current = scene.frame_current
     if not frames:
         p.text(left + length / 2, y + HEIGHT * s / 2 + 2 * s,
                "Save a pose, pick a later moment here, move the thing and save again.",
                13, "quiet", align='CENTER', width=length)
     for index, frame in enumerate(frames):
-        if not first <= frame <= last:
+        if frame not in alone:
             continue
         px, py = at(frame) - cell_w / 2, y + 27 * s
 

@@ -119,6 +119,17 @@ def steps():
     yield 0.4
     check("the film strip shows its shots", has("shot.1") and has("shot.2") and not has("shot.3"))
     check("and the poses are still there", has("pose.{:d}".format(motion.pose_frames(clay)[0])))
+    # What physics works out has a pose for every moment. They are one bar.
+    for frame in (1, *range(20, 90), scene.frame_end):
+        bulb.keyframe_insert("location", frame=frame)
+    stages.make_active(bpy.context, bulb)
+    yield 0.4
+    poses = motion.pose_frames(bulb)
+    seen = [frame for frame in poses if has("pose.{:d}".format(frame))]
+    check("poses for every moment are one bar", len(poses) > 60 and seen == [1, scene.frame_end], (len(poses), seen))
+    shot("stage_run")
+    stages.make_active(bpy.context, clay)
+    yield 0.3
     yield from click("shot.2")
     check("a click goes to where a shot begins", scene.frame_current == 49 and scene.camera.name == "Shot 2", (scene.frame_current, scene.camera))
     shot("stage_shots")
