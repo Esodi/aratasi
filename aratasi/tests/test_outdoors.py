@@ -76,6 +76,40 @@ def every_kind():
     check("the same seed gives the same land", [ground(10, 5) for _ in range(2) if run("landscape", kind='HILLS', size=100, seed=3)][0] == ground(10, 5))
 
 
+def hints():
+    empty()
+    text = run("landscape", kind='PLAIN', size=1000, water=0, detail=1)
+    if "more water than land" in text:
+        check("and which kind has one lake", "kind LAKE" in text, text)
+        level = float(text.split("or with water ")[1].split(",")[0])
+        text = run("landscape", kind='PLAIN', size=1000, water=level, detail=1)
+    share = float(text.split(" covers ")[1].split(" %")[0])
+    check("a lake that covers nearly everything is told, with a level that makes it a lake", 15 < share < 35, text)
+    text = run("film", move='FLY', path=[[0, -400, 30], [0, 400, 30]], seconds=8, subject="Landscape")
+    check("a flight as fast as an airplane is told", "100 m a second" in text and "24 to 80 m" in text, text)
+    check("and nothing hides a landscape", "hides it" not in text, text)
+    check("over a land the camera looks ahead", "It looks ahead" in text and "turns" not in text, text)
+    for seed in (1, 2, 3):
+        text = run("landscape", kind='LAKE', size=300, water=0, detail=1, seed=seed)
+        here, sea = land.of(scene), next(o for o in scene.objects if o.get(lighting.AROUND) == "SEA")
+        level = sea.matrix_world.translation.z
+        many = round(len(here.data.vertices) ** 0.5)
+        cells = {divmod(i, many) for i, p in enumerate(here.data.vertices) if p.co.z < level}
+        share, seen, front = len(cells) / many ** 2, set(), [next(iter(cells))]
+        while front:
+            one = front.pop()
+            if one in cells and one not in seen:
+                seen.add(one)
+                front += [(one[0] + a, one[1] + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        check("LAKE {:d} is one lake in a meadow".format(seed), 0.05 < share < 0.2 and len(seen) == len(cells) and level < 0 and abs(ground(0, 0)) < 0.05, (share, len(seen), len(cells), level, text))
+    text = run("film", move='FLY', path=[[0, -100, 2], [0, 0, -3], [0, 100, 2]], seconds=20)
+    check("a flight through the ground is told", "flies through the ground" in text, text)
+    text = run("film", move='FLY', path=[[0, -100, 12], [0, 100, 12]], seconds=25)
+    check("one over it is fine", "WARNING" not in text and "NOTE" not in text, text)
+    text = run("set_lighting", preset='EVENING', fog=0.2)
+    check("an evening outdoors has a sky", "SUNSET" in text and scene.aratasi.light_preset != 'EVENING', text)
+
+
 def standing():
     empty()
     run("add_object", shape='CUBE', name="House", size=[8, 6, 4], location=[20, 10, 2])
@@ -211,6 +245,6 @@ def figures():
     check("a wrong guess at its width is no fault of the figure", "width" not in text and "as planned" in text, text)
 
 
-for part in (every_kind, standing, roads, plants, skies, figures):
+for part in (every_kind, hints, standing, roads, plants, skies, figures):
     common.section(part)
 common.finish()

@@ -256,7 +256,7 @@ TOOLS = [
     {"name": "landscape", "description": (
         "Make the ground of an outdoor scene, in metres, going on to the horizon. Things that stand there already keep standing: the ground is flat "
         "under them. flat makes level places to build on and tells their z; paths are roads through points (loop closes one); water is the level "
-        "of a lake or sea (an island has one at 0); cover is what lies on it. Again replaces the land. Then grow plants, and set_lighting for the sky."),
+        "of a lake or sea (an island has one at 0); kind LAKE is a meadow with one lake behind its middle; cover is what lies on it. Again replaces the land. Then grow plants, and set_lighting for the sky."),
      "parameters": _object({
          "kind": _choice(*land.KINDS), "size": _NUMBER, "height": _NUMBER, "cover": _choice(*land.COVERS), "water": _NUMBER,
          "flat": {"type": "array", "items": _object({"at": _VECTOR, "radius": _NUMBER}, ["at"])},
@@ -1254,9 +1254,12 @@ def _set_material(args):
 
 def _set_lighting(args):
     scene = bpy.context.scene
-    settings = scene.aratasi
+    settings, instead = scene.aratasi, ""
     if args["preset"] in lamps.SETUPS:
         return lamps.setup(args)
+    if args["preset"] == 'EVENING' and land.of(scene) is not None and not any(furnish.ROOM in o for o in scene.objects):
+        instead = ". EVENING is a lamp-lit room and has no sky, so in this landscape it is SUNSET"
+        args = {**args, "preset": 'SUNSET'}
     if args["preset"] in sky.PRESETS:
         said = sky.make(bpy.context, args["preset"], height=args.get("sun_height"), turn=args.get("sun_from"), clouds=args.get("clouds"),
                         fog=args.get("fog", 0.0), drift=0.0004 if args.get("drift") else 0.0)
@@ -1268,7 +1271,7 @@ def _set_lighting(args):
             said += ". NOTE: sun, clouds and fog belong to a sky: DAY, MORNING, SUNSET, NIGHT or OVERCAST"
     if "brightness" in args:
         settings.brightness = args["brightness"]
-    return said
+    return said + instead
 
 
 def _add_light(args):

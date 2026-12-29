@@ -40,6 +40,12 @@ class _Parts:
         self.tints.append(np.full(len(points), 0.5) if tint is None else tint)
         self.count += len(points)
 
+    def more(self, faces, material):
+        """Further faces between the points that were added last."""
+        faces = np.asarray(faces, np.int64)
+        self.faces.append(faces + self.count - len(self.points[-1]))
+        self.of.append(np.full(len(faces), material, np.int32))
+
     def tube(self, line, radii, sides, material):
         """A round branch along a line, closed at its end."""
         line, radii = np.asarray(line, float), np.asarray(radii, float)
@@ -268,7 +274,7 @@ def _blades(parts, height, chance, count, spread, material, wide=0.022):
     index = np.arange(count)[:, None] * 7
     tint = np.repeat(chance.random(count), 7)
     parts.add(points, np.concatenate([index + (0, 1, 3, 2), index + (2, 3, 5, 4)]), material, tint)
-    parts.add(points, index + (4, 5, 6), material, tint)
+    parts.more(index + (4, 5, 6), material)
 
 
 def _flowers(parts, height, chance):

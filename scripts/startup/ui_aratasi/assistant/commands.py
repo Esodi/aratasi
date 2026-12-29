@@ -21,7 +21,7 @@ import bpy
 
 from .. import materials, stages
 from . import adapt, maths
-from .base import ToolError, find, in_viewport, one_line
+from .base import ToolError, find, in_viewport, meant, one_line
 
 # Commands of these groups work on the open scene. Any other group asks first.
 _SCENE_GROUPS = frozenset((
@@ -429,6 +429,14 @@ def _editor_for(group, operator, command, by_itself=False):
 
 def run_command(command, arguments, object_name="", mode=""):
     group, _name, operator, rna = _lookup(command)
+    for key in ("object", "object_name", "name", "obj"):  # Meant for the tool, not for the command.
+        if key in arguments and key not in rna.properties and isinstance(arguments[key], str) and bpy.context.scene.objects.get(meant(arguments[key])) is not None:
+            object_name = object_name or arguments[key]
+            arguments = {k: v for k, v in arguments.items() if k != key}
+    if "mode" in arguments and "mode" not in rna.properties and isinstance(arguments["mode"], str):
+        said = arguments["mode"].upper()
+        mode = mode or ('EDIT' if said.startswith('EDIT') else said)
+        arguments = {key: value for key, value in arguments.items() if key != "mode"}
     values = _arguments(rna, arguments, command)
     if command in _BY_HAND:
         raise ToolError("{:s} follows the person's mouse; use {:s} instead".format(command, _BY_HAND[command]))

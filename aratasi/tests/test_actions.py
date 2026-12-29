@@ -12,6 +12,7 @@ import common
 from common import check
 
 from ui_aratasi import doctor, guide, lighting, materials, motion, quality, stages, state
+from ui_aratasi.assistant import tools
 
 
 def small_pictures():
@@ -214,4 +215,8 @@ def animation():
 for function in (guide_projects, lights_and_materials, quality_levels, health_check, dead_ends,
                  stage_switching, animation):
     common.section(function)
+bpy.ops.mesh.primitive_cube_add()
+bpy.context.object.name = "Loose one"
+text, _picture, bad = tools.run("run_command", {"command": "object.shade_smooth", "arguments": {"object": "Loose one"}})
+check("a thing named among the arguments of a command is meant for the tool", not bad and all(p.use_smooth for p in bpy.data.objects["Loose one"].data.polygons), text)
 common.finish()

@@ -228,6 +228,8 @@ def _through_body(rig, eye, target):
 def _blocked(subject, eye, target, others=()):
     """The share of the way from the subject to the camera that is free, and what is in the way."""
     scene = bpy.context.scene
+    if subject.obj is not None and subject.obj.get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA"}:
+        return 1.0, None  # A landscape is everything that is seen.
     for rig in others:
         share = _through_body(rig, eye, target) if rig != subject.rig else None
         if share is not None:
@@ -406,6 +408,8 @@ def film(args):
     from . import footage
     footage.refuse("a shot with another camera")
     known, changes = shots(), ""
+    if args.get("move") == 'FLY' and args.get("subject") and find(args["subject"]).get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA"}:
+        args = {key: value for key, value in args.items() if key != "subject"}  # Over a land one looks ahead, not back at its middle.
     if known and "first_frame" not in args:
         def same(how):
             return {key: value for key, value in how.items() if key not in {"seconds", "name", "first_frame"}}
@@ -605,6 +609,12 @@ def _shoot(args, people):
 
     text, warnings = _measured(camera, subject, frames, places, turns, move, side, ahead, people)
     lowest = 1e-3 if not len(places) else float(np.linalg.norm(np.diff(places, axis=0), axis=1).sum())
+    if move == 'FLY':
+        warnings += _through(places, frames, subject)
+    speed = lowest / max(len(frames) / rate, 1e-6)
+    if move == 'FLY' and speed > 30:
+        said.append("NOTE: that is {:.0f} m a second, {:s}. A calm flight goes at 3 to 10: give a path of {:.0f} to {:.0f} m past what matters, or more seconds.".format(
+            speed, "as fast as an airplane" if speed > 60 else "as fast as a car on a motorway", 3 * len(frames) / rate, 10 * len(frames) / rate))
     kept = scene.frame_current
     _depth(camera, frames, people)
     scene.frame_set(first if not first <= kept <= last else kept)
@@ -614,6 +624,29 @@ def _shoot(args, people):
         one_line(name), first, last, words, ", held by hand" if shake else "", rounded(Vector(places[0])), rounded(Vector(places[-1])), lowest, lenses[0],
         " to {:.0f}".format(lenses[-1]) if abs(lenses[-1] - lenses[0]) > 0.5 else "", ", sharp at {:.3g} m, f/{:.1f}{:s}".format(sharp[0], stops[0], " to {:.3g} m, f/{:.1f}".format(sharp[-1], stops[-1]) if abs(sharp[-1] - sharp[0]) > 0.05 * sharp[0] else "") if blur else "", text,
         "".join("\n" + line for line in [*said, *warnings]))
+
+
+def _through(places, frames, subject):
+    """What a flight goes through, and how high the camera has to be there."""
+    scene = bpy.context.scene
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    steps, met = np.unique(np.linspace(0, len(frames) - 1, min(len(frames), 200)).astype(int)), {}
+    ground = land.of(scene)
+    for a, b in zip(steps, steps[1:]):
+        start, end = Vector(places[a]), Vector(places[b])
+        level = land.height_at(ground, *start.xy) if ground is not None else None
+        if level is not None and start.z < level + 0.02:
+            met.setdefault("the ground", []).append((int(frames[a]), level))
+            continue
+        way = end - start
+        if way.length < 1e-6:
+            continue
+        hit, at, _n, _i, thing, _m = scene.ray_cast(depsgraph, start, way.normalized(), distance=way.length)
+        if hit and thing.original.get("aratasi_plant") not in {'GRASS', 'FLOWERS'} and thing.original not in subject.family:
+            name = "the water" if thing.original.get(lighting.AROUND) == "SEA" else "the ground" if thing.original.get(lighting.AROUND) else one_line(thing.original.name)
+            met.setdefault(name, []).append((int(frames[a]), at.z))
+    return ["WARNING: the camera flies through {:s} at frame{:s} {!s}{:s}. Give path points beside or above that.".format(
+        name, "" if len(rows) == 1 else "s", [row[0] for row in rows[:6]], ", where it reaches z {:.3g}".format(max(row[1] for row in rows)) if name == "the ground" else "") for name, rows in list(met.items())[:4]]
 
 
 def _samples(frames, most=24):

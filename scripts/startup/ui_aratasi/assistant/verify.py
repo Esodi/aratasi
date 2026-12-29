@@ -26,8 +26,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-from .. import copies, desk, doctor, motion, state
-from . import effects, experts, face, feedback, filming, footage, labels, meshes, mixing, plan, precision, repeating, skeleton, timeline, tools
+from .. import copies, desk, doctor, lighting, motion, state
+from . import effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, plan, precision, repeating, skeleton, timeline, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -207,12 +207,50 @@ def _pieces(obj):
     return [points[leaders == one] for one in apart if (leaders == one).sum() > 2]
 
 
+class _Ground:
+    """What things stand on: the floor at z 0, or the land of an outdoor scene and its water."""
+
+    def __init__(self):
+        self.land = land.of(bpy.context.scene)
+        self.far = next((o for o in bpy.context.scene.objects if o.get(lighting.AROUND) == "FAR LAND"), None) if self.land is not None else None
+        self.water = max((o.matrix_world.translation.z for o in bpy.context.scene.objects if o.get(lighting.AROUND) == "SEA"), default=-math.inf)
+        self._known = {}
+
+    def under(self, item):
+        """The lowest and the highest ground under a thing."""
+        if self.land is None:
+            return 0.0, 0.0
+        if id(item) not in self._known:
+            heights = []
+            for a in (0.5, 0.02, 0.98):
+                for b in (0.5, 0.02, 0.98):
+                    x, y = item.low.x + a * item.size.x, item.low.y + b * item.size.y
+                    z = land.height_at(self.land, x, y)
+                    z = land.height_at(self.far, x, y) if z is None and self.far is not None else z
+                    heights.append(0.0 if z is None else z)
+            self._known[id(item)] = min(heights), max(heights)
+        return self._known[id(item)]
+
+    def carries(self, item):
+        """Whether it stands on the ground, or swims."""
+        return item.low.z <= max(self.under(item)[1], self.water if self.land is not None else 0.0) + item.fine + 0.01 * item.size.z
+
+    def level(self, item):
+        low, high = self.under(item)
+        return high - low <= 1.5 * item.fine
+
+
+def _grown(obj):
+    """Trees and rocks: their foot is in the ground, and they lean."""
+    return bool(obj.get("aratasi_plant"))
+
+
 def _items(names, state, changed):
     items = []
     for name in names:
         obj = bpy.context.scene.objects[name]
-        if obj.type != 'MESH' or not obj.data.polygons:
-            continue
+        if obj.type != 'MESH' or not obj.data.polygons or obj.get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA"}:
+            continue  # The land is what the others are measured from.
         pieces = _pieces(obj) if name in changed else []
         for i, points in enumerate(pieces):
             low, high = Vector(points.min(axis=0)), Vector(points.max(axis=0))
@@ -243,7 +281,7 @@ def _weight(obj):
     return abs(volume), (middle * 0.75 * volumes[:, None]).sum(axis=0) / volume
 
 
-def _falling_over(items, objects, touching, changed):
+def _falling_over(items, objects, touching, changed, ground):
     """What stands on the floor with its weight beside its feet, such as a stool on three legs in one line."""
     near, front = set(), [i for i, item in enumerate(items) if item.owner in changed]
     near.update(front)
@@ -255,7 +293,7 @@ def _falling_over(items, objects, touching, changed):
     near = {items[i].owner for i in near}
     found, seen = {}, set()
     for start, item in enumerate(items):
-        if start in seen or item.owner not in near or item.low.z > item.fine + 0.01 * item.size.z:
+        if start in seen or item.owner not in near or not ground.carries(item) or not ground.level(item):
             continue
         group, front = {start}, [start]
         while front:
@@ -266,7 +304,7 @@ def _falling_over(items, objects, touching, changed):
         seen |= group
         owners = {items[i].owner for i in group}
         if not owners & changed or any(items[i].points is None for i in group) or \
-                any(objects[name].get("aratasi_landmarks") or feedback.goes_along(objects[name]) or
+                any(objects[name].get("aratasi_landmarks") or _grown(objects[name]) or feedback.goes_along(objects[name]) or
                     any(m.type in _ADDS_SHAPE for m in objects[name].modifiers) for name in owners):
             continue
         weights = [_weight(objects[name]) for name in owners]
@@ -293,7 +331,7 @@ def _standing(names, state, changed):
     ours = [i for i, item in enumerate(items) if item.owner in changed]
     if not ours or len(ours) * len(items) > _MOST:
         return {}
-    found = {}
+    found, ground = {}, _Ground()
     touching = _Touching([(item.low, item.high) for item in items])
     for item, fine in zip(items, touching.fine.tolist()):
         item.fine = fine
@@ -324,9 +362,12 @@ def _standing(names, state, changed):
         item = items[i]
         if i in lying or feedback.goes_along(objects[item.owner]):
             continue
-        if item.low.z < -max(item.fine, 0.02 * item.size.z) and item.size.z > 1e-4 * max(item.size):
-            found["under", item.label] = "{:s} reaches {:s} under the floor (z 0). Move it up by {:.6g}, unless that is wanted.{:s}".format(
-                item.label, _length(-item.low.z), -item.low.z, how)
+        floor, grown = ground.under(item)[0], _grown(objects[item.owner])
+        if (item.high.z if grown else item.low.z) < floor - max(item.fine, 0.02 * item.size.z) and item.size.z > 1e-4 * max(item.size):
+            found["under", item.label] = "{:s} reaches {:s} under the {:s}. Move it up by {:.6g}, unless that is wanted.{:s}".format(
+                item.label, _length(floor - item.low.z), "floor (z 0)" if ground.land is None else "ground, which is at z {:.6g} there".format(floor), floor - item.low.z, how)
+            continue
+        if grown:
             continue
         for j in touching[i]:
             other = items[j]
@@ -345,12 +386,12 @@ def _standing(names, state, changed):
                         item.label, _length(depth), other.label, other.high.z, depth, how if item.piece else ""))
                 break
 
-    found.update(_falling_over(items, objects, touching, changed))
+    found.update(_falling_over(items, objects, touching, changed, ground))
 
     def held(i):
         """Whatever hangs together with the floor, or with something that was there before, is held."""
         item = items[i]
-        return item.low.z <= item.fine + 0.01 * item.size.z or item.owner not in changed or feedback.carried(objects[item.owner])
+        return ground.carries(item) or item.owner not in changed or feedback.carried(objects[item.owner])
 
     seen = set()
     for start in ours:
@@ -743,10 +784,11 @@ def _broken(names):
             found["inward", name] = ("{:s} is inside out: its faces point inwards. mesh.normals_make_consistent in EDIT mode, with everything "
                          "selected, puts that right.".format(one_line(name)))
         if loose:
-            found["loose", name] = ("{:s} has {:d} loose points that belong to no face. mesh.delete_loose removes them.".format(
-                one_line(name), loose))
+            found["loose", name] = ("{:s} has {:d} loose points that belong to no face. run_command with command mesh.delete_loose and object {:s} removes them.".format(
+                one_line(name), loose, one_line(name)))
         if flat:
-            found["flat", name] = ("{:s} has {:d} faces with no area. mesh.dissolve_degenerate removes them.".format(one_line(name), flat))
+            found["flat", name] = ("{:s} has {:d} faces with no area. run_command with command mesh.dissolve_degenerate and object {:s} removes them.".format(
+                one_line(name), flat, one_line(name)))
     return found
 
 

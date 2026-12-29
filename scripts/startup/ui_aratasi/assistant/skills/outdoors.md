@@ -6,7 +6,7 @@ The land is hundreds of metres wide and everything on it keeps its real size: a 
 
 1. Decide the place first: what stands in the middle, where the camera looks from, where the sun is.
 2. landscape once, with everything it needs: kind, size (200 to 400 for one house or a chase, 2000 for a mountain range), flat for each building
-   ({"at": [x, y, 0], "radius": 8}), paths for roads, water for a lake or river. It answers with the z of each flat place: build there.
+   ({"at": [x, y, 0], "radius": 8}), paths for roads. A meadow by a lake is kind LAKE. It answers with the z of each flat place: build there.
    Things that were built before keep standing, the ground is made flat under them.
 3. Build what the scene is about, on that z. measure or place on "Landscape" for other spots: the ground is seldom at z 0.
 4. grow from large to small: trees (count 50 to 400), bushes, rocks (20 to 60), then GRASS and FLOWERS only near the camera (radius 15 to 30).

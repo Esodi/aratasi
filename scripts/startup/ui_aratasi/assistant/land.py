@@ -22,7 +22,8 @@ from .base import ToolError, one_line, rounded
 
 KINDS = {  # How high it usually is for its width, and what covers it.
     'PLAIN': (0.012, 'GRASS'), 'HILLS': (0.08, 'GRASS'), 'MOUNTAINS': (0.4, 'GRASS'), 'DUNES': (0.05, 'SAND'), 'ISLAND': (0.12, 'GRASS'),
-    'CANYON': (0.2, 'ROCK'), 'VALLEY': (0.25, 'GRASS')}
+    'CANYON': (0.2, 'ROCK'), 'VALLEY': (0.25, 'GRASS'), 'LAKE': (0.03, 'GRASS')}
+_LAKE = 0.3, 0.17  # How far behind the middle the lake lies and half its width, as shares of the size.
 COVERS = {  # Two colours that lie mixed, how rough, and how strong its unevenness is.
     'GRASS': ((0.055, 0.105, 0.018), (0.115, 0.15, 0.035), 0.95, 0.5), 'SAND': ((0.52, 0.36, 0.19), (0.66, 0.49, 0.29), 0.9, 0.25),
     'SNOW': ((0.78, 0.83, 0.9), (0.9, 0.93, 0.97), 0.55, 0.15), 'SOIL': ((0.07, 0.042, 0.022), (0.13, 0.085, 0.05), 0.95, 0.6),
@@ -101,6 +102,13 @@ def _raw(kind, x, y, size, seed, cell=0.0):
         shore = 0.36 + 0.09 * _layers(np.cos(np.arctan2(y, x)) * 1.6 + 5, np.sin(np.arctan2(y, x)) * 1.6, seed, 4)
         inland = 1 - _step(away, shore * 0.25, shore)
         return inland * (0.55 + 0.6 * (_layers(x / size * 4, y / size * 4, seed + 3, 5, 0.42, cell=4 * c) + 0.35)) + 0.05 - 0.55 * _step(away, shore * 0.8, shore * 1.7)
+    if kind == 'LAKE':  # A meadow, and one lake behind its middle.
+        y = y - _LAKE[0] * size
+        turn = np.arctan2(y, x)
+        shore = _LAKE[1] * (1 + 0.3 * _layers(np.cos(turn) * 1.6 + 5, np.sin(turn) * 1.6, seed, 4))
+        away = np.hypot(x, y) / size
+        rise = _step(away, shore, shore * 3)
+        return 0.05 - 0.55 * (1 - _step(away, shore * 0.45, shore * 1.08)) + rise * (0.2 + 0.5 * np.clip(_layers(x / size * 4, y / size * 4, seed + 3, 5, 0.42, cell=4 * c) + 0.5, 0, None))
     if kind == 'CANYON':
         river = _noise(y / size * 1.6, np.zeros_like(y), seed) * 0.22 * size
         off = np.abs(x - river + _layers(x / size * 6, y / size * 6, seed + 5, 4, cell=6 * c) * 0.09 * size) / size
@@ -416,7 +424,7 @@ def landscape(args):
         said.append("a path {:.4g} m long and {:.3g} m wide, at most {:.0f} % steep".format(long_, width, 100 * steep))
     detail = min(max(int(args.get("detail", 2)), 1), 3)
     count = int(np.clip(size / (narrow / 3), {1: 160, 2: 300, 3: 520}[detail], {1: 260, 2: 520, 3: 900}[detail]))
-    water = float(args["water"]) if "water" in args else 0.0 if kind == 'ISLAND' else _DRY
+    water = float(args["water"]) if "water" in args and kind != 'LAKE' else -form.base if kind == 'LAKE' else 0.0 if kind == 'ISLAND' else _DRY
     # The land itself: a fine grid.
     line = np.linspace(-size / 2, size / 2, count + 1)
     gx, gy = (g.ravel() + m for g, m in zip(np.meshgrid(line, line), middle))
@@ -458,8 +466,13 @@ def landscape(args):
         sea.data.materials.append(_water_look(size))
         share = float((z < water).mean())
         said.append("water up to z {:.4g} covers {:.0f} % of it, {:.3g} m deep at most".format(water, 100 * share, max(water - lowest, 0)))
+        if kind == 'LAKE':
+            wet = z < water
+            said[-1] += ": one lake from x {:.0f} to {:.0f} and y {:.0f} to {:.0f}, with the meadow all around it".format(gx[wet].min(), gx[wet].max(), gy[wet].min(), gy[wet].max())
         if share < 0.001:
             said[-1] += ". WARNING: none of the land lies below that, so no water is seen; its lowest place is z {:.4g}".format(lowest)
+        elif share > 0.6 and kind != 'ISLAND':
+            said[-1] += ". NOTE: that is more water than land. For one lake in a meadow, call it again with kind LAKE; or with water {:.3g}, which covers about a quarter".format(float(np.quantile(z, 0.25)))
         drowned = [one_line(o.name) for o, (low, _high) in zip(things, boxes) if low.z < water - 0.02]
         if drowned:
             said.append("WARNING: {:s} stand{:s} in the water".format(", ".join(drowned[:6]), "s" if len(drowned) == 1 else ""))

@@ -171,6 +171,10 @@
   figure has arrived, a shot that is told again takes its own place instead of a new one, a rug goes under the chair, and a wall that is
   to have a window is not left open.
 - The test at the end of a request notices a film that runs on when all is over, and words that nobody in the picture says.
+- A meadow with one lake in it is a kind of landscape now, instead of a sea with islands.
+- The test at the end of a request measures from the ground that is under a thing, not from height 0. Before, it told the assistant to lift
+  lakes, trees and rocks.
+- A camera that flies over a landscape looks ahead, and is told when it goes through the ground or a tree, or as fast as an airplane.
 
 ## 1.0.0 (2026-12-27)
 

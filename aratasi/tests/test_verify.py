@@ -371,6 +371,27 @@ def movement():
     check("tied the way it says, all is right", not work.faults(), work.faults())
 
 
+def outdoors():
+    """In a landscape things stand on the ground that is there, not on z 0."""
+    from ui_aratasi.assistant import land
+    empty()
+    faults, work = after("a meadow by a lake with trees and rocks", ("landscape", {"kind": "PLAIN", "size": 400, "water": -2, "detail": 1}),
+                         ("grow", {"kind": "OAK", "count": 30}), ("grow", {"kind": "ROCK", "count": 30}),
+                         ("grow", {"kind": "GRASS", "count": 200, "radius": 20}), ("grow", {"kind": "FLOWERS", "count": 60, "radius": 20}), ("grow", {"kind": "BUSH", "count": 20}), ("set_lighting", {"preset": "SUNSET"}))
+    check("land, a lake, trees and rocks pass", not faults, faults)
+    here = land.of(bpy.context.scene)
+    grid = [(x, y, land.height_at(here, x, y)) for x in range(-150, 151, 15) for y in range(-150, 151, 15)]
+    deep, high = min(grid, key=lambda row: row[2]), max(grid, key=lambda row: row[2])
+    check("there is a lake and a hill to try it on", deep[2] < -2.5 and high[2] > 1, (deep, high))
+    do(work, box("On the hill", [1, 1, 1], [high[0], high[1], high[2] + 0.5]), box("Boat", [2, 5, 1], [deep[0], deep[1], -1.8]), box("In the lake", [1, 1, 1], [deep[0] + 5, deep[1], land.height_at(here, deep[0] + 5, deep[1]) + 0.5]))
+    faults = {key: text for key, text in work.faults().items() if key[0] in {"under", "air", "sunk", "tips"}}
+    check("what stands on a hill, swims or lies in the lake passes", not faults, faults)
+    do(work, box("Buried", [1, 1, 1], [high[0] + 6, high[1], high[2] - 2]), box("Hanging", [1, 1, 1], [deep[0], deep[1] + 30, 4]))
+    faults = work.faults()
+    check("what is in the ground is found, with the height of the ground there", "under the ground, which is at z" in faults.get(("under", "Buried"), ""), faults)
+    check("and what hangs over the water, too", ("air", "Hanging") in faults, faults)
+
+
 def a_film_with_somebody():
     empty()
     tools.run("furnish", {"kind": "CHAIR", "name": "Chair"})
@@ -552,6 +573,6 @@ def it_waits():
         agent.person_is_busy = real
 
 
-for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, without_material, movement, a_film_with_somebody, broken_shapes, the_loop, every_model_gets_them, it_waits):
+for part in (good_work, bad_work, out_of_sight, set_out_together, copies_follow, turned_things, made_again, ground_is_no_table, pieces, stray_changes, without_material, outdoors, movement, a_film_with_somebody, broken_shapes, the_loop, every_model_gets_them, it_waits):
     common.section(part)
 common.finish()
