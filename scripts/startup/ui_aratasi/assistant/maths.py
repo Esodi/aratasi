@@ -17,7 +17,8 @@ import operator
 
 from .base import ToolError
 
-_MAX_LENGTH = 300
+_MAX_LENGTH = 1000
+_MAX_DEPTH = 250  # Of parts inside parts. Every one is a call inside a call.
 
 
 def _round(value, places=0.0):
@@ -38,8 +39,11 @@ _BINARY = {
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
-def _build(node, variables):
+def _build(node, variables, depth=0):
     """A function of the variables' values that works out one part of a formula."""
+    depth += 1
+    if depth > _MAX_DEPTH:
+        raise ToolError("this formula has too many parts inside each other. Work out some of it first, with calculate")
     if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
         number = float(node.value)
         return lambda values: number
@@ -53,17 +57,17 @@ def _build(node, variables):
         raise ToolError("{!r} is not a number that is known here".format(name))
     if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
         apply = _BINARY[type(node.op)]
-        left, right = _build(node.left, variables), _build(node.right, variables)
+        left, right = _build(node.left, variables, depth), _build(node.right, variables, depth)
         return lambda values: apply(left(values), right(values))
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
         apply = _UNARY[type(node.op)]
-        inner = _build(node.operand, variables)
+        inner = _build(node.operand, variables, depth)
         return lambda values: apply(inner(values))
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
         function = _FUNCTIONS.get(node.func.id)
         if function is None:
             raise ToolError("there is no function {!r}; there are {:s}".format(node.func.id, ", ".join(_FUNCTIONS)))
-        parts = [_build(argument, variables) for argument in node.args]
+        parts = [_build(argument, variables, depth) for argument in node.args]
         return lambda values: function(*[part(values) for part in parts])
     raise ToolError("only numbers, + - * / // % **, brackets and functions can be in a formula")
 

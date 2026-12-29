@@ -146,13 +146,14 @@ def steps():
     # Everything an answer did can be taken back at once, and brought back.
     assistant.show(None)
     assistant.reset_all()
-    heard = Slow(box("Left", -4), box("Right", 4), ("update_object", {"name": "Lamp", "move_by": [0, 0, 1]}), ("get_scene", {}), "Two boxes.", "Again.", pause=0.1)
+    heard = Slow(box("Left", -4), box("Right", 4), ("update_object", {"name": "Lamp", "move_by": [0, 0, 1]}), ("select_mesh", {"name": "Right", "facing": "+Z"}), ("get_scene", {}), "Two boxes.", "Again.", pause=0.1)
     assistant.make_provider = lambda: heard
     height = lamp_at = bpy.data.objects["Lamp"].location.z
     talk.ask(bpy.context, "Put a box on each side")
     yield from until(lambda: assistant.session() is not None and not assistant.session().busy, 15)
     yield 0.4
     shot("crew_back")
+    check("what was opened for the work is closed at the end", bpy.context.mode == 'OBJECT', bpy.context.mode)
     names = lambda: {"Left", "Right"} & {o.name for o in bpy.context.scene.objects}
     check("what was done can be taken back at once", has("talk.back") and names() == {"Left", "Right"}, names())
     yield from click("talk.back")

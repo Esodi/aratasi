@@ -234,6 +234,8 @@ def _revolved(args):
     profile = args["profile"]
     if not 2 <= len(profile) <= 1000 or any(len(p) != 2 or p[0] < 0 for p in profile):
         raise ToolError("profile is 2 to 1000 pairs of [radius, height], with no radius below 0")
+    if max(p[0] for p in profile) <= 0 or len({(p[0], p[1]) for p in profile}) < 2:
+        raise ToolError("this profile has no surface: it needs at least two different points, and one away from the axis")
     segments = min(max(int(args.get("segments", 64)), 3), 4096)
     angle = args.get("angle", 360)
     if not 0 < angle <= 360:

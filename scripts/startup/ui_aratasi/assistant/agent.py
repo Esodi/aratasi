@@ -261,11 +261,19 @@ class Session:
             bpy.data.texts.remove(text)
         self.script_text = ""
 
+    def _close_parts(self):
+        """A thing whose parts were opened for the work is closed again, if the person did not have it open."""
+        obj = bpy.context.view_layer.objects.active
+        if self._changed_this_request and self.mode_before == 'OBJECT' and desk.changes[0] == self._change and obj is not None and obj.mode == 'EDIT':
+            with in_viewport():
+                stages.set_mode('OBJECT')
+
     def _finish(self, kind="", text=""):
         if text:
             self.log.append((kind, text))
         if kind == "error":
             _let_go(self.provider, "interrupt")  # A program may be running for the turn given up.
+        self._close_parts()
         self.status = "idle"
         self.desk.end()
         self.held = False

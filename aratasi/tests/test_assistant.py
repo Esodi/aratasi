@@ -929,6 +929,8 @@ def mathematical_precision():
                 "sqrt(-1)", "'a'*3", "1 if 1 else 2", "1;2", "-" * 400 + "1"):
         text, _image, failed = run("calculate", {"formulas": [bad]})
         check("is not arithmetic: " + bad[:30], failed and text, text)
+    text, _image, failed = run("calculate", {"formulas": ["+".join(["0.25*cos(0)"] * 60)]})
+    check("a long sum is worked out", not failed and text.endswith("= 15"), text[-60:])
 
     text, _image, failed = run("add_object", {
         "shape": "CUBE", "name": "Table", "size": ["1.2", "0.6", "3/100"], "location": [0.5, 0.25, "0.75-0.015"]})
@@ -959,6 +961,9 @@ def mathematical_precision():
 
     ring = {"name": "Ring", "x": "(1+0.25*cos(v))*cos(u)", "y": "(1+0.25*cos(v))*sin(u)", "z": "0.25*sin(v)",
             "u": [0, math.tau], "v": [0, math.tau], "u_steps": 48, "v_steps": 24, "close_u": True, "close_v": True}
+    for empty in ([[0, 0], [0, 0]], [[0, 0], [0, 1]], [[0.1, 0.2], [0.1, 0.2]]):
+        text, _image, failed = run("create_surface", {"name": "Nothing", "profile": empty})
+        check("a profile without a surface is refused", failed and "no surface" in text and "Nothing" not in bpy.data.objects, text)
     text, _image, failed = run("create_surface", ring)
     mesh = bpy.data.objects["Ring"].data
     error = max(abs(math.hypot(math.hypot(v.co.x, v.co.y) - 1, v.co.z) - 0.25) for v in mesh.vertices)
