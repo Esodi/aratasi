@@ -17,6 +17,9 @@ class ToolError(Exception):
     pass
 
 
+brushed = [False]  # Whether a brush was used since the last undo step. It leaves a step of its own open, which the next one only closes.
+
+
 _PEOPLE = {**dict.fromkeys(("woman", "lady", "girl", "female", "she", "her"), "WOMAN"), **dict.fromkeys(("man", "guy", "boy", "male", "he", "him"), "MAN"),
            **dict.fromkeys(("person", "figure", "human", "character", "somebody", "someone"), "")}
 

@@ -22,7 +22,7 @@ from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
 from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
-from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
+from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
 
@@ -1425,6 +1425,7 @@ def _check_scene(args):
 def _run_python(args):
     output = io.StringIO()
     namespace = {"bpy": bpy, "__name__": "assistant_script"}
+    brushed[0] = brushed[0] or re.search(r"\b(sculpt|paint)\.", args["code"]) is not None
     with contextlib.redirect_stdout(output):
         try:
             exec(compile(args["code"], "<assistant script>", "exec"), namespace)

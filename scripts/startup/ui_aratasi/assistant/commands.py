@@ -21,7 +21,7 @@ import bpy
 
 from .. import materials, stages
 from . import adapt, maths
-from .base import ToolError, find, in_viewport, meant, one_line
+from .base import ToolError, brushed, find, in_viewport, meant, one_line
 
 # Commands of these groups work on the open scene. Any other group asks first.
 _SCENE_GROUPS = frozenset((
@@ -462,6 +462,7 @@ def run_command(command, arguments, object_name="", mode=""):
         with _editor_for(group, operator, command, by_itself=not mode) as switched:
             if switched:
                 before = _shape()
+            brushed[0] = brushed[0] or group in {"sculpt", "paint"}
             try:
                 result = operator('EXEC_DEFAULT', **values)
             except (RuntimeError, TypeError, ValueError) as ex:

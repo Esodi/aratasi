@@ -242,6 +242,28 @@ def tour():
     check("the assistant can undo its stroke", not moved(original, shape()),
           (len(moved(original, shape())), [r.text for r in session.provider.results]))
 
+    # A script may leave the mode of the brush itself. The step the brush left open is closed all the same.
+    ball = sphere()
+    original = shape()
+    code = ("import bpy\nw = bpy.context.window_manager.windows[0]\na = next(a for a in w.screen.areas if a.type == 'VIEW_3D')\n"
+            "with bpy.context.temp_override(window=w, area=a, region=next(r for r in a.regions if r.type == 'WINDOW')):\n"
+            "    bpy.ops.object.mode_set(mode='SCULPT')\n    bpy.ops.sculpt.mesh_filter('EXEC_DEFAULT', type='INFLATE', strength=1.0)\n"
+            "    bpy.ops.object.mode_set(mode='OBJECT')")
+    script = {"code": code, "why": "to blow it up"}  # Sent twice: at first it is told to do without.
+    session = agent.Session(Scripted(
+        call("0", "run_python", **script), call("1", "run_python", **script), call("2", "update_object", name="Ball", move_by=[1, 0, 0]), call("3", "undo"), call("4", "undo"), DONE))
+    session.ask("a script that sculpts, and undo")
+    changed = []
+
+    def yes():
+        if session.status == "approval":
+            session.approve(True)
+        changed.append((len(session.provider.results), len(moved(original, shape())) > 1000, round(bpy.data.objects["Ball"].location.x, 3)))
+        return False
+    yield from drive(session, until=yes)
+    check("and what a script did with a brush, one change at a time", [row for i, row in enumerate(changed) if row not in changed[:i] and row[0] > 1] ==
+          [(2, True, 0.0), (3, True, 1.0), (4, True, 0.0), (5, False, 0.0)], (changed, [r.text[:200] for r in session.provider.results]))
+
     def extrude(call_id):
         return call(call_id, "run_command", command="mesh.extrude_region_shrink_fatten",
                     arguments={"TRANSFORM_OT_shrink_fatten": {"value": 0.4}})

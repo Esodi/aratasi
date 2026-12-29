@@ -19,7 +19,7 @@ from mathutils import Vector
 
 from .. import stages
 from . import room
-from .base import ToolError, figure, find_mesh, rounded, vector
+from .base import ToolError, brushed, figure, find_mesh, rounded, vector
 
 _LIBRARY = "brushes/essentials_brushes-mesh_sculpt.blend/Brush/"
 # Those that a list of points can drive: a twist needs a circling hand, and is left to transform.rotate.
@@ -155,6 +155,7 @@ def _stroke(obj, area, region, brush, direction, points, radius, pressure):
         for index, (point, co) in enumerate(zip(dabs, screen))]
     # No undo step of its own: the assistant records one for the whole action.
     # With override_location a dab that misses the mesh is skipped, which would end a pull outwards at once.
+    brushed[0] = True
     return bpy.ops.sculpt.brush_stroke(
         'EXEC_DEFAULT', stroke=elements, override_location=brush not in _LEAVES_SURFACE)
 

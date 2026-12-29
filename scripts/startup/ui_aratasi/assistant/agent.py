@@ -22,7 +22,7 @@ import bpy
 from .. import desk, state
 from .. import stages
 from . import adapt, attach, checkpoints, feedback, providers, tools, verify, views
-from .base import in_viewport
+from .base import brushed, in_viewport
 
 MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
 _SAME_FAILURE = 5  # How often the same call may fail in the same way before the request is given up.
@@ -722,9 +722,10 @@ def _undo_step(message):
         if not bpy.ops.ed.undo_push.poll():
             return None
         steps = 1
-        if mode in _STROKE_MODES:
-            # A brush stroke leaves a step of its own open. This closes it; without a
-            # snapshot after it, the stroke could not be undone past a later change.
+        if mode in _STROKE_MODES or brushed[0]:
+            # A brush stroke leaves a step of its own open, also when its mode was left since. This closes it; without
+            # a snapshot after it, the stroke could not be undone past a later change, and the state not be known again.
+            brushed[0] = False
             bpy.ops.ed.undo_push(message=message + " (strokes)")
             steps = 2
         # Leaving sculpt mode would switch the person's dynamic topology off.
