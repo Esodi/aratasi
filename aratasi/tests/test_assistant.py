@@ -517,11 +517,14 @@ def approval_shows_what_will_run():
             ("run_command", {"command": "ptcache.bake_all"}, "Working out the movement"),
             ("run_command", {"command": "object.transform_apply", "object": "Ball"}, "Fixing the size and turn of Ball"),
             ("run_command", {"command": "mesh.bevel", "object": "Ball"}, "Using \u201cBevel\u201d on Ball"),
-            ("run_command", {"command": "no.such_thing"}, "Using \u201csuch thing\u201d")):
+            ("run_command", {"command": "no.such_thing"}, "Using \u201csuch thing\u201d"),
+            ("delete_objects", {"names": ["Block {:d}".format(i) for i in range(10)]}, "Removing Block 0, Block 1, Block 2 and 7 more")):
         line = tools.describe(name, given)
         check("a step is told in plain words: " + plain, line == plain, line)
     line = tools.approval_text("set_settings", {"changes": [{"path": paths[0], "value": 1}]})[0]
     check("but what is asked for names the setting exactly", paths[0] in line, line)
+    line = tools.approval_text("delete_objects", {"names": ["Block {:d}".format(i) for i in range(10)]})[0]
+    check("and every single thing that would go", "Block 9" in line and "more" not in line, line)
 
     common.new_file()
     state.put("assistant_ask_first", True)

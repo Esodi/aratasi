@@ -1801,7 +1801,8 @@ def describe(name, arguments, exact=False):
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
     if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect", "real_film"}:
         names = args.get("names", [])
-        target = ", ".join(one_line(n) for n in (names if isinstance(names, list) else [names]))
+        names = [one_line(n) for n in (names if isinstance(names, list) else [names])]
+        target = ", ".join(names) if exact or len(names) < 5 else "{:s} and {:d} more".format(", ".join(names[:3]), len(names) - 3)
     else:
         target = one_line(args.get("name", ""))
     text = (words + " " + target).strip()
