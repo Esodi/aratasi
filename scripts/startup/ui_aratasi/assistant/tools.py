@@ -341,14 +341,15 @@ TOOLS = [
     {"name": "effect", "description": (
         "What films do with tricks, and nothing here is like the real thing by hand: never build pieces, flames or beams yourself. SHATTER breaks names into real pieces that fall and "
         "lie: when it lands, or when by strikes it (a ball, or a person's hand or foot), or at first_frame; at is the point that is hit, reach lets only what is so near break out, stuff is "
-        "what it breaks like. EXPLOSION: fire, smoke, sparks, a flash and a trembling camera, and names fly apart. PUFF of dust or smoke, SPARKS, FIREWORK (times), CONFETTI. MAGIC: motes "
+        "what it breaks like. EXPLOSION: fire, smoke, sparks, a flash and a trembling camera, and names fly apart. PUFF of dust or smoke. SMOKE or steam rises from the top of names (chimney, pipe, "
+        "cup) or at, all the time: size is how high, reach how wide it comes out, wind carries it. SPARKS, FIREWORK (times), CONFETTI. MAGIC: motes "
         "whirl around names. TRAIL behind what moves. BEAM and BOLT from names or at, to thing or to. ENERGY_BALL, which flies if given thing or to. SHIELD around names, lit where against "
         "hits it. PORTAL, AURA, HOLOGRAM. DISSOLVE lets names, people too, vanish into motes, APPEAR lets them come out of nothing. SHAKE of the camera alone. "
         "Let things move first, then add effects. size is in metres, strength in percent, 60 is usual. What shines gets a glow by itself. remove takes it away, and everything is whole again."),
      "parameters": _object({
          "kind": _choice(*effects.KINDS), "names": _NAMES, "at": _VECTOR, "thing": _TEXT, "to": _VECTOR, "by": _TEXT, "when": _choice(*effects.WHEN), "first_frame": _INTEGER, "seconds": _NUMBER,
          "stuff": _choice(*breaking.STUFF), "pieces": _INTEGER, "reach": _NUMBER, "size": _NUMBER, "strength": _NUMBER, "color": _COLOR, "times": _INTEGER, "against": _NAMES,
-         "seed": _INTEGER, "remove": {"type": "boolean"}})},
+         "seed": _INTEGER, "wind": _VECTOR, "remove": {"type": "boolean"}})},
     {"name": "picture_effect", "description": (
         "What is done to the finished picture, in the whole film or from first_frame for seconds: GLOW around bright things, LOOK (look gives the film its colours), VIGNETTE darkens the "
         "corners, GRAIN of film, LENS parts the colours at the edges, BARS of a wide cinema film, FADE_IN at the start and FADE_OUT at the end, DIP through black at a cut (first_frame is the "
@@ -420,13 +421,13 @@ TOOLS = [
          "first_frame": _INTEGER}, ["name", "path"])},
     {"name": "simulate", "description": (
         "Work out what nature does by itself, and measure what came of it. FALL: solid things fall, topple, collide (push throws them, or "
-        "only those in pushed, in metres a second; weight each in kg; bounce and friction 0 to 1; exact for hollow things such as a cup). CLOTH: falls over things or "
+        "only those in pushed, in metres a second; they weigh what their material does, or weight each, or weights single ones, in kg; bounce and friction 0 to 1; exact for hollow things such as a cup). CLOTH: falls over things or "
         "hangs by its pin, in a fabric, in the wind. JELLY: soft things wobble. WATER, SMOKE, FIRE come from the named shape (flows keeps "
-        "water running, inside names a vessel or room). RAIN, SNOW fall over the scene or at a place, strength in percent. against names "
+        "water running, inside names a vessel or room; for a chimney or a cup take effect SMOKE instead). RAIN, SNOW fall over the scene or at a place, strength in percent. against names "
         "what is hit; without it, everything near. detail 1 is quick, 3 is fine and slow. Model at real size: small things fall quickly."),
      "parameters": _object({
          "kind": _choice(*physics.KINDS), "names": _NAMES, "against": _NAMES, "seconds": _NUMBER, "first_frame": _INTEGER, "push": _VECTOR, "pushed": _NAMES,
-         "weight": _NUMBER, "bounce": _NUMBER, "friction": _NUMBER, "exact": {"type": "boolean"}, "pin": _choice(*physics.PINS),
+         "weight": _NUMBER, "weights": {"type": "array", "items": _object({"name": _OBJECT, "kg": _NUMBER}, ["name", "kg"])}, "bounce": _NUMBER, "friction": _NUMBER, "exact": {"type": "boolean"}, "pin": _choice(*physics.PINS),
          "fabric": _choice(*physics.FABRICS), "wind": _VECTOR, "flows": {"type": "boolean"}, "inside": _TEXT, "hide_source": {"type": "boolean"},
          "at": _VECTOR, "width": _NUMBER, "strength": _NUMBER, "detail": _INTEGER}, ["kind"])},
     {"name": "set_render", "description": "Choose render quality and picture size in pixels.",
@@ -644,7 +645,7 @@ def approval_text(name, arguments):
         return "Use nodes that read a file from this computer. What is in it can then be seen by the model:", json.dumps(
             {key: arguments[key] for key in ("target", "name", "add", "set", "link", "remove") if key in arguments},
             indent=2, ensure_ascii=False)
-    return describe(name, arguments), ""
+    return describe(name, arguments, exact=True), ""
 
 
 def _is_numbers(schema):
@@ -1712,9 +1713,46 @@ _EFFECT_WORDS = {'SHATTER': "Breaking", 'EXPLOSION': "Blowing up", 'DISSOLVE': "
                  'AURA': "Letting light burn around", 'HOLOGRAM': "Turning into a hologram:"}
 
 
-def describe(name, arguments):
+_SPOKEN = {"frame current": "the moment that is shown", "frame start": "the first frame", "frame end": "the last frame", "engine": "the renderer", "energy": "brightness", "active material": "material",
+           "ptcache.bake_all": "Working out the movement", "ptcache.free_bake_all": "Taking back the movement that was worked out", "ptcache.bake": "Working out the movement",
+           "fluid.bake_all": "Working out the flow of", "fluid.free_all": "Taking back the flow of", "object.convert": "Turning into a plain shape:",
+           "object.modifier_apply": "Making a change permanent on", "object.modifier_remove": "Taking a change off", "object.transform_apply": "Fixing the size and turn of"}
+
+
+def _spoken_path(path):
+    """``(thing, what of it)`` for the path of a setting, in words. The thing is empty for settings of the whole scene."""
+    found = re.match(r"""(?:bpy\.)?data\.\w+\[(["'])(.*?)\1\]""", path)
+    rest = path[found.end():] if found else re.sub(r"^(bpy\.)?(context\.)?(scene|data)\.?", "", path)
+    last = re.sub(r"\[[^\]]*\]", "", rest).strip(".").split(".")[-1].replace("_", " ")
+    return found.group(2) if found else "", _SPOKEN.get(last, last)
+
+
+def _spoken_paths(paths):
+    """The settings of several things: ``Ball (mass), Block (friction, bounce)``."""
+    groups = {}
+    for path in paths:
+        thing, what = _spoken_path(path)
+        if what not in groups.setdefault(thing, []):
+            groups[thing].append(what)
+    parts = [thing + (" ({:s})".format(", ".join(w for w in whats if w)) if any(whats) else "") if thing else ", ".join(w for w in whats if w) for thing, whats in groups.items()]
+    return ", ".join(p for p in parts[:4] if p) + (" and {:d} more".format(len(parts) - 4) if len(parts) > 4 else "")
+
+
+def _spoken_command(command):
+    """What a command is called in the menus."""
+    if command in _SPOKEN:
+        return _SPOKEN[command]
+    group, _dot, word = command.partition(".")
+    try:
+        title = getattr(getattr(bpy.ops, group), word).get_rna_type().name
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+        title = ""
+    return "Using \u201c{:s}\u201d on".format(title or word.replace("_", " ") or "a command")
+
+
+def describe(name, arguments, exact=False):
     """
-    One line saying what a call does, for the transcript and the approval question.
+    One line saying what a call does: in plain words for the transcript, and ``exact`` for the approval question.
     Built only from arguments the tool uses, never from the model's own account of it.
     """
     tool = _BY_NAME.get(name)
@@ -1725,11 +1763,14 @@ def describe(name, arguments):
         return nodes.describe(args)
     if name == "run_command":
         target = one_line(args.get("object", ""))
+        if not exact:
+            words = _spoken_command(one_line(args.get("command", "")))
+            return words + " " + target if target else re.sub(r"( on| of|:)$", "", words)
         return "Using {:s}{:s}".format(one_line(args.get("command", "a command")), " on " + target if target else "")
     if name == "set_settings":
         changes = args.get("changes") if isinstance(args.get("changes"), list) else []
         paths = [one_line(c.get("path", "")) for c in changes if isinstance(c, dict)]
-        return ("Changing settings: " + ", ".join(paths))[:300]
+        return ("Changing settings: " + ", ".join(paths) if exact else "Changing " + (_spoken_paths(paths) or "settings"))[:300]
     words = {
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
@@ -1744,8 +1785,8 @@ def describe(name, arguments):
         "picture_effect": "Taking something off the picture" if args.get("remove") else "Working on the picture", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
         "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "compare_model": "Measuring against the 3D model", "follow_model": "Drawing onto the 3D model:", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
-        "command_help": "Reading how to use " + one_line(args.get("command", "")),
-        "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",
+        "command_help": "Looking up a command: " + one_line(args.get("command", "")),
+        "get_settings": "Reading " + (one_line(args.get("path", "")) if exact else _spoken_paths([one_line(args.get("path", ""))]) or "settings"), "read_mesh": "Reading the shape of",
         "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "plan": "Planning the measures", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",

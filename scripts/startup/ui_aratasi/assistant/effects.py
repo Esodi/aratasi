@@ -18,13 +18,13 @@ from .. import desk, materials, motion, stages
 from . import blast, breaking, breeze, bursts, energy, filming, physics, picture, skeleton, sounds, timeline
 from .base import ToolError, find, one_line, rounded, vector
 
-KINDS = ('SHATTER', 'EXPLOSION', 'PUFF', 'SPARKS', 'FIREWORK', 'CONFETTI', 'MAGIC', 'TRAIL', 'BEAM', 'BOLT', 'ENERGY_BALL', 'SHIELD', 'PORTAL', 'AURA',
+KINDS = ('SHATTER', 'EXPLOSION', 'PUFF', 'SMOKE', 'SPARKS', 'FIREWORK', 'CONFETTI', 'MAGIC', 'TRAIL', 'BEAM', 'BOLT', 'ENERGY_BALL', 'SHIELD', 'PORTAL', 'AURA',
          'HOLOGRAM', 'DISSOLVE', 'APPEAR', 'SHAKE')
 WHEN = ('LANDS', 'STARTS', 'STOPS')
 KEPT = "aratasi_effects"
 _SHINES = {'EXPLOSION', 'SPARKS', 'FIREWORK', 'MAGIC', 'TRAIL', 'BEAM', 'BOLT', 'ENERGY_BALL', 'SHIELD', 'PORTAL', 'AURA', 'HOLOGRAM', 'DISSOLVE', 'APPEAR'}
 _COLORS = {'MAGIC': "#7FC8FF", 'TRAIL': "#7FC8FF", 'BEAM': "#3C8CFF", 'BOLT': "#7F9DFF", 'ENERGY_BALL': "#3F9CFF", 'SHIELD': "#3FA5FF", 'PORTAL': "#FF9A33", 'AURA': "#58A8FF",
-           'HOLOGRAM': "#55DDFF", 'DISSOLVE': "#FF9A3C", 'APPEAR': "#7FC8FF", 'SPARKS': "#FFB45A", 'FIREWORK': "#FF5A3C"}
+           'HOLOGRAM': "#55DDFF", 'DISSOLVE': "#FF9A3C", 'APPEAR': "#7FC8FF", 'SMOKE': "#CFCAC4", 'SPARKS': "#FFB45A", 'FIREWORK': "#FF5A3C"}
 _FESTIVE = ("#FF4A3C", "#FFC03C", "#5AFF7A", "#4AA8FF", "#C86AFF", "#FFFFFF")
 _CLAY = ("vase", "cup", "mug", "plate", "bowl", "pot", "porcelain", "ceramic", "tile", "egg", "clay", "jar", "amphora")
 
@@ -212,6 +212,15 @@ def _place(args, things, kind):
         high = Vector([max(b[1][i] for b in boxes) for i in range(3)])
         return (low + high) / 2, max(high - low)
     raise ToolError("say where: at, a point, or names")
+
+
+def _mouth(things):
+    """Where smoke comes out: the middle of the highest part, and how wide that is. A chimney may be one piece with its house."""
+    points = np.concatenate([physics._points(o) for o in things])
+    top = points[:, 2].max()
+    rim = points[points[:, 2] > top - 0.03 * max(np.ptp(points, axis=0).max(), 1e-6)]
+    low, high = rim.min(axis=0), rim.max(axis=0)
+    return Vector(((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, top)), float(min(high[:2] - low[:2]))
 
 
 def _ground(at, without=()):
@@ -531,6 +540,23 @@ def _make(kind, title, args, things, first, struck, velocity):
         tone = color if "color" in args else (0.55, 0.52, 0.49)
         _obj, gone = blast.fireball(title, title, at, radius, first, hot=False, color=tone, seed=seed, dense=strength, lasts=seconds)
         return ["a cloud spreads to {:.3g} m and is gone at frame {:.0f}".format(radius, gone)], [], gone
+    if kind == 'SMOKE':
+        wide = float(args.get("reach", 0.3))
+        if things:
+            at, opening = _mouth(things)
+            at, wide = vector(args["at"], "at") if "at" in args else at, float(args.get("reach", max(0.62 * opening, 0.02)))
+        high = float(args.get("size", (14 if wide > 0.12 else 5) * wide))
+        if not 1.2 * wide <= high <= 400 * wide:
+            raise ToolError("size is how high the smoke rises and reach how wide it is where it comes out; {:.3g} m high does not go with {:.3g} m wide".format(high, wide))
+        wind = Vector(vector(args["wind"], "wind")) if "wind" in args else Vector((0, 0, 0))
+        obj, speed, far = blast.plume(title, title, at, wide, high, color=color, wind=wind, dense=strength, seed=seed, first=first if "first_frame" in args or args.get("when") else None)
+        if things and _moves(things[0]):
+            _tie(obj, things[0])
+        camera = scene.camera
+        if camera is not None and high < 0.03 * (camera.matrix_world.translation - at).length:
+            warnings.append("from the camera, {:.3g} m away, it is tiny; give a larger size".format((camera.matrix_world.translation - at).length))
+        return ["it comes out {:.3g} m wide at {!s} and rises {:.3g} m high with {:.2g} m/s{:s}, all the time".format(
+            wide, rounded(at), high, speed, ", carried {:.3g} m away by the wind".format(far) if far > 0.01 else "")], warnings, max(scene.frame_end, first)
     if kind == 'SPARKS':
         lasts = seconds or 1.5
         reach = float(args.get("size", 1.0))
@@ -832,7 +858,7 @@ def effect(args):
         if key in args and not low <= args[key] <= high:
             raise ToolError("{:s} has to be from {:g} to {:g}".format(key, low, high))
     # The same once more takes the place of what was there. So does breaking something that is broken already.
-    again = [row for row in rows if row["kind"] == kind and row["names"] == names and (names and kind in {'SHATTER', 'DISSOLVE', 'APPEAR', 'HOLOGRAM', 'AURA', 'SHIELD'} or
+    again = [row for row in rows if row["kind"] == kind and row["names"] == names and (names and kind in {'SHATTER', 'SMOKE', 'DISSOLVE', 'APPEAR', 'HOLOGRAM', 'AURA', 'SHIELD'} or
                                                                                     abs(row["first"] - args.get("first_frame", scene.frame_start)) < 1.5 and row.get("at") == args.get("at"))]
     again += [row for row in rows if row not in again and {kind, row["kind"]} <= {'SHATTER', 'EXPLOSION'} and set(names) & set(row["names"])]
     for row in again:

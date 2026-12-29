@@ -141,7 +141,8 @@ Where it ends:
 - **Things travel** along a way: cars whose wheels roll exactly as far as they drive, over hills too; planes and birds that lean
   into bends.
 - **Nature is worked out**: things that fall, topple and are thrown, cloth, flags in the wind, jelly, water, smoke, fire, rain and
-  snow. aratasi measures what came of it: where things came to rest, and whether something fell through or burst.
+  snow. aratasi measures what came of it: where things came to rest, and whether something fell through or burst. Things weigh
+  what their material weighs, and small things come to rest as they do in reality; the engine alone lets them creep for ever.
 - The assistant sees up to twelve moments of a movement in one picture, so it can judge it.
 - **Limits:** the hands have no single fingers. Water, smoke and fire are made for a room or a yard, not
   for a sea.
@@ -217,6 +218,7 @@ Where it ends:
 - **Things break**: glass, clay, stone, wood and metal, each into pieces of its own shape. It happens when the thing lands, or when something
   strikes it: a ball leaves a hole in the pane, and what is far from the hole stays in its frame. The pieces fall by real physics.
 - **Explosions** with fire, light on everything around, sparks, smoke, pieces and a trembling camera. Also dust, sparks, fireworks, confetti.
+- **Smoke from a chimney, steam from a cup**: there at once, for the whole film, as high as asked for, and leaning with the wind.
 - **Magic and energy**: beams, lightning between two things, balls of energy, shields that light up where they are hit, portals, trails, auras,
   holograms. A person can dissolve into motes from the feet up, or come out of nothing, with clothes and hair.
 - **The finished picture**: glow, ten looks such as warm, cold, old film or black and white, dark corners, grain, cinema bars, fades, titles,

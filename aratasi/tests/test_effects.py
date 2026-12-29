@@ -212,6 +212,46 @@ def explodes():
     run("effect", _fails=True, kind="EXPLOSION", at=[0, 0, 0], size=0)
 
 
+def rises():
+    """Smoke from a chimney: there at once, for the whole film, moving, in the wind, and gone without a trace."""
+    scene = bpy.context.scene
+    box("House", [4, 4, 3], [0, 0, 1.5], "#8a6a4a")
+    box("Chimney", [0.5, 0.5, 1.4], [1, 0, 3.5], "#6a4a40")
+    run("set_lighting", preset="DAY")
+    run("set_camera", location=[0, -22, 4], look_at=[0, 0, 5])
+    before, end = left_over(), scene.frame_end
+    clear = picture_of(1)
+    text = run("effect", kind="SMOKE", names=["Chimney"], size=6, color="#303030")
+    check("it comes out of the top", "4.2]" in text and "rises 6 m" in text, text)
+    check("and does not make the film longer", scene.frame_end == end, scene.frame_end)
+    first, later, last = picture_of(1), picture_of(30), picture_of(end)
+
+    def where(rows):
+        """How much smoke there is, and its middle: from 0 left to 1 right, and from 0 at the bottom to 1 at the top."""
+        much = np.abs(rows - clear).sum(axis=2)
+        much[much < 0.03] = 0
+        down, across = np.indices(much.shape)
+        return float((much > 0).mean()), float((much * across).sum() / max(much.sum(), 1e-9) / much.shape[1]), float((much * down).sum() / max(much.sum(), 1e-9) / much.shape[0])
+    seen = [where(rows) for rows in (first, later, last)]
+    check("it is seen at the first, a middle and the last frame", all(0.01 < much < 0.25 for much, _x, _y in seen), seen)
+    check("above the chimney", all(0.5 < x < 0.62 and y > 0.45 for _much, x, y in seen), seen)
+    moved = [float(np.abs(a - b).sum(axis=2).max()) for a, b in ((first, later), (later, last))]
+    check("it moves", min(moved) > 0.05, moved)
+    text = run("effect", kind="SMOKE", names=["Chimney"], size=6, wind=[-3, 0, 0], color="#303030")
+    blown = where(picture_of(30))
+    check("the wind carries it away", "carried" in text and "instead of the one before" in text and blown[1] < seen[1][1] - 0.05, (blown, seen[1], text))
+    text = run("effect", kind="SMOKE", names=["Chimney"], size=6, first_frame=60)
+    check("it can begin later", where(picture_of(50))[0] < 0.002 < where(picture_of(160))[0], (where(picture_of(50)), where(picture_of(160))))
+    run("effect", remove=True, kind="SMOKE")
+    check("nothing is left of it", left_over() == before, (left_over(), before))
+    run("add_object", shape="CYLINDER", name="Cup", size=[0.08, 0.08, 0.1], location=[8, 0, 0.05])
+    text = run("effect", kind="SMOKE", names=["Cup"])
+    check("steam of a cup is as high as steam of a cup", "0.24" in text or "0.25" in text, text)
+    check("a size that cannot be is refused", "size is how high" in run("effect", True, kind="SMOKE", names=["Cup"], size=500))
+    text = run("simulate", True, kind="SMOKE", names=["Cup"], wind=[1, 0, 0])
+    check("smoke that is worked out has no wind, and says what has", "effect SMOKE" in text, text)
+
+
 def shines():
     """Every effect of light is seen where it should be, and only as long as it lasts."""
     from ui_aratasi.assistant import effects, picture
@@ -399,7 +439,7 @@ def heard():
         check("the guide is found for: " + request, "effects" in [skill.key for skill in skills.choose(request, 'ANIMATE')], [skill.key for skill in skills.choose(request, 'ANIMATE')])
 
 
-PARTS = {"falls": falls, "struck": struck, "explodes": explodes, "shines": shines, "vanishes": vanishes, "pictures": pictures, "spoken": spoken, "heard": heard}
+PARTS = {"falls": falls, "struck": struck, "explodes": explodes, "rises": rises, "shines": shines, "vanishes": vanishes, "pictures": pictures, "spoken": spoken, "heard": heard}
 
 if __name__ == "__main__":
     for part in os.environ.get("PARTS", "").split() or PARTS:

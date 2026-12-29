@@ -18,7 +18,7 @@ import tempfile
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 from .. import lighting, materials, motion, stages
 from .base import ToolError, find, one_line, rounded, vector
@@ -29,6 +29,7 @@ TAG_AROUND = lighting.AROUND
 TAG = "aratasi_physics"  # On whatever was made or changed for a simulation: its kind.
 _FROM = "aratasi_from"  # On water, smoke and fire: the names of what it comes from.
 _MOST_THINGS = 2000
+_STEPS = 60  # Between two frames, for small things.
 _LED = 3  # For so many frames a thrown thing is led; let go after two, it has no speed yet and drops.
 
 
@@ -134,10 +135,40 @@ def _round_like(obj):
     return len(points) > 40 and far.max() - far.min() < 0.02 * far.max()
 
 
+# Kilograms in a cubic metre, a little less for what is mostly hollow.
+_DENSE = {'METAL': 7800, 'STONE': 2400, 'GLASS': 2500, 'WOOD': 600, 'RUBBER': 500, 'PLASTIC': 400, 'SOFT': 150}
+
+
+def _weights(things, args):
+    """What everything weighs: as it was asked for, or as what it is made of does. Returns kilograms by name, and that in words."""
+    from . import sounds  # It needs this module itself.
+    asked, found, words = {}, {}, {}
+    for row in args.get("weights") or ():
+        if not 1e-6 <= row["kg"] <= 1e7:
+            raise ToolError("kg has to be from 1e-06 to 1e+07")
+        asked[find(row["name"]).name] = row["kg"]
+    strange = [name for name in asked if name not in {obj.name for obj in things}]
+    if strange:
+        raise ToolError("weights names {:s}, which is not among the things that fall; add it to names".format(_some(strange)))
+    for obj in things:
+        size, stuff = motion._bounds(obj)[1] - motion._bounds(obj)[0], sounds._stuff(obj)
+        volume = max(size.x * size.y * size.z, 1e-12) * (0.52 if _round_like(obj) and not _box_like(obj) else 1.0)
+        found[obj.name] = max(asked.get(obj.name, args.get("weight", volume * _DENSE[stuff])), 1e-3)
+        why = "" if obj.name in asked or "weight" in args else ", as {:s} does".format({'SOFT': "something soft"}.get(stuff, stuff.lower()))
+        words.setdefault("{:.3g} kg{:s}".format(found[obj.name], why), []).append(obj.name)
+    return found, "; ".join("{:s} weigh{:s} {:s}{:s}".format(_some(names), "s" if len(names) == 1 else "", "" if len(names) == 1 else "each ", kg) for kg, names in list(words.items())[:6])
+
+
 def _fall(things, still, args, frames):
+    """Set up and work out solid things. Returns what they weigh, in words."""
     scene = bpy.context.scene
     if len(things) > _MOST_THINGS:
         raise ToolError("{:d} things are more than can fall at once; {:d} is the most".format(len(things), _MOST_THINGS))
+    weights, told = _weights(things, args)
+    times = _enlarging(things)
+    if times > 1:
+        _fall_enlarged(things, still, args, frames, weights, times)
+        return told
     world = scene.rigidbody_world
     if world is None:
         with bpy.context.temp_override(scene=scene):
@@ -179,8 +210,7 @@ def _fall(things, still, args, frames):
         body.friction, body.restitution = args.get("friction", 0.6), args.get("bounce", 0.1)
         body.linear_damping, body.angular_damping = 0.04, 0.1
         if falls:
-            volume = max(size.x * size.y * size.z, 1e-12) * (0.52 if body.collision_shape == 'SPHERE' else 1.0)
-            body.mass = max(args["weight"] if "weight" in args else volume * 600, 1e-3)  # As heavy as wood.
+            body.mass = weights[obj.name]
             body.use_deactivation = True
             for path, count in (("location", 3), ("rotation_euler", 3), ("rigid_body.kinematic", 1)):
                 for i in range(count):
@@ -208,6 +238,149 @@ def _fall(things, still, args, frames):
             body.kinematic = False
             body.keyframe_insert("kinematic", frame=int(frames[0]) + _LED)
             body.kinematic = True
+    _bake(world.point_cache)
+    return told
+
+
+_ROOM = 0.6  # The engine is right for things from about this size on. What is smaller creeps and rocks for ever instead of coming to rest.
+
+
+def _enlarging(things):
+    """How many times larger small things have to be worked out; 1 if they can stay as they are."""
+    if len(things) > 400:
+        return 1.0  # Saving the movement of so many takes too long, and nobody looks at a single one.
+    smallest = min(min(max(v, 1e-9) for v in motion._bounds(o)[1] - motion._bounds(o)[0]) for o in things)
+    return min(_ROOM / smallest, 400.0) if smallest < 0.5 * _ROOM else 1.0
+
+
+def _fall_enlarged(things, still, args, frames, weights, times):
+    """
+    Small things that fall, worked out ``times`` as large with that much more gravity in a world of their own, which takes
+    exactly as long as in the small. What came of it is saved as their movement, so that it stays as it is.
+    """
+    from . import breaking, breeze  # They need this module themselves.
+    main = bpy.context.scene
+    push = Vector(vector(args["push"], "push")) if "push" in args else None
+    pushed = _pushed(things, args) if push is not None else []
+    for obj in things:
+        if obj.parent is not None:
+            place = obj.matrix_world.copy()
+            obj.parent = None
+            obj.matrix_world = place
+        for path, count in (("location", 3), ("rotation_euler", 3), ("rotation_quaternion", 4)):
+            for i in range(count):
+                _unsaved(obj, path, i)
+    if main.rigidbody_world is not None and main.rigidbody_world.collection is not None:
+        for obj in things:  # Of an earlier time, when it was larger. It would hold it where it was then.
+            if obj.name in main.rigidbody_world.collection.objects:
+                main.rigidbody_world.collection.objects.unlink(obj)
+    bpy.context.view_layer.update()
+    ways = breaking._collider_ways(still, frames)
+    scene = bpy.data.scenes.new("aratasi falling")
+    made, meshes, bodies = [], [], []
+    try:
+        scene.render.fps, scene.render.fps_base = main.render.fps, main.render.fps_base
+        scene.gravity, scene.use_gravity = Vector(main.gravity) * times, main.use_gravity
+        begins, ends = 1, len(frames)
+        scene.frame_start, scene.frame_end = begins, ends
+        view = scene.view_layers[0]
+        with bpy.context.temp_override(scene=scene, view_layer=view):
+            bpy.ops.rigidbody.world_add()
+        world = scene.rigidbody_world
+        world.collection = bpy.data.collections.new("aratasi falling")
+        world.point_cache.frame_start, world.point_cache.frame_end = begins, ends + 1
+        world.substeps_per_frame, world.solver_iterations = _STEPS, 40
+
+        def body_of(obj, falls, shape):
+            made.append(obj)
+            obj.rotation_mode = 'QUATERNION'
+            scene.collection.objects.link(obj)
+            world.collection.objects.link(obj)
+            body = obj.rigid_body
+            body.type, body.collision_shape = 'ACTIVE' if falls else 'PASSIVE', shape
+            if shape == 'MESH':
+                body.mesh_source = 'BASE'
+            body.use_margin, body.collision_margin = True, 0.004
+            body.friction, body.restitution = args.get("friction", 0.6), args.get("bounce", 0.1)
+            body.linear_damping, body.angular_damping = 0.04, 0.1
+            return body
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        for obj in things:
+            place, turn, scale = obj.matrix_world.decompose()
+            mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
+            meshes.append(mesh)
+            points = np.empty(len(mesh.vertices) * 3, np.float32)
+            mesh.vertices.foreach_get("co", points)
+            points = points.reshape(-1, 3) * np.array(scale)
+            middle = (points.min(axis=0) + points.max(axis=0)) / 2  # What it turns about, wherever it is counted from.
+            mesh.vertices.foreach_set("co", ((points - middle) * times).astype(np.float32).ravel())
+            mesh.update()
+            copy = bpy.data.objects.new("falls", mesh)
+            shape = 'BOX' if _box_like(obj) or _box_like(copy) else 'SPHERE' if _round_like(copy) else 'MESH' if args.get("exact") else 'CONVEX_HULL'
+            body = body_of(copy, True, shape)
+            copy.location, copy.rotation_quaternion = (place + turn @ Vector(middle)) * times, turn
+            body.mass = weights[obj.name]
+            body.use_deactivation = True
+            body.deactivate_linear_velocity, body.deactivate_angular_velocity = 0.02 * times, 0.25
+            if obj in pushed:
+                start = copy.location.copy()
+                for frame in (0, 6):
+                    copy.location = start + push * times * frame / _rate()
+                    copy.keyframe_insert("location", frame=begins + frame)
+                for curve in motion.fcurves(copy):
+                    for point in curve.keyframe_points:
+                        point.interpolation = 'LINEAR'
+                copy.location = start
+                for frame, led in ((0, True), (_LED, False)):
+                    body.kinematic = led
+                    body.keyframe_insert("kinematic", frame=begins + frame)
+            bodies.append((copy, Vector(middle)))
+        for obj, (mesh, places, turns, scale) in ways.items():
+            meshes.append(mesh)
+            copy = bpy.data.objects.new("still", mesh)
+            body = body_of(copy, False, 'BOX' if _box_like(copy) else 'MESH')
+            copy.location, copy.rotation_quaternion, copy.scale = Vector(places[0]) * times, turns[0], scale * times
+            if len(places) > 1:
+                own = begins + np.arange(len(places))
+                breeze._write(copy, "location", own, np.array(places) * times, 1e-5 * times)
+                breeze._write(copy, "rotation_quaternion", own, np.array(turns), 1e-5)
+                body.kinematic = True
+        table, turned = np.zeros((len(frames), len(things), 3)), np.zeros((len(frames), len(things), 4))
+        with bpy.context.temp_override(scene=scene, view_layer=view):
+            for f in range(len(frames)):
+                scene.frame_set(begins + f)
+                depsgraph = bpy.context.evaluated_depsgraph_get()
+                for i, (copy, middle) in enumerate(bodies):
+                    place = copy.evaluated_get(depsgraph).matrix_world
+                    turn = place.to_quaternion()
+                    table[f, i], turned[f, i] = (place.translation / times - turn @ middle)[:], turn[:]
+    finally:
+        collection = scene.rigidbody_world.collection if scene.rigidbody_world else None
+        actions = [o.animation_data.action for o in made if o.animation_data and o.animation_data.action]
+        for obj in made:
+            bpy.data.objects.remove(obj)
+        for mesh in meshes:
+            bpy.data.meshes.remove(mesh)
+        for action in actions:
+            bpy.data.actions.remove(action)
+        bpy.data.scenes.remove(scene)
+        if collection is not None:
+            bpy.data.collections.remove(collection)
+    for i, obj in enumerate(things):
+        near = 2e-4 * max(max(obj.dimensions), 1e-6)
+        breeze._write(obj, "location", frames, table[:, i], near)
+        turns = [Quaternion(q) for q in turned[:, i]]
+        for one, other in zip(turns, turns[1:]):
+            other.make_compatible(one)
+        if obj.rotation_mode == 'QUATERNION':
+            breeze._write(obj, "rotation_quaternion", frames, np.array([q[:] for q in turns]), 2e-4)
+        else:
+            obj.rotation_mode = 'XYZ' if obj.rotation_mode == 'AXIS_ANGLE' else obj.rotation_mode
+            angles = [turns[0].to_euler(obj.rotation_mode)]
+            for q in turns[1:]:
+                angles.append(q.to_euler(obj.rotation_mode, angles[-1]))
+            breeze._write(obj, "rotation_euler", frames, np.array([e[:] for e in angles]), 5e-4)
+        obj[TAG] = 'FALL'
 
 
 def _unsaved(obj, path, index):
@@ -250,7 +423,7 @@ def _watch(things, frames):
     return table, turns
 
 
-def _fallen(things, still, frames, start_sizes):
+def _fallen(things, still, frames, start_sizes, pushed=()):
     """What came of things that fell, in words and warnings."""
     rate = _rate()
     table, turns = _watch(things, frames)
@@ -267,7 +440,7 @@ def _fallen(things, still, frames, start_sizes):
     bottoms = [motion._bounds(obj)[0].z for obj in things]
     lowest = min((motion._bounds(obj)[0].z for obj in still), default=0.0)
     lost = [things[i].name for i in range(len(things)) if bottoms[i] < lowest - 1.0 * sizes[i]]
-    burst = [things[i].name for i in range(len(things)) if len(steps) and steps[:3, i].max() > 3 + 9.81 * 4 / rate and things[i].rigid_body and not motion.pose_frames(things[i])]
+    burst = [things[i].name for i in range(len(things)) if len(steps) and steps[:3, i].max() > 3 + 9.81 * 4 / rate and things[i] not in pushed]
     if lost:
         warnings.append("{:s} fell past everything, to z {:.3g}. Put something under it, or name in against what it should land on".format(
             _some(lost), min(bottoms)))
@@ -843,6 +1016,9 @@ def simulate(args):
             "" if alive else " WARNING: nothing is in the air; tell the person it did not work.")
     if not args.get("names"):
         raise ToolError("say in names what {:s}".format({'FALL': "falls", 'CLOTH': "is cloth", 'JELLY': "is soft"}.get(kind, "the {:s} comes from".format(kind.lower()))))
+    if kind in {'SMOKE', 'FIRE'} and ("wind" in args or "width" in args):
+        raise ToolError("simulate has no wind or width for {:s}: it rises straight up in a box about seven times as high as its source. {:s}".format(
+            kind.lower(), "effect SMOKE has both, and needs no working out" if kind == 'SMOKE' else "Leave them out"))
     things = _meshes(args["names"], "do that")
     if any("aratasi_landmarks" in obj for obj in things) and kind in {'FALL', 'CLOTH', 'JELLY'}:
         raise ToolError("a person does not {:s} like a thing; use act".format(kind.lower()))
@@ -862,9 +1038,9 @@ def simulate(args):
     sizes = [max(motion._bounds(o)[1] - motion._bounds(o)[0]) for o in things]
     warnings = []
     if kind == 'FALL':
-        _fall(things, still, args, frames)
-        _bake(scene.rigidbody_world.point_cache)
-        lines, warnings = _fallen(things, still, frames, sizes)
+        told = _fall(things, still, args, frames)
+        lines, warnings = _fallen(things, still, frames, sizes, _pushed(things, args) if "push" in args else ())
+        lines.append(told)
     elif kind in {'CLOTH', 'JELLY'}:
         said += (_cloth if kind == 'CLOTH' else _jelly)(things, still, args, frames)
         wind = _wind(args, things)

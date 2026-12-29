@@ -509,6 +509,19 @@ def approval_shows_what_will_run():
             check("{:s} is told in words, whatever it was given".format(tool["name"]), said and "Error" not in said and said != tool["name"].replace("_", " ").capitalize(), said)
     line = tools.describe("delete_objects", {"names": ["Chair", "Table"], "name": "Empty", "why": "only looking"})
     check("the question comes from the arguments that are used", line == "Removing Chair, Table", line)
+    paths = ['data.objects["Steel Ball"].rigid_body.mass', 'data.objects["Steel Ball"].rigid_body.friction', "scene.frame_end", 'data.objects["Box"].modifiers[0].width']
+    for name, given, plain in (
+            ("set_settings", {"changes": [{"path": p, "value": 1} for p in paths]}, "Changing Steel Ball (mass, friction), the last frame, Box (width)"),
+            ("get_settings", {"path": 'data.objects["Block 1.009"]'}, "Reading Block 1.009"),
+            ("get_settings", {"path": "scene.rigidbody_world"}, "Reading rigidbody world"),
+            ("run_command", {"command": "ptcache.bake_all"}, "Working out the movement"),
+            ("run_command", {"command": "object.transform_apply", "object": "Ball"}, "Fixing the size and turn of Ball"),
+            ("run_command", {"command": "mesh.bevel", "object": "Ball"}, "Using \u201cBevel\u201d on Ball"),
+            ("run_command", {"command": "no.such_thing"}, "Using \u201csuch thing\u201d")):
+        line = tools.describe(name, given)
+        check("a step is told in plain words: " + plain, line == plain, line)
+    line = tools.approval_text("set_settings", {"changes": [{"path": paths[0], "value": 1}]})[0]
+    check("but what is asked for names the setting exactly", paths[0] in line, line)
 
     common.new_file()
     state.put("assistant_ask_first", True)

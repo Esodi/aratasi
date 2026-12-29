@@ -103,6 +103,66 @@ def fireball(title, name, at, size, first, *, hot=True, color=(0.34, 0.31, 0.29)
     return obj, first + lasts * bursts.rate()
 
 
+def plume(title, name, at, wide, high, *, color=(0.6, 0.58, 0.56), wind=(0.0, 0.0), first=None, dense=1.0, seed=1):
+    """
+    Smoke or steam that rises from a place for as long as the film goes, ``wide`` where it comes out and ``high`` where it is
+    gone. ``wind`` in metres a second carries it away. With ``first`` it begins at that frame. Returns it, how fast it
+    rises, and how far the wind carries it.
+    """
+    scene = bpy.context.scene
+    material, w, shader = weave.material(name, color)
+    tree = material.node_tree
+    tree.nodes.remove(shader)
+    speed, start, spread = 0.9 * math.sqrt(high), wide / 2, 0.17
+    age = _clock(tree, w, first if first is not None else scene.frame_start - 60 * bursts.rate(), 1.0)
+    blown = Vector((wind[0], wind[1])) * (high / speed)
+    if blown.length > 2.2 * high:
+        blown *= 2.2 * high / blown.length
+    place = w.node('ShaderNodeTexCoord').outputs["Object"]
+    x, y, z = w.node('ShaderNodeSeparateXYZ', ((0, place),)).outputs
+    h = w.math('MINIMUM', w.math('MAXIMUM', w.math('DIVIDE', z, high), 0.0), 1.0)
+    lean = w.math('POWER', h, 1.35)  # Slowly at first, while it is still hot and fast.
+    dx, dy = w.math('SUBTRACT', x, w.math('MULTIPLY', lean, blown.x)), w.math('SUBTRACT', y, w.math('MULTIPLY', lean, blown.y))
+    radius = w.math('ADD', start, w.math('MULTIPLY', w.math('MULTIPLY', h, high), spread))
+    lumps = 1.15 * (start + 0.5 * high * spread)
+    q = w.out('ShaderNodeCombineXYZ', ((0, w.math('ADD', dx, 13.7 * seed)), (1, dy), (2, w.math('SUBTRACT', z, w.math('MULTIPLY', age, speed)))))
+    q = w.scaled(q, 1 / lumps)
+    turning = w.out('ShaderNodeCombineXYZ', ((0, w.math('MULTIPLY', age, 0.11)), (1, w.math('MULTIPLY', age, -0.07))))  # It rolls as it goes up.
+    bent = w.node('ShaderNodeTexNoise', (("Vector", w.vector('ADD', w.scaled(q, 0.55), turning)), ("Scale", 1.0), ("Detail", 1.0))).outputs["Color"]
+    bent = w.vector('SUBTRACT', bent, (0.5, 0.5, 0.5))
+    bx, by, _bz = w.node('ShaderNodeSeparateXYZ', ((0, bent),)).outputs
+    sway = w.math('MULTIPLY', radius, w.math('MULTIPLY', w.ramp(h, 0.0, 0.35), 2.4))
+    dx, dy = w.math('ADD', dx, w.math('MULTIPLY', bx, sway)), w.math('ADD', dy, w.math('MULTIPLY', by, sway))
+    away = w.math('DIVIDE', w.math('SQRT', w.math('ADD', w.math('MULTIPLY', dx, dx), w.math('MULTIPLY', dy, dy))), radius)
+    flow = w.vector('ADD', q, w.scaled(bent, 1.3))
+    lump = w.noise(flow, 1.6, 4.0, 0.55)
+    loose = w.math('ADD', 0.5, w.math('MULTIPLY', h, 2.6))
+    edge = w.math('ADD', w.math('SUBTRACT', 1.0, away), w.math('MULTIPLY', w.math('SUBTRACT', lump, 0.5), loose))
+    body = w.ramp(edge, 0.0, 0.75)
+    left = w.math('MULTIPLY', w.math('POWER', w.math('SUBTRACT', 1.0, h), 1.3), w.ramp(z, 0.0, 0.25 * start))
+    if first is not None:  # The first of it has only come so far.
+        left = w.math('MULTIPLY', left, w.ramp(w.math('SUBTRACT', w.math('MULTIPLY', age, speed), z), 0.0, 0.15 * high))
+    thinner = w.math('POWER', w.math('DIVIDE', start, radius), 1.45)
+    density = w.math('MULTIPLY', w.math('MULTIPLY', body, left), w.math('MULTIPLY', thinner, 2.2 * dense / start))
+    volume = w.node('ShaderNodeVolumePrincipled', (("Color", (*color, 1)), ("Density", density), ("Anisotropy", 0.3)))
+    volume.inputs["Density Attribute"].default_value = ""
+    out = next(n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL')
+    tree.links.new(volume.outputs[0], out.inputs["Volume"])
+    end = 2.3 * (start + high * spread)
+    box = [(min(-1.6 * start, b - end), max(1.6 * start, b + end)) for b in blown]
+    mesh = bpy.data.meshes.new(name)
+    corners = [(i, j, k) for k in (0.0, high) for j in box[1] for i in box[0]]
+    mesh.from_pydata(corners, [], [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)])
+    mesh.materials.append(material)
+    obj = bursts.put(name, mesh, title)
+    obj.location = at
+    obj.hide_select = True
+    obj.display_type = 'BOUNDS'
+    middle = Vector(at) + Vector((blown.x / 2, blown.y / 2, high / 2))
+    clear_air([(middle, 0.5 * math.hypot(high, blown.length) + end, scene.frame_start, scene.frame_end)])
+    return obj, speed, blown.length
+
+
 def _only(obj, first, last):
     """Seen from ``first`` to ``last``, and not before or after."""
     for hidden, frame in ((True, min(bpy.context.scene.frame_start, first) - 1), (False, first), (True, math.ceil(last) + 1)):
