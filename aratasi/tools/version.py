@@ -166,7 +166,10 @@ def main(words=None):
                 raise Refused("the tag v{:s} exists already. Give the version a new number first".format(number))
             release()
             print("{:s} names the changes of {:s} now.".format(CHANGELOG, number))
-            print("Next, once the tests pass: commit it, tag that commit v{:s}, and upload both.".format(number))
+            print("Next, once the tests pass:")
+            print("  1. Commit it and upload the branch aratasi.")
+            print("  2. On GitHub, start \"aratasi Windows build\" on that branch: a changed changelog alone does not start it.")
+            print("  3. When it has succeeded, tag that same commit v{:s} and upload the tag. The installers are made from it.".format(number))
         else:
             number, log = current(), _read(ROOT, CHANGELOG)
             print("aratasi {:s}, {:s}. All {:d} places agree.".format(number, "released" if number in _released(log) else "not released yet", len(PLACES)))

@@ -369,7 +369,9 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 - **A new number:** `python aratasi/tools/version.py 1.2.0` writes it in all three places. It refuses a lower number, and a test fails if the
   places do not agree. The window title, the splash picture and the file properties show it after the next build.
 - **A release:** when all tests pass, `python aratasi/tools/version.py --release` turns "Unreleased" into that version with the date. Then this
-  state is committed and gets a tag, such as `v1.1.0`. From the tag the installers are made. The command itself never tags or publishes.
+  state is committed and uploaded, and "aratasi Windows build" is started on it by hand on GitHub, because a changed changelog alone does not
+  start it. When that has succeeded, the same commit gets a tag, such as `v1.1.0`, and the installers are made from the tag. The command
+  itself never tags or publishes.
 - **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
   That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
 - Nothing has been published so far. The tag `v1.0.0` is on your PC only.
