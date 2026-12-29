@@ -228,7 +228,7 @@ def _bounds_contain(obj, point):
 def _check_light_inside(scene, objects):
     depsgraph = bpy.context.evaluated_depsgraph_get()
     meshes = [obj for obj in objects if obj.type == 'MESH' and len(obj.data.polygons) < 20_000]
-    for light in (obj for obj in objects if obj.type == 'LIGHT' and obj.data.type != 'SUN'):
+    for light in (obj for obj in objects if obj.type == 'LIGHT' and obj.data.type != 'SUN' and "aratasi_effect" not in obj):  # What explodes shines from within.
         position = light.matrix_world.translation
         for mesh in meshes:
             if not _bounds_contain(mesh, position) or not _inside_mesh(mesh, position, depsgraph):

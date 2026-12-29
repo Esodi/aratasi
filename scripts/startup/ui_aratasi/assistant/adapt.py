@@ -306,6 +306,48 @@ def closest(name, known):
     return same[0] if len(same) == 1 else ""
 
 
+# What people and models say for a word that a tool knows by another name: only where one thing alone can be meant.
+_FRAMINGS = {"CLOSE_UP": 'FACE', "CLOSEUP": 'FACE', "CLOSE": 'FACE', "EXTREME_CLOSE_UP": 'EYES', "MEDIUM_CLOSE_UP": 'SHOULDERS', "PORTRAIT": 'SHOULDERS', "BUST": 'SHOULDERS',
+             "MEDIUM": 'HALF', "MEDIUM_SHOT": 'HALF', "WAIST": 'HALF', "FULL": 'WHOLE', "FULL_SHOT": 'WHOLE', "FULL_BODY": 'WHOLE', "BODY": 'WHOLE', "LONG": 'WIDE', "LONG_SHOT": 'WIDE',
+             "WIDE_SHOT": 'WIDE', "ESTABLISHING": 'VERY_WIDE', "EXTREME_WIDE": 'VERY_WIDE'}
+SAID = {
+    "set_material": {"preset": {"WOOD": 'OAK', "PINE_WOOD": 'OAK', "PINE": 'OAK', "BIRCH": 'OAK', "DARK_WOOD": 'WALNUT', "MAHOGANY": 'WALNUT', "STEEL": 'METAL', "IRON": 'METAL', "CHROME": 'METAL',
+                                "SILVER": 'METAL', "ALUMINIUM": 'METAL', "ALUMINUM": 'METAL', "BRASS": 'GOLD', "ROCK": 'STONE', "CONCRETE": 'STONE', "MARBLE": 'STONE', "CLOTH": 'FABRIC',
+                                "COTTON": 'FABRIC', "WOOL": 'FABRIC', "CERAMIC": 'CLAY', "TERRACOTTA": 'CLAY', "WHITE_PAINT": 'PAINT'}},
+    "add_hair": {"kind": {"HAIR": 'SCALP', "HEAD": 'SCALP', "BROWS": 'EYEBROWS', "BROW": 'EYEBROWS', "EYELASHES": 'LASHES'}},
+    "add_object": {"shape": {"BOX": 'CUBE', "BALL": 'SPHERE', "TUBE": 'CYLINDER', "RING": 'TORUS', "DONUT": 'TORUS', "FLOOR": 'PLANE', "PYRAMID": 'CONE'}},
+    "film": {"framing": _FRAMINGS, "framing_to": _FRAMINGS,
+             "move": {"STATIC": 'STAY', "STILL": 'STAY', "FIXED": 'STAY', "DOLLY_IN": 'PUSH_IN', "ZOOM_IN": 'PUSH_IN', "DOLLY_OUT": 'PULL_OUT', "ZOOM_OUT": 'PULL_OUT', "TRACK": 'FOLLOW',
+                      "TRACKING": 'FOLLOW', "CIRCLE": 'ORBIT', "FLYOVER": 'FLY', "FLY_OVER": 'FLY', "DRONE": 'FLY'}},
+    "set_lighting": {"preset": {"DAWN": 'MORNING', "SUNRISE": 'MORNING', "DUSK": 'SUNSET', "SUNNY": 'DAY', "DAYLIGHT": 'DAY', "CLOUDY": 'OVERCAST', "STUDIO": 'SOFT', "HORROR": 'SCARY'}},
+    "landscape": {"kind": {"MEADOW": 'PLAIN', "FIELD": 'PLAIN', "GRASSLAND": 'PLAIN', "FLAT": 'PLAIN', "DESERT": 'DUNES', "BEACH": 'ISLAND', "POND": 'LAKE'}},
+    "grow": {"kind": {"TREE": 'OAK', "FIR": 'PINE', "SPRUCE": 'PINE', "STONE": 'ROCK', "BOULDER": 'ROCK'}},
+    "furnish": {"kind": {"COUCH": 'SOFA', "BOOKSHELF": 'SHELF', "BOOKCASE": 'SHELF', "WARDROBE": 'CABINET', "CUPBOARD": 'CABINET', "TV": 'SCREEN', "TELEVISION": 'SCREEN', "MONITOR": 'SCREEN',
+                         "CARPET": 'RUG', "FLOOR_LAMP": 'LAMP', "CEILING_LAMP": 'PENDANT', "STREETLIGHT": 'STREET_LAMP', "LANTERN": 'STREET_LAMP', "PAINTING": 'PICTURE', "PLANT": 'POT_PLANT',
+                         "STAIRCASE": 'STAIRS'}},
+    "act": {"motion": {"STAND_UP": 'STAND', "SIT_DOWN": 'SIT', "JOG": 'RUN', "SQUAT": 'CROUCH', "KNEEL": 'CROUCH', "GRAB": 'REACH', "LOOK_AT": 'LOOK'}},
+    "small_motion": {"expression": {"HAPPY": 'SMILE', "SMILING": 'SMILE', "LAUGH": 'LAUGHING', "SHOUT": 'SHOUTING', "SCREAMING": 'SHOUTING', "FEAR": 'AFRAID', "SCARED": 'AFRAID', "SURPRISE": 'SURPRISED',
+                                    "SADNESS": 'SAD', "ANGER": 'ANGRY', "CALM": 'NEUTRAL', "DISGUST": 'DISGUSTED'},
+                     "kind": {"BREATHE": 'ALIVE', "BREATHING": 'ALIVE', "IDLE": 'ALIVE', "SMILE": 'EXPRESSION', "CRY": 'TEARS'}},
+    "effect": {"kind": {"EXPLODE": 'EXPLOSION', "BREAK": 'SHATTER', "LIGHTNING": 'BOLT', "LASER": 'BEAM', "FIREWORKS": 'FIREWORK', "FORCE_FIELD": 'SHIELD', "GLOW": 'AURA', "VANISH": 'DISSOLVE'}},
+    "simulate": {"kind": {"RIGID_BODY": 'FALL', "FALLING": 'FALL', "COLLISION": 'FALL', "FLUID": 'WATER', "SOFT_BODY": 'JELLY'}},
+    "animate": {"motion": {"ROTATE": 'SPIN', "HOVER": 'FLOAT', "JUMP": 'HOP'}},
+}
+
+
+def in_our_words(tool, arguments):
+    """The arguments with the words this tool uses."""
+    if not isinstance(arguments, dict) or tool not in SAID:
+        return arguments
+    read = dict(arguments)
+    for key, words in SAID[tool].items():
+        if isinstance(read.get(key), str):
+            read[key] = words.get(re.sub(r"[\s-]+", "_", read[key].strip()).upper(), read[key])
+    if tool == "small_motion" and str(arguments.get("kind", "")).upper() == "SMILE":
+        read.setdefault("expression", 'SMILE')
+    return read
+
+
 def like(name, known, count=3):
     """Names a wrong one may have been meant for."""
     plain = {_plain(item): item for item in known}

@@ -215,7 +215,7 @@ TOOLS = [
         "and metallic (0 or 1). The grain of a preset grows with the object; pattern_size gives it a real width in metres instead, "
         "such as 0.02 for wood, on anything from a ring to a tower."),
      "parameters": _object({
-         "names": {"type": "array", "items": _TEXT}, "preset": _choice(*materials.PRESETS), "pattern_size": _NUMBER,
+         "names": {"type": "array", "items": _TEXT}, "preset": _choice(*(word if word != 'PINE' else 'GREEN_PAINT' for word in materials.PRESETS)), "pattern_size": _NUMBER,
          "color": _COLOR, "roughness": _NUMBER, "metallic": _NUMBER, "glow": _NUMBER}, ["names"])},
     {"name": "use_textures", "description": (
         "Make a material out of the person's own pictures: attached files, or files of the project (list_files). files takes all pictures of one "
@@ -1215,7 +1215,7 @@ def _set_material(args):
             raise ToolError("{:s} cannot have a material".format(obj.name))
     note = ""
     if "preset" in args:
-        material = materials.preset(args["preset"])
+        material = materials.preset('PINE' if args["preset"] == 'GREEN_PAINT' else args["preset"])  # Its name in the menus is Painted green.
         if "pattern_size" in args:
             if not args["pattern_size"] > 0:
                 raise ToolError("pattern_size is how wide one grain or patch is, in metres")
@@ -1533,7 +1533,7 @@ def prepare(name, arguments):
                 if key in {"arguments", "parameters", "args", "input", "kwargs"} and key not in properties and isinstance(inside, (dict, str)):
                     arguments = json.loads(inside) if isinstance(inside, str) else inside
         given = arguments
-        arguments = _coerce(arguments, tool["parameters"])
+        arguments = _coerce(adapt.in_our_words(name, arguments), tool["parameters"])
         ignored = []
         if isinstance(arguments, dict):
             known = tool["parameters"].get("properties", {})

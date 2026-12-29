@@ -195,3 +195,7 @@ The first version. Built on Blender 5.2.6 LTS, and it opens and saves the same `
 - AMD ray tracing acceleration and Intel graphics cards are not switched on.
 - The assistant has not yet been tried against Claude itself.
 - A slow view in heavy scenes, very high detail sculpting and large simulations are as they were.
+- The assistant understands everyday words for its tools: wood, couch, close-up, dolly in. Asked for pine it gives wood;
+  it used to give green paint.
+- The final check no longer complains about stones and fences on a slope, street lamps, lamps that hang from a ceiling, or
+  the light of an explosion. The bar between the legs of a bench is now held by the legs. It used to hang in the air.

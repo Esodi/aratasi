@@ -99,6 +99,24 @@ def every_kind():
             check("{:s} has what it is made of".format(kind), obj.material_slots and all(slot.material for slot in obj.material_slots))
 
 
+def nothing_loose():
+    """No part of any piece hangs beside the others, in any usual size."""
+    from ui_aratasi.assistant import furnish, tools, verify
+    loose = []
+    for kind, usual in furnish.SIZES.items():
+        if kind in {'ROOM', 'HOUSE', 'PICTURE', 'CURTAINS'}:
+            continue
+        for share in ((1, 1, 1), (0.8, 0.9, 0.9), (1.5, 1.1, 1.1)):
+            fresh()
+            work = verify.Check("a piece of furniture")
+            work.starts()
+            arguments = {"kind": kind, "name": "Piece", "size": [round(a * b, 3) for a, b in zip(usual, share)], "location": [0, 0, 1.8 if kind == 'PENDANT' else 0]}
+            text, _picture, bad = tools.run("furnish", arguments)
+            work.saw("furnish", arguments, text, bad, changes=True)
+            loose += [(kind, share, text[:300]) for text in ([text] if bad else [t for key, t in work.faults().items() if key[0] in {"air", "under", "tips", "sunk", "lies"}])]
+    check("every piece of furniture holds together", not loose, loose)
+
+
 def rooms():
     fresh()
     text = run("furnish", kind="ROOM", name="Room", size=[6, 5, 2.7])
@@ -302,7 +320,7 @@ def no_false_alarms():
     check("nor does the check at the end of a request", not found, found)
 
 
-for part in (every_kind, rooms, as_it_is_said, in_the_walls, tables, houses, people, sitting, sitting_too, no_false_alarms):
+for part in (every_kind, nothing_loose, rooms, as_it_is_said, in_the_walls, tables, houses, people, sitting, sitting_too, no_false_alarms):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

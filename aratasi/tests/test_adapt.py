@@ -408,8 +408,28 @@ def commands_that_need_something():
     check("a search with too many words finds something", "mesh.bevel" in text, text)
 
 
+def said_otherwise():
+    """Everyday words for what a tool knows by another name."""
+    from ui_aratasi.assistant import adapt
+    wrong = []
+    for tool, keys in adapt.SAID.items():
+        properties = next(t for t in tools.TOOLS if t["name"] == tool)["parameters"]["properties"]
+        for key, words in keys.items():
+            wrong += [(tool, key, word, aim) for word, aim in words.items() if aim not in properties[key]["enum"] or word in properties[key]["enum"]]
+    check("every such word leads to one the tool has, and hides none", not wrong, wrong)
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    tools.run("add_object", {"shape": "box", "name": "Plank"})
+    text = tools.run("set_material", {"names": ["Plank"], "preset": "pine"})[0]
+    check("pine is wood, not green paint", "Oak wood" in text, text)
+    text = tools.run("set_material", {"names": ["Plank"], "preset": "GREEN_PAINT"})[0]
+    check("green paint has a name of its own", "Painted green" in text, text)
+    text = tools.run("film", {"subject": "Plank", "framing": "full shot", "move": "dolly in", "seconds": 1})[0]
+    check("a camera is told in the words of films", "comes nearer" in text, text)
+
+
 for part in (everyone_has_every_tool, a_forgetful_one, a_busy_service, a_picky_service, a_clumsy_one, one_that_gives_up_early, one_that_writes_scripts, one_that_goes_round,
-             long_answers, commands_that_need_something):
+             long_answers, commands_that_need_something, said_otherwise):
     common.section(part)
 server.shutdown()
 common.finish()

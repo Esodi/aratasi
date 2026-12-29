@@ -231,6 +231,20 @@ class _Ground:
             self._known[id(item)] = min(heights), max(heights)
         return self._known[id(item)]
 
+    def buried(self, item):
+        """How deep even the highest-lying of its feet is in the ground, and how high the ground is there."""
+        if self.land is None or item.points is None:
+            low = self.under(item)[0]
+            return low - item.low.z, low
+        feet = item.points[item.points[:, 2] < item.low.z + 1.5 * item.fine + 0.005 * item.size.z]
+        feet = feet[numpy.linspace(0, len(feet) - 1, min(len(feet), 24)).astype(int)]
+        rows = []
+        for x, y, z in feet.tolist():
+            level = land.height_at(self.land, x, y)
+            level = land.height_at(self.far, x, y) if level is None and self.far is not None else level
+            rows.append(((level or 0.0) - z, level or 0.0))
+        return min(rows)
+
     def carries(self, item):
         """Whether it stands on the ground, or swims."""
         return item.low.z <= max(self.under(item)[1], self.water if self.land is not None else 0.0) + item.fine + 0.01 * item.size.z
@@ -242,7 +256,7 @@ class _Ground:
 
 def _grown(obj):
     """Trees and rocks: their foot is in the ground, and they lean."""
-    return bool(obj.get("aratasi_plant"))
+    return bool(obj.get("aratasi_plant") or obj.get("aratasi_grown"))
 
 
 def _items(names, state, changed):
@@ -304,7 +318,7 @@ def _falling_over(items, objects, touching, changed, ground):
         seen |= group
         owners = {items[i].owner for i in group}
         if not owners & changed or any(items[i].points is None for i in group) or \
-                any(objects[name].get("aratasi_landmarks") or _grown(objects[name]) or feedback.goes_along(objects[name]) or
+                any(objects[name].get("aratasi_landmarks") or _grown(objects[name]) or objects[name].get("aratasi_rooted") or feedback.goes_along(objects[name]) or
                     any(m.type in _ADDS_SHAPE for m in objects[name].modifiers) for name in owners):
             continue
         weights = [_weight(objects[name]) for name in owners]
@@ -362,12 +376,13 @@ def _standing(names, state, changed):
         item = items[i]
         if i in lying or feedback.goes_along(objects[item.owner]):
             continue
-        floor, grown = ground.under(item)[0], _grown(objects[item.owner])
-        if (item.high.z if grown else item.low.z) < floor - max(item.fine, 0.02 * item.size.z) and item.size.z > 1e-4 * max(item.size):
+        (depth, floor), grown = ground.buried(item), _grown(objects[item.owner])
+        rooted = ground.land is not None and objects[item.owner].get("aratasi_rooted")  # Posts are set into the ground.
+        if depth > (item.size.z if grown or rooted else max(item.fine, 0.02 * item.size.z)) and item.size.z > 1e-4 * max(item.size):
             found["under", item.label] = "{:s} reaches {:s} under the {:s}. Move it up by {:.6g}, unless that is wanted.{:s}".format(
-                item.label, _length(floor - item.low.z), "floor (z 0)" if ground.land is None else "ground, which is at z {:.6g} there".format(floor), floor - item.low.z, how)
+                item.label, _length(depth), "floor (z 0)" if ground.land is None else "ground, which is at z {:.6g} there".format(floor), depth, how)
             continue
-        if grown:
+        if grown or rooted:
             continue
         for j in touching[i]:
             other = items[j]
@@ -391,7 +406,7 @@ def _standing(names, state, changed):
     def held(i):
         """Whatever hangs together with the floor, or with something that was there before, is held."""
         item = items[i]
-        return ground.carries(item) or item.owner not in changed or feedback.carried(objects[item.owner])
+        return ground.carries(item) or bool(objects[item.owner].get("aratasi_hangs")) or item.owner not in changed or feedback.carried(objects[item.owner])
 
     seen = set()
     for start in ours:
@@ -432,6 +447,11 @@ def _standing(names, state, changed):
                 text += ". The nearest thing is {:s}, {:.6g} m away".format(b.label, away) if away < math.inf else ""
             elif away < math.inf:
                 text += ". The nearest thing is {:s}; moving by {:s} would make them touch".format(b.label, " and ".join(steps))
+        if ground.land is not None:
+            lowest = min((items[i] for i in group), key=lambda item: item.low.z)
+            below = ground.under(lowest)[1]
+            if 0 < lowest.low.z - below < max(lowest.size):
+                text += ". The ground under it is at z {:.6g}: move it down by {:.6g} to stand there".format(below, lowest.low.z - below)
         found["air", own_names[0]] = text + ". Put right what should be held up, unless it is meant to float.{:s}".format(
             how if any(items[i].piece for i in group) else "")
     return found

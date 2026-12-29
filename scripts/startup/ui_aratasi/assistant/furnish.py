@@ -82,11 +82,13 @@ def _bench(kit, w, d, h, o):
     wide = d / planks
     for i in range(planks):
         kit.box(o.wood, (0, (i + 0.5) * wide - d / 2, h - 0.02), (w, wide - 0.008, 0.04), 0.007)
-    for x in [side * (w / 2 - min(0.18, 0.2 * w)) for side in (-1, 1)] + ([0] if w > 2.4 else []):
+    stands = w / 2 - min(0.18, 0.2 * w)
+    for x in [side * stands for side in (-1, 1)] + ([0] if w > 2.4 else []):
+        kit.between(o.wood, (x - 0.018, -d / 2 + 0.045, 0.35 * h + 0.005), (x + 0.018, d / 2 - 0.045, 0.35 * h + 0.055), 0.005)
         kit.between(o.wood, (x - 0.03, -d / 2 + 0.03, h - 0.09), (x + 0.03, d / 2 - 0.03, h - 0.04), 0.006)
         for side in (-1, 1):
             kit.bar(o.wood, (x, side * (d / 2 - 0.025), 0), (x, side * (d / 2 - 0.075), h - 0.045), 0.055, 0.045, 0.007)
-    kit.between(o.wood, (-w / 2 + 0.2, -0.02, 0.35 * h), (w / 2 - 0.2, 0.02, 0.35 * h + 0.06), 0.006)
+    kit.between(o.wood, (-stands, -0.02, 0.35 * h), (stands, 0.02, 0.35 * h + 0.06), 0.006)
 
 
 def _sofa(kit, w, d, h, o):
@@ -1003,6 +1005,10 @@ def furnish(args):
             obj["aratasi_round"] = True
         if kind in {'CHAIR', 'STOOL', 'ARMCHAIR', 'SOFA', 'BENCH', 'BED'}:
             obj[SEAT] = kind
+        if kind in {'FENCE', 'STREET_LAMP'}:
+            obj["aratasi_rooted"] = True
+        if kind == 'PENDANT':
+            obj["aratasi_hangs"] = True
         for i in range(1, len(spots)):
             other = bpy.data.objects.new("{:s} {:d}".format(name, i + 1), obj.data)
             bpy.context.scene.collection.objects.link(other)
