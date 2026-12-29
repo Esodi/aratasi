@@ -143,6 +143,36 @@ def steps():
     yield 0.2
     check("and closes again", 1 not in talk._opened[first] and 8 in talk._opened[first], talk._opened[first])
 
+    # Everything an answer did can be taken back at once, and brought back.
+    assistant.show(None)
+    assistant.reset_all()
+    heard = Slow(box("Left", -4), box("Right", 4), ("update_object", {"name": "Lamp", "move_by": [0, 0, 1]}), ("get_scene", {}), "Two boxes.", "Again.", pause=0.1)
+    assistant.make_provider = lambda: heard
+    height = lamp_at = bpy.data.objects["Lamp"].location.z
+    talk.ask(bpy.context, "Put a box on each side")
+    yield from until(lambda: assistant.session() is not None and not assistant.session().busy, 15)
+    yield 0.4
+    shot("crew_back")
+    names = lambda: {"Left", "Right"} & {o.name for o in bpy.context.scene.objects}
+    check("what was done can be taken back at once", has("talk.back") and names() == {"Left", "Right"}, names())
+    yield from click("talk.back")
+    yield 0.4
+    height = bpy.data.objects["Lamp"].location.z
+    shot("crew_taken")
+    check("one click takes all of it back", not names() and abs(height - lamp_at) < 1e-4 and has("talk.back"), (names(), height, lamp_at))
+    yield from click("talk.back")
+    yield 0.4
+    check("and another brings it back", names() == {"Left", "Right"} and abs(bpy.data.objects["Lamp"].location.z - lamp_at - 1) < 1e-4, names())
+    yield from click("undo")
+    yield 0.4
+    check("after a step back by hand it is not offered, since it would take too much", not has("talk.back") and names() == {"Left", "Right"}, names())
+    yield from click("redo")
+    yield 0.4
+    check("nor is it after that", not has("talk.back"))
+    talk.ask(bpy.context, "Once more")
+    yield from until(lambda: not assistant.session().busy, 10)
+    check("an answer that changed nothing has nothing to take back", not has("talk.back") and "took back" not in heard.heard[-1], heard.heard[-1:])
+
     # Auto mode: always in sight, offered where a question waits, and set in the sheet.
     script = "import bpy\nbpy.context.scene['marked'] = 1"
     assistant.show(None)

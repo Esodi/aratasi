@@ -1057,12 +1057,16 @@ def register():
     bpy.types.WindowManager.aratasi_accept = BoolProperty(name="I accept this risk", get=_get_accept, set=_set_accept)
     bpy.app.handlers.load_pre.append(_file_opened)
     bpy.app.handlers.save_pre.append(physics.keep)
+    bpy.app.handlers.undo_post.append(agent.count_undone)
+    bpy.app.handlers.redo_post.append(agent.count_undone)
 
 
 def unregister():
     reset_all()
     bpy.app.handlers.load_pre.remove(_file_opened)
     bpy.app.handlers.save_pre.remove(physics.keep)
+    bpy.app.handlers.undo_post.remove(agent.count_undone)
+    bpy.app.handlers.redo_post.remove(agent.count_undone)
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
     del bpy.types.WindowManager.aratasi_auto

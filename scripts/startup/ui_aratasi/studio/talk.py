@@ -372,9 +372,18 @@ def _status(drawn, x, y, w, now):
         w -= 86 * s
         if shell.place() == 'SCENE' and progress.first_look():
             shell.later(_watch, 0.1)
+    session = assistant.session()
+    taken = session is not None and session.may_bring_back()
+    text = "Taken back" if taken else "{:s}, {:d} step{:s} in {:s}".format(words, steps, "" if steps == 1 else "s", progress.duration(seconds))
+    if taken or session is not None and session.may_take_back():
+        title = "Bring back" if taken else "Take back"
+        wide = 108 * s if w - 30 * s - paint.text_width(text, 13 * s, True) > 112 * s else 34 * s  # Only its sign where there is no room for words.
+        drawn.button("talk.back", x + w - wide + 2 * s, y - 2 * s, wide, 30 * s, title if wide > 40 * s else "",
+                     lambda c: shell.later(lambda: (session.bring_back if taken else session.take_back)()), icon="redo" if taken else "undo", kind='SOFT', size=13,
+                     tip="Do it all again" if taken else "Take back everything it did for this request")
+        w -= wide + 6 * s
     p.icon("check" if what == "done" else "alert", x + 1 * s, middle - 7 * s, 14 * s, 'PLAIN' if what == "done" else 'BAD')
-    p.text(x + 26 * s, middle - 5 * s, "{:s}, {:d} step{:s} in {:s}".format(
-        words, steps, "" if steps == 1 else "s", progress.duration(seconds)), 13, "ink", bold=True, width=w - 30 * s)
+    p.text(x + 26 * s, middle - 5 * s, text, 13, "ink", bold=True, width=w - 30 * s)
 
 
 def _unfold(session, index):

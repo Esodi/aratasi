@@ -326,6 +326,8 @@ question that is waiting also offers it. The gear has the third choice, a yes fo
 In auto mode it still asks before the few things that cannot be taken back: deleting or overwriting files, starting programs,
 going online, and changing or closing aratasi itself. For this, each script is read before it runs. That catches mistakes; it is no
 guarantee against a script made to deceive. How your scene was before each request is kept, so *Go back to before* always works.
+**Take back**, beside "Finished", undoes everything the last request did with one click, and **Bring back** does it again. The button is only
+there while nothing else was done since, so that it never takes your own work with it.
 
 ### Limits
 

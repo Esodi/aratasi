@@ -151,6 +151,9 @@ class Session:
         self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken).
         self.mode_before = 'OBJECT'  # The mode the request found the work in.
         self._history = None  # The person's own actions, as last seen.
+        self._undone = 0  # How often anything had been taken back by then.
+        self.whole = True  # Whether every change of this request can still be taken back.
+        self.taken = []  # What the person took back at once, for bringing it back.
         self.script_text = ""  # Name of the text block showing its script.
         self.script_opened = ""  # Id of the call whose whole script was opened.
         self._approved = ""
@@ -203,7 +206,10 @@ class Session:
         self._tries = {}
         self._warned = False
         self._request_text = text
-        self.undo_steps = []
+        self.undo_steps, self.whole = [], True
+        if self.taken:
+            note += "\n(The person took back everything you changed for the request before this one. The scene is as it was before that.)"
+            self.taken = []
         self.desk.pointed = set(desk.now().pointed)
         self.desk.begin()
         if self.desk.plan is not None:
@@ -520,14 +526,19 @@ class Session:
             # Also after a failure, which may have got part of the way.
             step = _undo_step("Assistant: " + call.name.replace("_", " "))
             if desk.changes[0] != self._change:
+                self.whole = self.whole and not self.undo_steps
                 self.undo_steps.clear()  # Another assistant came between: what is before that cannot be taken back alone.
             desk.changes[0] += 1
             self._change = desk.changes[0]
             if step:
                 self.undo_steps.append(step)
                 # Blender keeps only so many steps; forget the changes it has dropped.
-                del self.undo_steps[:-max((bpy.context.preferences.edit.undo_steps - 2) // 2, 1)]
-        self._history = _person_history()
+                kept = max((bpy.context.preferences.edit.undo_steps - 2) // 2, 1)
+                self.whole = self.whole and len(self.undo_steps) <= kept
+                del self.undo_steps[:-kept]
+            else:
+                self.whole = False
+        self._seen()
         if self.check is not None:
             self.check.saw(call.name, arguments, text, failed, changes=changes)
         if failed:
@@ -542,6 +553,49 @@ class Session:
         if image and not self.provider.sees_images:
             text, image = "rendered, but this model cannot look at pictures; rely on check_scene", None
         self.results.append(providers.Result(call, text, image_png=image, is_error=failed))
+        return True
+
+    def _seen(self):
+        """Remember what the person had done up to now."""
+        self._history, self._undone = _person_history(), undone[0]
+
+    def _untouched(self):
+        """Whether nobody has done anything since the last change of this conversation."""
+        return not self.busy and not bpy.app.background and desk.changes[0] == self._change and self._undone == undone[0] and \
+            _person_history() == self._history
+
+    def may_take_back(self):
+        """Whether the person can have all changes of the last request taken back at once."""
+        return bool(self.undo_steps) and self.whole and self._untouched()
+
+    def may_bring_back(self):
+        return bool(self.taken) and self._untouched()
+
+    def take_back(self):
+        """For the person: undo everything the last request changed. Returns whether that was done."""
+        if not self.may_take_back():
+            return False
+        steps = list(self.undo_steps)
+        text, _image, failed, _partial = self._take_back({"steps": len(steps)})
+        self._seen()
+        if failed:
+            self.log.append(("error", text[:1].upper() + text[1:]))
+            return False
+        self.taken = steps
+        return True
+
+    def bring_back(self):
+        """For the person: do again what was just taken back."""
+        if not self.may_bring_back():
+            return False
+        steps, self.taken = self.taken, []
+        with in_viewport():
+            for _mode, count in steps:
+                for _ in range(count):
+                    if bpy.ops.ed.redo.poll():
+                        bpy.ops.ed.redo()
+        self.undo_steps = steps
+        self._seen()
         return True
 
     def _take_back(self, arguments):
@@ -573,6 +627,14 @@ class Session:
 
 
 _STROKE_MODES = frozenset(('SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PAINT'))
+
+
+undone = [0]  # How often something was taken back or done again, by whomever.
+
+
+@bpy.app.handlers.persistent
+def count_undone(*_args):
+    undone[0] += 1
 
 
 def _person_history():
