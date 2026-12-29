@@ -53,6 +53,12 @@ def _along(context, point, axis):
     return (b - a) / size
 
 
+def _end_on(context, point, run):
+    """Whether an axis points at the eye: there a small step of the hand would be a very long way along it."""
+    aside = _along(context, point, context.region_data.view_rotation @ Vector((1.0, 0.0, 0.0)))
+    return run is None or aside is None or run.length < 0.2 * aside.length
+
+
 def _begin(obj):
     """Remember how things were, once per drag."""
     if not io.dragging or "matrix" in _start:
@@ -183,7 +189,7 @@ def draw(drawn):
         opposite = matrix @ local
         at = _to_screen(context, face)
         run = _along(context, face, outward * sign)
-        if at is None or run is None or run.length_squared < 30:
+        if at is None or _end_on(context, face, run):
             continue
         id = "handle.stretch{:d}".format(axis)
 
@@ -208,7 +214,7 @@ def draw(drawn):
     # Lifting and resizing, above it.
     top = _to_screen(context, Vector((center.x, center.y, high.z)))
     run = _along(context, center, Vector((0.0, 0.0, 1.0)))
-    if top is not None and run is not None and run.length_squared > 30:
+    if top is not None and not _end_on(context, center, run):
         up = run.normalized()
         at = top + up * 40 * s
 

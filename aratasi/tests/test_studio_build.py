@@ -283,8 +283,8 @@ def steps():
     import math
     from mathutils import Euler, Vector
     ball = next(o for o in bpy.context.scene.objects if o.name.startswith("Ball"))
-    ball.select_set(True)
-    bpy.context.view_layer.objects.active = ball
+    from ui_aratasi import stages
+    stages.make_active(bpy.context, ball)
     view = work.view().region_3d
     kept = view.view_location.copy(), view.view_distance, view.view_rotation.copy(), ball.location.copy()
     view.view_location, view.view_distance = Vector((0, 0, 1)), 8 * max(ball.dimensions)
@@ -300,7 +300,18 @@ def steps():
     moved = ball.matrix_world.translation - before
     now = point(ball)
     check("something as high as the eye follows the pointer and does not fly off",
-          0.1 < moved.length < view.view_distance * 0.5 and abs(now[0] - at[0] - 120) < 12 and abs(now[1] - at[1] - 40) < 12, (moved, at, now))
+          0.1 < moved.length < view.view_distance * 0.5 and abs(now[0] - at[0] - 120) < 20 and abs(now[1] - at[1] - 40) < 20, (moved, at, now))  # The first step only begins the drag.
+    # Its dots, whatever its size: not on the side that is seen from straight ahead, where a small step would be a long way.
+    usual, size = ball.scale.copy(), max(ball.dimensions)
+    for factor in (0.05, 300):
+        ball.scale = usual * factor
+        view.view_location, view.view_distance = Vector(), 8 * factor * size
+        yield 0.2
+        ball.location = view.view_matrix.inverted().translation + Vector((0, view.view_distance, -0.1 * view.view_distance))
+        yield 0.4
+        check("the dots of something {:g} times as large".format(factor), has("handle.stretch0") and has("handle.stretch2") and
+              has("handle.lift") and not has("handle.stretch1"), [z.id for z in io().zones if z.id.startswith("handle")])
+    ball.scale = usual
     view.view_location, view.view_distance, view.view_rotation, ball.location = kept
     yield 0.3
 
