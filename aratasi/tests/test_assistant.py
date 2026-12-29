@@ -857,6 +857,8 @@ def precise_modelling():
     check("finds the surface under a point", "[0.0, 0.0, 1.0], facing [0.0, 0.0, 1.0]" in text, text)
     text = run("select_mesh", {"name": "Cube", "element": "VERT", "box_min": [-2, -2, 0.5]})[0]
     check("chooses by place", text.startswith("4 matched"), text)
+    text, _image, failed = run("read_mesh", {"name": "Cube", "points": [[0, 0, 3]]})
+    check("also while its parts are open", bpy.data.objects["Cube"].mode == 'EDIT' and not failed and "[0.0, 0.0, 1.0], facing [0.0, 0.0, 1.0]" in text, text)
     text = run("select_mesh", {"name": "Cube", "element": "VERT", "indices": [0], "grow": 1})[0]
     check("widens a choice", "7 points" in text, text)  # The three faces at that corner.
     text = run("select_mesh", {"name": "Cube", "all": True, "action": "REMOVE"})[0]

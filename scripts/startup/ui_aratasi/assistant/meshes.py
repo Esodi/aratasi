@@ -252,9 +252,17 @@ def read_mesh(args):
     if args.get("points"):
         lines = []
         inverse = matrix.inverted_safe()
+        tree = None
+        if obj.mode == 'EDIT':  # There is no finished surface to ask while its parts are open.
+            with _open(obj) as mesh:
+                tree = BVHTree.FromBMesh(mesh)
         for point in args["points"][:100]:
             point = vector(point, "point")
-            found, location, normal, face = obj.closest_point_on_mesh(inverse @ point)
+            if tree is not None:
+                location, normal, face, _far = tree.find_nearest(inverse @ point)
+                found = location is not None
+            else:
+                found, location, normal, face = obj.closest_point_on_mesh(inverse @ point)
             if not found:
                 raise ToolError("{:s} has no surface to look for points on".format(obj.name))
             world = (matrix.to_3x3().inverted_safe().transposed() @ normal).normalized()

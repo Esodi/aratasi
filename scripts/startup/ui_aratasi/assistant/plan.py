@@ -44,16 +44,17 @@ class Part:
         """What to measure, as :class:`feedback.Expected`."""
         found = []
 
-        def want(what, value):
+        def want(what, value, read=None):
             # Half a millimetre is nothing on a table and a third of a small gem.
             near = self.tolerance if self.tolerance is not None else max(min(5e-4, 0.02 * max(self.size or [abs(value) or 1.0])), abs(value) * 5e-3)
-            found.append(feedback.Expected(self.name, what, value, lambda: feedback.quantity(self.name, what), near=near))
+            found.append(feedback.Expected(self.name, what, value, read or (lambda: feedback.quantity(self.name, what)), near=near))
         made = bpy.context.scene.objects.get(self.name)
         # How wide a figure is follows from its height: a guess at it, held against the figure, would only get it squashed.
         figure = made is not None and skeleton.LANDMARKS in made
-        for what, value in zip(_SIDES, self.size or ()):
+        own = self.size and not figure and self.turned(made)
+        for i, (what, value) in enumerate(zip(_SIDES, self.size or ())):
             if value > 0 and not (figure and what != _SIDES[2]):  # 0 leaves a side open.
-                want(what, value)
+                want(what, value, (lambda i=i: float(bpy.context.scene.objects[self.name].dimensions[i])) if own else None)
         if self.bottom is not None and not (self.worked_out and self.at_the_side()):
             want("bottom", self.bottom)
             thin = min((v for v in self.size or () if v > 0), default=0)
@@ -62,6 +63,15 @@ class Part:
         if self.hole:
             want("hole", self.hole)
         return found
+
+    def turned(self, made):
+        """Whether it was planned as it is by itself, and is turned in the scene: a chair at the end of a table is as wide as the others."""
+        if made is None or made.type == 'EMPTY' or not any(abs(a) > 1e-3 for a in made.matrix_world.to_euler()):
+            return False
+        low, high = motion._bounds(made)
+        asked = [i for i in range(3) if self.size[i] > 0]
+        by_itself, in_the_room = (sum(abs(sides[i] - self.size[i]) for i in asked) for sides in (made.dimensions, high - low))
+        return by_itself < in_the_room
 
     def at_the_side(self):
         """Whether it is held by the side of what it is on, as a window by its wall, and not by the top of it."""

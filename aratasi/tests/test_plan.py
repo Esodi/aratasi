@@ -275,6 +275,19 @@ def planned_where_it_begins():
     check("and the moment that was shown is shown again", scene.frame_current == scene.frame_end, scene.frame_current)
 
 
+def turned_things():
+    """A chair at the end of the table is as wide as the others, though it takes up another space in the room."""
+    empty()
+    tools.run("plan", dict(goal="chairs", parts=[{"name": n, "size": [0.45, 0.53, 0.86], "bottom": 0} for n in ("Side", "End", "Slanted", "Wrong", "Along")]))
+    for name, at, turn in (("Side", 0, 0), ("End", 2, 90), ("Slanted", 4, 30)):
+        text = tools.run("furnish", dict(kind="CHAIR", name=name, size=[0.45, 0.53, 0.86], location=[at, 0, 0], turn=turn))[0]
+        check("{:s} is as planned".format(name), "as planned: " + name in text and "not as planned" not in text, text)
+    text = tools.run("furnish", dict(kind="CHAIR", name="Wrong", size=[0.50, 0.53, 0.86], location=[6, 0, 0], turn=90))[0]
+    check("one that is too wide is still found", "Wrong width: expected 0.45, measured 0.5 " in text and "depth" not in text.split("PLAN")[1], text)
+    text = tools.run("add_object", dict(shape="CUBE", name="Along", size=[0.53, 0.45, 0.86], location=[8, 0, 0.43], rotation=[0, 0, 90]))[0]
+    check("and a plan for the space it takes up holds as well", "as planned: Along" in text, text)
+
+
 def two_at_once():
     empty()
     first, second = together(
@@ -293,6 +306,6 @@ def two_at_once():
     check("each keeps its own plan", first.desk.plan is None and first.desk is not second.desk)
 
 
-for part in (planning, held_to_the_plan, places_worked_out, a_second_try, on_the_side, said_loosely, numbered, removed_and_made_again, another_name, cut_with_a_part, planned_where_it_begins, two_at_once):
+for part in (planning, held_to_the_plan, places_worked_out, a_second_try, on_the_side, said_loosely, numbered, removed_and_made_again, another_name, cut_with_a_part, planned_where_it_begins, turned_things, two_at_once):
     common.section(part)
 common.finish()
