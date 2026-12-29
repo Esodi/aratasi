@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=aratasi
+GenericName=3D creation suite
+Comment=Model, animate and render, with a built-in AI assistant
+Exec=aratasi %f
+Icon=aratasi
+Terminal=false
+Type=Application
+Categories=Graphics;3DGraphics;
+MimeType=application/x-blender;
+StartupWMClass=Aratasi

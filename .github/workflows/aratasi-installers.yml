@@ -1,0 +1,240 @@
+# Installers for Windows, Linux and macOS, each installed and run before it is uploaded.
+#
+# Windows is packaged from the newest build by aratasi-build.yml. Linux and macOS are built here: a first build takes
+# hours, later ones reuse the compiler cache.
+
+name: aratasi installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [installers]
+
+permissions:
+  contents: read
+  actions: read
+
+# A commit whose message has "[linux only]" or "[mac only]" builds just that one.
+env:
+  OPTIX_COMMIT: f60c1e44f18426f426a2ed948f28515b3cf67b8a
+
+jobs:
+  windows:
+    name: Windows installer
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            aratasi
+            source/blender/blenkernel
+          persist-credentials: false
+
+      - name: Take the newest Windows build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runs = gh run list -R $env:GITHUB_REPOSITORY --workflow aratasi-build.yml --branch aratasi --status success --limit 20 --json databaseId,headSha | ConvertFrom-Json
+          if (-not $runs) { throw 'There is no successful Windows build to package' }
+          $run = $runs | Where-Object { $_.headSha -eq $env:GITHUB_SHA } | Select-Object -First 1
+          if (-not $run) {
+              # A release must be what its tag says.
+              if ($env:GITHUB_REF -like 'refs/tags/*') { throw 'Run "aratasi Windows build" on this tag first' }
+              $run = $runs[0]
+          }
+          gh run download $run.databaseId -R $env:GITHUB_REPOSITORY --name aratasi-windows-x64 --dir build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "BUILD_SHA=$($run.headSha)" >> $env:GITHUB_ENV
+
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path source/blender/blenkernel/BKE_aratasi_version.h -Pattern 'ARATASI_VERSION_STRING "([^"]+)"').Matches[0].Groups[1].Value
+          "aratasi $version", "Source code of this build:", "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:BUILD_SHA" | Set-Content build/SOURCE.txt
+          $out = (New-Item -ItemType Directory -Force out).FullName
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DSource=$((Resolve-Path build).Path)" "/DRepo=$((Resolve-Path .).Path)" "/DOutput=$out" aratasi\tools\installer\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Install it, run it and take it away again
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem out\*.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'installed'
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
+          & "$dir\aratasi.exe" --background --factory-startup --python-exit-code 1 --python aratasi\tools\installer\smoke.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          foreach ($try in 1..30) { if (-not (Test-Path "$dir\aratasi.exe")) { break }; Start-Sleep 2 }
+          if (Test-Path "$dir\aratasi.exe") { throw 'The program is still there after uninstalling' }
+          "installed, ran and uninstalled"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-windows
+          path: out/*
+          retention-days: 14
+          compression-level: 0
+
+  linux:
+    name: Linux packages
+    if: ${{ !contains(github.event.head_commit.message, '[mac only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      OFFICIAL: blender-5.2.6-linux-x64
+      # As published in download.blender.org/release/Blender5.2/blender-5.2.6.sha256.
+      OFFICIAL_SHA256: cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e
+    steps:
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force > /dev/null
+          df -h /
+
+      - name: Clone
+        run: GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" src
+
+      - name: Fetch libraries and large files
+        working-directory: src
+        run: |
+          python3 build_files/utils/make_update.py --no-blender
+          # The GitHub fork holds no LFS objects; make_update added this fallback.
+          git lfs pull lfs-fallback
+          df -h /
+
+      - name: Fetch the OptiX headers
+        run: |
+          git clone --depth 1 --branch v8.0.0 https://github.com/NVIDIA/optix-dev.git optix
+          test "$(git -C optix rev-parse HEAD)" = "$OPTIX_COMMIT"
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-
+
+      - name: Build
+        run: |
+          mkdir -p ccache
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" rockylinux/rockylinux:8 bash /work/src/aratasi/tools/installer/build_linux.sh
+
+      - name: Give the files back to this user
+        if: always()
+        run: sudo chown -R "$USER" .
+
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Compiling the graphics card kernels needs vendor toolkits and many hours. They come from the official release
+      # of the same version, as in the Windows build. download.blender.org turns these machines away, so: a mirror.
+      - name: Add the graphics card render kernels
+        run: |
+          rm -rf build
+          file="$OFFICIAL.tar.xz"
+          for mirror in https://mirrors.ocf.berkeley.edu/blender/release https://mirror.clarkson.edu/blender/release \
+              https://ftp.nluug.nl/pub/graphics/blender/release; do
+            curl --fail --silent --show-error --location --retry 3 -o "$file" "$mirror/Blender5.2/$file" && break
+          done
+          echo "$OFFICIAL_SHA256  $file" | sha256sum --check -
+          tar -xJf "$file" "$OFFICIAL/5.2/scripts/addons_core/cycles/lib"
+          cp -a "$OFFICIAL/5.2/scripts/addons_core/cycles/lib" install/5.2/scripts/addons_core/cycles/
+          rm -rf "$file" "$OFFICIAL"
+
+      - name: Package
+        run: bash src/aratasi/tools/installer/package_linux.sh install out
+
+      - name: Install and run on Ubuntu 22.04 and Debian 12
+        run: |
+          for image in ubuntu:22.04 debian:12; do
+            echo "== $image"
+            docker run --rm -v "$GITHUB_WORKSPACE:/work" "$image" bash -c '
+              set -e
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /work/out/*.deb > /dev/null
+              # Every library the program cannot find, all at once.
+              missing=$(ldd /opt/aratasi/aratasi | grep "not found" || true)
+              if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
+              aratasi --background --factory-startup --python-exit-code 1 --python /work/src/aratasi/tools/installer/smoke.py'
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-linux
+          path: out/*
+          retention-days: 14
+          compression-level: 0
+
+  macos:
+    name: macOS disk image
+    if: ${{ !contains(github.event.head_commit.message, '[linux only]') }}
+    runs-on: macos-26
+    timeout-minutes: 355
+    steps:
+      - name: Make room
+        run: |
+          keep=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          for app in /Applications/Xcode_*.app; do [ "$(cd "$app" && pwd -P)" = "$keep" ] || sudo rm -rf "$app"; done
+          sudo rm -rf "$HOME/Library/Developer/CoreSimulator" /Library/Developer/CoreSimulator
+          df -h /
+
+      - name: Clone
+        run: GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" src
+
+      - name: Fetch libraries and large files
+        working-directory: src
+        run: |
+          python3 build_files/utils/make_update.py --no-blender
+          git lfs pull lfs-fallback
+          df -h /
+
+      - name: Compiler cache
+        run: brew install ccache
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: ccache-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-macos-
+
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/ccache
+          CCACHE_MAXSIZE: 3G
+        run: |
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$PWD/install" -DWITH_COMPILER_CCACHE=ON
+          cmake --build build --target install
+          ccache --show-stats
+
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: ccache
+          key: ccache-macos-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Package
+        run: |
+          rm -rf build
+          bash src/aratasi/tools/installer/package_mac.sh install out
+
+      - name: Open the disk image and run it
+        run: |
+          mount=$(mktemp -d)
+          hdiutil attach out/*.dmg -mountpoint "$mount" -nobrowse -quiet
+          cp -R "$mount/aratasi.app" "$RUNNER_TEMP/"
+          hdiutil detach "$mount" -quiet
+          "$RUNNER_TEMP/aratasi.app/Contents/MacOS/aratasi" --background --factory-startup --python-exit-code 1 --python src/aratasi/tools/installer/smoke.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-macos
+          path: out/*
+          retention-days: 14
+          compression-level: 0
