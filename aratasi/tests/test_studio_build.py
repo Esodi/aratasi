@@ -249,5 +249,35 @@ def steps():
     yield 0.3
     check("and opened again", has("talk.prompt"))
 
+    # The click that ends typing also reaches what it is on.
+    from ui_aratasi import assistant
+    from ui_aratasi.studio import canvas
+    manager, before = bpy.context.window_manager, len(bpy.data.objects)
+    yield from click("talk.prompt")
+    yield from write("a red ball")
+    yield from click("bench.box")
+    yield 0.3
+    check("one click on a shape is enough after typing", len(bpy.data.objects) == before + 1, len(bpy.data.objects) - before)
+    check("and what was typed stays", manager.aratasi_prompt == "a red ball" and io().focus is None, manager.aratasi_prompt)
+    sent, send, problem = [], assistant.send, assistant.problem_before_sending
+    assistant.send = lambda text: sent.append(text) or ""
+    assistant.problem_before_sending = lambda *_: ""
+    try:
+        manager.aratasi_prompt = ""
+        canvas.redraw()
+        yield 0.3  # The box moves when there is nothing in the way any more.
+        yield from click("talk.prompt")
+        yield from write("a blue ball")
+        yield from click("talk.send")
+        yield 0.3
+        check("one click on Send is enough after typing", sent == ["a blue ball"], sent)
+        check("and the box is empty again", manager.aratasi_prompt == "" and io().focus is None, manager.aratasi_prompt)
+        yield from click("talk.prompt")
+        yield from write("two")
+        check("it can be typed in again", io().focus == "talk.prompt" and io().text == "two", io().text)
+        yield from key('ESC')
+    finally:
+        assistant.send, assistant.problem_before_sending = send, problem
+
 
 run(steps)

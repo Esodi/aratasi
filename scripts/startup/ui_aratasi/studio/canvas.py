@@ -287,10 +287,18 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
         return {'RUNNING_MODAL'}
 
     def _end(self, context, *, commit):
+        ARATASI_OT_studio_type._running = False
+        self._leave(context, commit=commit)
+        return {'FINISHED'}
+
+    def _leave(self, context, *, commit):
+        """
+        Out of the field, for a click on something else. The operator itself ends later, in ``modal``: at its end the
+        program forgets which button the pointer is over until it moves, and the click would reach nothing.
+        """
         field = io.fields.get(io.focus)
         text = io.text
         ui.stop_typing()
-        ARATASI_OT_studio_type._running = False
         if field is not None:
             try:
                 if commit:
@@ -300,7 +308,6 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
             except Exception:
                 hooks.record_error("studio field: " + field.id)
         redraw()
-        return {'FINISHED'}
 
     def cancel(self, _context):
         ui.stop_typing()
@@ -313,9 +320,14 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
         io.caret += len(text)
 
     def modal(self, context, event):
-        if io.focus is None or not shell.shown_anywhere():
-            return self._end(context, commit=False)
         kind = event.type
+        if not shell.shown_anywhere():
+            return self._end(context, commit=False)
+        if io.focus is None:  # Left. A move finds the button under the pointer again, and FINISHED would keep it from that.
+            if kind in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}:
+                self._end(context, commit=False)
+                return {'CANCELLED', 'PASS_THROUGH'}
+            return {'PASS_THROUGH'}
         if kind in {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'TIMER', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'MIDDLEMOUSE',
                     'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE', 'MOUSESMARTZOOM', 'WINDOW_DEACTIVATE', 'NONE'} or kind.startswith('TIMER'):
             return {'PASS_THROUGH'}
@@ -332,16 +344,15 @@ class ARATASI_OT_studio_type(bpy.types.Operator):
                 if field is not None and (field.list(zone.id if zone else "") if callable(field.list) else field.list):
                     if zone is not None and zone.id != "away":
                         return {'PASS_THROUGH'}  # The button does its own thing, and ends the typing.
-                    self._end(context, commit=False)
-                    return {'FINISHED', 'PASS_THROUGH'}
+                    self._leave(context, commit=False)
+                    return {'PASS_THROUGH'}
                 if field is not None and field.aside is not None:
                     field.aside(io.text)
                     ui.stop_typing()
-                    ARATASI_OT_studio_type._running = False
                     redraw()
-                    return {'FINISHED', 'PASS_THROUGH'}
-                self._end(context, commit=True)
-                return {'FINISHED', 'PASS_THROUGH'}
+                    return {'PASS_THROUGH'}
+                self._leave(context, commit=True)
+                return {'PASS_THROUGH'}
             return {'PASS_THROUGH'}
         if event.value != 'PRESS':
             return {'RUNNING_MODAL'}
