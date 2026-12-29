@@ -607,3 +607,37 @@ def engine(speeds, top, seed=1):
     out = np.tanh(0.7 * out) * (0.55 + 0.45 * share)
     out += band(rng.standard_normal(len(t)), 120, 900, 1) * 0.5 * share + band(rng.standard_normal(len(t)), 700, 3800, 1) * 0.16 * share ** 1.5
     return fades(out, 0.08, 0.2)
+
+
+# What a surface adds to the rumble of what rolls on it: its own pitches, how bright it is, and how loud.
+_ROLLED_ON = {'WOOD': ((92, 168, 247, 391), 1500, 1.0), 'HARD': ((61, 118), 2600, 0.7), 'METAL': ((140, 310, 522, 905), 4200, 1.1), 'GRAVEL': ((70,), 5200, 1.0),
+              'GRASS': ((48,), 420, 0.35), 'SAND': ((45,), 700, 0.35), 'SNOW': ((45,), 600, 0.3), 'CARPET': ((52,), 320, 0.3), 'WATER': ((60,), 900, 0.4)}
+
+
+def rolling(times, speeds, turned, size, stuff, ground, seed=1):
+    """Something round that rolls, with its speed and how far it has turned at evenly spaced moments. Faster is louder and brighter; it is never quite round."""
+    rng = np.random.default_rng(seed)
+    t = clock(max(float(times[-1]), 0.1))
+    v = np.interp(t, times, speeds)
+    wide = count(0.03)
+    v = np.convolve(np.pad(v, wide, mode="edge"), np.hanning(wide) / np.hanning(wide).sum(), mode="same")[wide:-wide]
+    share = np.clip(v / max(float(v.max()), 1.5), 0, 1)
+    pitches, bright, loud = _ROLLED_ON[ground]
+    noise = rng.standard_normal(len(t))
+    out = 1.4 * band(noise, 35, 210, 1)
+    for i, pitch in enumerate(pitches):  # The board under it hums along.
+        out += band(noise, pitch * 0.93, pitch * 1.07, 2) * 3.2 / (1 + 0.5 * i)
+    hard = {'SOFT': 0.1, 'RUBBER': 0.25, 'WOOD': 0.7, 'PLASTIC': 0.8}.get(stuff, 1.0)
+    out += 0.55 * hard * share * band(noise, 300, bright, 1)
+    if stuff in {'METAL', 'GLASS', 'STONE'}:
+        ring_at = float(np.clip(900 / max(size, 0.01) ** 0.5, 900, 6000))
+        out += 0.10 * share * band(rng.standard_normal(len(t)), ring_at * 0.9, ring_at * 1.15, 2)
+    angle = np.interp(t, times, turned)
+    out *= 1 + 0.22 * np.sin(angle + rng.uniform(0, 6.28)) + 0.13 * np.sin(2 * angle + rng.uniform(0, 6.28))
+    ticks = np.zeros(len(t))  # Grains and joints it goes over: the more, the faster it is.
+    chance = share * (60 if ground == 'GRAVEL' else 14) / RATE
+    for at in np.flatnonzero(rng.random(len(t)) < chance):
+        lay(ticks, at / RATE, burst(0.012, 200, bright, rng), rng.uniform(0.2, 1.0))
+    out += ticks * np.abs(out).max() * 0.25 * hard
+    out *= share ** 0.9 * loud
+    return fades(out / max(float(np.abs(out).max()), 1e-9) * min(loud, 1.0), 0.02, 0.05)

@@ -13,8 +13,8 @@ once at the end to see that they meet. The order matters, because each step need
    words this comes first, and the movements are set to it.
 2. What moves: act, travel, animate, simulate. A gesture belongs on the word it goes with: use that frame as first_frame.
 3. The shots, with film: a cut goes to whoever speaks, a little before the first word.
-4. Sounds of what moves: STEPS for each figure that walks, IMPACTS for what falls (names for several), ENGINE for what drives. They find
-   their own frames, and follow if the movement is changed later. Never count frames for them.
+4. Sounds of what moves: STEPS for each figure that walks, IMPACTS for what falls (names for several), ROLLING for a ball or barrel, ENGINE for what drives. They
+   find their own frames, and follow if the movement is changed later. Never count frames for them.
 5. Sounds at a moment: DOOR, SPLASH, EXPLOSION, BELL and others, or a file, with name of the thing it comes from. when (LANDS, STOPS,
    GOES_BY...) ties it to what that thing does; otherwise first_frame of when it is seen.
 6. The place: one or two of RAIN, WIND, SEA, RIVER, FIRE, BIRDS, CRICKETS, TRAFFIC. A place outdoors is never quite silent.

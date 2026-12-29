@@ -19,7 +19,7 @@ from .. import project
 from . import acting, aging, breeze, filming, files, mixing, noises, physics, skeleton
 from .base import ToolError, find, one_line, out_of_sight
 
-FOLLOWS = ('STEPS', 'IMPACTS', 'ENGINE')
+FOLLOWS = ('STEPS', 'IMPACTS', 'ROLLING', 'ENGINE')
 KINDS = (*FOLLOWS, *noises.AROUND, *noises.ONCE)
 STUFF = tuple(noises.STUFF)
 _WORDS = {  # What the name of a material or a thing says about how it sounds.
@@ -35,7 +35,7 @@ _UNDERFOOT = {
     'WATER': ("water", "puddle", "sea", "lake"), 'CARPET': ("carpet", "rug"), 'WOOD': ("wood", "oak", "pine", "walnut", "board", "plank", "deck", "stair", "stage"),
     'METAL': ("metal", "steel", "iron", "grate")}
 # How much louder or quieter than an ordinary effect.
-_LIFT = {'STEPS': -7, 'EXPLOSION': 8, 'CLICK': -8, 'CLOCK': -10, 'HEARTBEAT': -3, 'THUNDER': 12, 'DOOR': 0, 'KNOCK': -1, 'CREAK': -6, 'WHOOSH': -4, 'MAGIC': -4, 'BELL': -2, 'ENGINE': -5,
+_LIFT = {'STEPS': -7, 'ROLLING': -6, 'EXPLOSION': 8, 'CLICK': -8, 'CLOCK': -10, 'HEARTBEAT': -3, 'THUNDER': 12, 'DOOR': 0, 'KNOCK': -1, 'CREAK': -6, 'WHOOSH': -4, 'MAGIC': -4, 'BELL': -2, 'ENGINE': -5,
          'SIREN': -3, 'APPLAUSE': -2, 'BIRDS': 1, 'CRICKETS': -2, 'FIRE': 2, 'RAIN': 2, 'SEA': 3}
 
 
@@ -99,11 +99,15 @@ def steps_of(rig):
 
 
 def _underfoot(rig, at):
-    """What a figure walks on at a frame."""
+    """What a figure walks on, or a thing rolls on, at a frame."""
     scene, keep = bpy.context.scene, bpy.context.scene.frame_current
     try:
         scene.frame_set(int(at))
-        places = [rig.matrix_world @ rig.pose.bones["foot." + side].head for side in acting.SIDES]
+        if rig.type == 'ARMATURE':
+            places = [rig.matrix_world @ rig.pose.bones["foot." + side].head for side in acting.SIDES]
+        else:
+            low, high = physics.motion._bounds(rig)
+            places = [Vector(((low.x + high.x) / 2, (low.y + high.y) / 2, low.z))]
         with out_of_sight([rig, *rig.children_recursive]) as depsgraph:
             for place in sorted(places, key=lambda p: p.z):
                 hit, _at, normal, face, thing, _matrix = scene.ray_cast(depsgraph, place + Vector((0, 0, 0.2)), Vector((0, 0, -1)), distance=1.0)
@@ -150,6 +154,29 @@ def hits_of(things, first, last):
             if jumps[k] == jumps[a:b].max() and came > 0.25 and (not found or found[-1][2] is not thing or frames[k + 1] - found[-1][0] > 1):
                 found.append((float(frames[k + 1]), float(jumps[k]), thing))
     return sorted((row for row in found if row[0] <= last), key=lambda row: row[0])
+
+
+def rolls_of(thing, first, last):
+    """``(frames, how fast in metres a second, how far it has turned)`` of what rolls. The speed is 0 where it lies, slides without turning, or is in the air."""
+    keep, rate = bpy.context.scene.frame_current, mixing.rate()
+    frames = np.arange(first, last + 1)
+    try:
+        with filming._light_scene():
+            table, turns = physics._watch([thing], frames)
+    finally:
+        bpy.context.scene.frame_set(keep)
+    if len(frames) < 4:
+        return frames, np.zeros(len(frames)), np.zeros(len(frames))
+    way = np.diff(table[:, 0], axis=0) * rate
+    along = np.linalg.norm(way[:, :2], axis=1)
+    turned = 2 * np.arccos(np.clip(np.abs((turns[1:, 0] * turns[:-1, 0]).sum(axis=1)), 0, 1)) * rate
+    pulled = np.gradient(way[:, 2]) * rate  # Nothing holds up what gets faster downwards.
+    around = max(sorted(thing.dimensions)[1:]) / 2
+    rolls = (along > 0.03) & (np.abs(way[:, 2]) < 0.6 * along + 0.02) & (pulled > -5) & (turned * around > 0.25 * along)
+    for _ in range(2):  # A moment is not enough, and a small jump is not the end of it.
+        rolls = np.convolve(np.pad(rolls.astype(float), 1, mode="edge"), np.ones(3), "valid") >= 2
+    speed = np.append(along * rolls, 0.0)
+    return frames, speed, np.append(np.cumsum(turned) / rate, turned.sum() / rate)
 
 
 def _goes_by(thing):
@@ -234,6 +261,19 @@ def _follows(kind, things, args, much, seed):
         top = max(float(speed.max()), 4.0)
         words = "a motor from frame {:d} to {:d}, from {:.3g} up to {:.3g} m/s{:s}".format(int(frames[0]), int(frames[-1]), speed.min(), speed.max(), "" if speed.max() > 0.2 else ", idling, because it does not move")
         return noises.engine((times, speed), top, seed), float(frames[0]), "motor", words, [round(float(v), 1) for v in speed[::max(len(speed) // 40, 1)]] + [len(speed)]
+    if kind == 'ROLLING':
+        frames, speed, turned = rolls_of(things[0], first, last)
+        on = np.flatnonzero(speed)
+        if not len(on):
+            raise ToolError("{:s} does not roll between frame {:d} and {:d}: it lies, slides or flies. Let it roll first, with simulate or travel".format(one_line(things[0].name), first, last))
+        a, b = max(on[0] - 1, 0), min(on[-1] + 2, len(frames))
+        stuff = args.get("material") or _stuff(things[0])
+        ground = args.get("ground") or _underfoot(things[0], frames[on[len(on) // 2]])
+        pauses = np.flatnonzero(np.diff(on) > 1)
+        spans = [(int(frames[part[0]]), int(frames[part[-1]])) for part in np.split(on, pauses + 1)]
+        words = "{:s} rolling on {:s}, at frames {:s}, at up to {:.3g} m/s".format(stuff.lower(), {'HARD': "hard ground"}.get(ground, ground.lower()), ", ".join("{:d} to {:d}".format(*s) for s in spans[:6]), speed.max())
+        x = noises.rolling((frames[a:b] - frames[a]) / rate, speed[a:b], turned[a:b], _size(things[0]), stuff, ground, seed)
+        return x, float(frames[a]), "rolling on " + ground.lower(), words, [float(v) for span in spans for v in span] + [round(float(speed.max()), 1)]
     hits, note = hits_of(things, first, last), ""
     if not hits and ("first_frame" in args or "seconds" in args):  # They do strike something, only not then.
         hits = hits_of(things, scene.frame_start, scene.frame_end)
@@ -383,7 +423,7 @@ def add_sound(args):
     if when and (kind in FOLLOWS or kind in noises.AROUND):
         when, aside = None, " {:s} needs no when{:s}.".format(kind, ": it finds its own moments" if kind in FOLLOWS else "")
     if when and (not things or kind in FOLLOWS or kind in noises.AROUND):
-        raise ToolError("when needs name, the thing that does it, and a sound that is heard once, or file. STEPS, IMPACTS and ENGINE find their frames without it")
+        raise ToolError("when needs name, the thing that does it, and a sound that is heard once, or file. STEPS, IMPACTS, ROLLING and ENGINE find their frames without it")
     if kind in FOLLOWS:
         if not things:
             raise ToolError("{:s} needs name, the thing it comes from".format(kind))

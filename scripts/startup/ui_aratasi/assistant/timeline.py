@@ -169,7 +169,7 @@ def timeline(args):
             beats = np.arange(a + how["beat"][0] * rate, min(a + how["beat"][2] * rate, last), how["beat"][1] * rate)
             rows.append((a, "{:s} until {:.0f}: a beat every {:.4g} frames, the first beats of the bars at {:s}{:s}".format(
                 one_line(strip.name), b, how["beat"][1] * rate, _list(list(beats[::4])), ", the last chord at {:.0f}".format(a + how["beat"][2] * rate) if not how.get("file") else "")))
-        elif how.get("marks") and how.get("kind") != 'ENGINE':
+        elif how.get("marks") and how.get("kind") not in {'ENGINE', 'ROLLING'}:
             rows.append((a, "sound {:s} at {:s}".format(one_line(strip.name), _list(how["marks"]))))
         else:
             rows.append((a, "sound {:s} until {:.0f}".format(one_line(strip.name), b)))

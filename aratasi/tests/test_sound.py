@@ -125,6 +125,19 @@ def falls():
     bpy.context.scene.frame_end = 102
     run("add_sound", kind="IMPACTS", name="Glass ball")
     check("also what lands with the last picture, and the film goes on until it is over", latest()[1]["marks"][-1] == 102 and bpy.context.scene.frame_end > 110, latest()[1]["marks"])
+    run("add_object", shape="CUBE", name="Oak board", size=[2, 0.6, 0.04], location=[-20, 0, 0.98])
+    run("add_object", shape="SPHERE", name="Steel ball", size=[0.12] * 3, location=[-20.9, 0, 1.0601])
+    run("simulate", kind="FALL", names=["Steel ball"], push=[1.8, 0, 0], seconds=2.5)
+    text = run("add_sound", kind="ROLLING", name="Steel ball")
+    strip, how = latest()
+    x, rate = np.abs(mixing.samples_of(strip)), mixing.rate()
+    frames, ways = sounds._ways([bpy.data.objects["Steel ball"]], 1, 120)
+    begins, leaves = (int(frames[np.argmax(on)]) for on in (np.abs(ways[:, 0, 0] + 20.9) > 0.02, ways[:, 0, 2] < 1.03))
+    check("a ball is heard rolling on wood while it is on the board", "metal rolling on wood" in text and leaves > begins + 15 and
+          abs(how["marks"][0] - begins) <= 5 and abs(how["marks"][1] - leaves) <= 4, (text, how["marks"], begins, leaves))
+    ends = how["first"] + len(x) / 48000 * rate
+    check("and not while it falls off it", ends <= leaves + 3 and x[len(x) // 4:len(x) // 2].mean() > 0.01, (ends, leaves, float(x.mean())))
+    run("add_sound", _fails=True, kind="ROLLING", name="Oak board")
     run("add_object", shape="CUBE", name="Red car", size=[2, 4, 1.4], location=[0, -30, 0.7])
     run("add_sound", _fails=True, kind="WHOOSH", name="Red car")
     run("travel", name="Red car", path=[[0, 30, 0]], seconds=6)
