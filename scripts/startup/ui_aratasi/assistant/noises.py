@@ -492,7 +492,13 @@ def _creak(rng, _much):
     return fades(out, 0.15, 0.3)
 
 
+def _hit(rng, much, stuff='WOOD', size=0.3):
+    """One single blow."""
+    return struck(stuff, size, 0.15 + 0.85 * much, rng)
+
+
 def _knock(rng, _much):
+    """Somebody knocks at a door, three times."""
     out = np.zeros(count(1.1))
     for at, much in ((0, 1.0), (0.24, 0.85), (0.47, 0.95)):
         lay(out, at, ring([rng.uniform(150, 165), rng.uniform(290, 320), rng.uniform(560, 620)], [0.13, 0.1, 0.06], [1, 0.7, 0.4], 0.2), much)
@@ -564,7 +570,7 @@ def _applause(rng, much, seconds=5.0):
     return fades(room(out, 'HALL', 0.2, tail=False), 0.3, 1.2)
 
 
-ONCE = {'SPLASH': _splash, 'EXPLOSION': _explosion, 'SHATTER': _shatter, 'BELL': _bell, 'DOOR': _door, 'CREAK': _creak, 'KNOCK': _knock, 'CLICK': _click, 'BEEP': _beep, 'HEARTBEAT': _heartbeat,
+ONCE = {'HIT': _hit, 'SPLASH': _splash, 'EXPLOSION': _explosion, 'SHATTER': _shatter, 'BELL': _bell, 'DOOR': _door, 'CREAK': _creak, 'KNOCK': _knock, 'CLICK': _click, 'BEEP': _beep, 'HEARTBEAT': _heartbeat,
         'CLOCK': _tick, 'WHOOSH': _whoosh, 'MAGIC': _magic, 'SIREN': _siren, 'APPLAUSE': _applause}
 LASTS = {'HEARTBEAT', 'CLOCK'}  # These go on, over and over, for as long as is asked for.
 STRETCHES = {'SIREN', 'APPLAUSE', 'WHOOSH'}
@@ -574,6 +580,8 @@ def once(kind, much, seed, seconds=None, stuff=None, size=None):
     rng = np.random.default_rng(seed)
     if kind == 'SHATTER':
         return _shatter(rng, much, stuff or 'GLASS', float(np.clip(size or 0.5, 0.05, 6)))
+    if kind == 'HIT':
+        return _hit(rng, much, stuff or 'WOOD', float(np.clip(size or 0.3, 0.01, 6)))
     if kind in STRETCHES and seconds:
         return ONCE[kind](rng, much, seconds)
     one = ONCE[kind](rng, much)

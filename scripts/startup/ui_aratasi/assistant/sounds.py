@@ -400,7 +400,10 @@ def add_sound(args):
     kind = args.get("kind")
     if args.get("remove"):
         gone = [strip for strip, how in mixing.ours() if how["role"] in {'EFFECT', 'AROUND'} and (not kind or how.get("kind") == kind) and
-                (not args.get("name") or args["name"] in {how.get("who"), strip.name}) and ("first_frame" not in args or abs(how["first"] - args["first_frame"]) < 2)]
+                (not args.get("name") or args["name"] in {how.get("who"), strip.name}) and ("first_frame" not in args or abs(how["first"] - args["first_frame"]) < 2) and
+                (not args.get("label") or strip.name == one_line(args["label"])[:50])]
+        if len(gone) > 1 and not any(args.get(key) for key in ("kind", "name", "label")) and "first_frame" not in args:
+            raise ToolError("say which one, with label, kind, name or first_frame. There are: " + "; ".join(mixing.listing()))
         if not gone:
             raise ToolError("there is no such sound. There are: " + ("; ".join(mixing.listing()) or "none"))
         names = [one_line(strip.name) for strip in gone]
@@ -458,8 +461,8 @@ def add_sound(args):
             x = _around(how)
         how["what"], end = kind.lower(), kind == 'THUNDER' and not how.get("loops")
     else:
-        if kind == 'SHATTER':
-            how["stuff"] = args.get("material") or (_stuff(things[0]) if things else 'GLASS')
+        if kind in {'SHATTER', 'HIT'}:
+            how["stuff"] = args.get("material") or (_stuff(things[0]) if things else 'GLASS' if kind == 'SHATTER' else 'WOOD')
         x = noises.once(kind, much, seed, seconds, how.get("stuff"), how.get("size"))
         if things:
             x = x.mean(axis=1) if x.ndim == 2 else x

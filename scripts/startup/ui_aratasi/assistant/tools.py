@@ -324,9 +324,9 @@ TOOLS = [
     {"name": "add_sound", "description": (
         "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of somebody who walks (ground is found out), "
         "IMPACTS of things that fall or strike something (names for several), ROLLING of a ball or barrel, ENGINE of what drives. All around, in the whole film unless seconds is given: RAIN, WIND, SEA, RIVER, "
-        "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: SPLASH, EXPLOSION, SHATTER (material), BELL, DOOR, CREAK, KNOCK, CLICK, BEEP, "
+        "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: HIT (one blow; material), SPLASH, EXPLOSION, SHATTER (material), BELL, DOOR, CREAK, KNOCK at a door, CLICK, BEEP, "
         "HEARTBEAT, CLOCK, WHOOSH (with name, when it goes by), MAGIC, SIREN, APPLAUSE. Or file, a sound of the person's own. With name it comes from there: louder when the "
-        "camera is near. when sets one of these, or file, to what name does, and it follows if that changes: LANDS, EACH_BLOW, EACH_STEP, STARTS, STOPS, GOES_BY. strength from 0 to 100 is how hard, room gives an echo. remove takes it away."),
+        "camera is near. when sets one of these, or file, to what name does, and it follows if that changes: LANDS, EACH_BLOW, EACH_STEP, STARTS, STOPS, GOES_BY. strength from 0 to 100 is how hard, room gives an echo. remove takes one away, by its label, kind or name."),
      "parameters": _object({
          "kind": _choice(*sounds.KINDS), "file": _TEXT, "name": _TEXT, "names": _NAMES, "when": _choice(*timeline.WHEN), "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER,
          "ground": _choice(*noises.GROUNDS), "material": _choice(*sounds.STUFF), "room": _choice('NONE', *noises.ROOMS), "volume": {"type": "number", "description": "percent, 100 is balanced"},
