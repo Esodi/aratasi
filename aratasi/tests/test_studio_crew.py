@@ -174,6 +174,41 @@ def steps():
     yield from until(lambda: not assistant.session().busy, 10)
     check("an answer that changed nothing has nothing to take back", not has("talk.back") and "took back" not in heard.heard[-1], heard.heard[-1:])
 
+    # A long answer too, however few steps the person keeps.
+    from ui_aratasi.assistant import agent
+    edit = bpy.context.preferences.edit
+    usual, edit.undo_steps = edit.undo_steps, 8
+    many = [("update_object", {"name": "Lamp", "move_by": [0, 0, 0.1]}) for _ in range(30)]
+    assistant.show(None)
+    assistant.reset_all()
+    assistant.make_provider = lambda: Slow(*many, "Thirty steps.", "Checked.", *many[:12], "Twelve.", "Checked.", pause=0.02)
+    lamp_at = bpy.data.objects["Lamp"].location.z
+    talk.ask(bpy.context, "Raise the lamp bit by bit")
+    yield from until(lambda: assistant.session() is not None and not assistant.session().busy, 40)
+    yield 0.4
+    check("a long answer can be taken back as well", has("talk.back") and abs(bpy.data.objects["Lamp"].location.z - lamp_at - 3) < 1e-3, bpy.data.objects["Lamp"].location.z - lamp_at)
+    check("and the person's own number of steps is left as it was", edit.undo_steps == 8, edit.undo_steps)
+    yield from click("talk.back")
+    yield 0.4
+    check("one click takes back all thirty steps", abs(bpy.data.objects["Lamp"].location.z - lamp_at) < 1e-4, bpy.data.objects["Lamp"].location.z - lamp_at)
+    check("and leaves no mark in the scene", not [key for key in bpy.context.scene.keys() if "state" in key], list(bpy.context.scene.keys()))
+    # What is no longer all there is not taken back by half.
+    agent._ROOM = 6
+    talk.ask(bpy.context, "Raise it again")
+    yield from until(lambda: not assistant.session().busy, 30)
+    agent._ROOM = 256
+    yield 0.4
+    up = bpy.data.objects["Lamp"].location.z - lamp_at
+    session = assistant.session()
+    check("it is not offered when the oldest steps are gone", abs(up - 1.2) < 1e-3 and not has("talk.back") and not session.whole, up)
+    session.whole = True  # As if the memory had been full, which nothing tells.
+    session.undo_steps = [('OBJECT', 1, "")] * 12
+    session.mark_before = "gone"
+    done = session.take_back()
+    check("and nothing is taken back by half", not done and abs(bpy.data.objects["Lamp"].location.z - lamp_at - 1.2) < 1e-3 and "too much" in session.log[-1][1],
+          (done, bpy.data.objects["Lamp"].location.z - lamp_at, session.log[-1]))
+    edit.undo_steps = usual
+
     # Auto mode: always in sight, offered where a question waits, and set in the sheet.
     script = "import bpy\nbpy.context.scene['marked'] = 1"
     assistant.show(None)

@@ -42,6 +42,11 @@ class Question:
     def stop(self):
         pass
 
+    def may_take_back(self):
+        return False
+
+    may_bring_back = may_take_back
+
     def tick(self):
         return False
 

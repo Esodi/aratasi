@@ -10,10 +10,12 @@ Network calls run on a worker thread. Everything that touches the scene runs on
 the main thread, from :meth:`Session.tick`.
 """
 
+import itertools
 import json
 import threading
 import time
 import traceback
+import weakref
 
 import bpy
 
@@ -148,7 +150,8 @@ class Session:
         self.desk = desk.Desk()
         self.skills = set()  # The guides this conversation has been given.
         self._change = 0  # Which change of all assistants its own last one was.
-        self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken).
+        self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken, mark of the state after it).
+        self.mark_before = ""  # The mark of the state before the request.
         self.mode_before = 'OBJECT'  # The mode the request found the work in.
         self._history = None  # The person's own actions, as last seen.
         self._undone = 0  # How often anything had been taken back by then.
@@ -274,6 +277,7 @@ class Session:
         if kind == "error":
             _let_go(self.provider, "interrupt")  # A program may be running for the turn given up.
         self._close_parts()
+        _give_room_back(self)
         self.status = "idle"
         self.desk.end()
         self.held = False
@@ -520,7 +524,8 @@ class Session:
                 return False
             self.checkpoint = path
             self._changed_this_request = True
-            self.mode_before = (_undo_step("Before the assistant") or ('OBJECT', 0))[0]
+            _make_room(self)
+            self.mode_before, _count, self.mark_before = _undo_step("Before the assistant") or ('OBJECT', 0, "")
         self.log.append(("action", tools.describe(call.name, arguments)))
         if changes and self.check is not None:
             self.check.starts()
@@ -541,9 +546,9 @@ class Session:
             if step:
                 self.undo_steps.append(step)
                 # Blender keeps only so many steps; forget the changes it has dropped.
-                kept = max((bpy.context.preferences.edit.undo_steps - 2) // 2, 1)
-                self.whole = self.whole and len(self.undo_steps) <= kept
-                del self.undo_steps[:-kept]
+                while len(self.undo_steps) > 1 and sum(count for _mode, count, _mark in self.undo_steps) > bpy.context.preferences.edit.undo_steps - 2:
+                    self.mark_before = self.undo_steps.pop(0)[2]
+                    self.whole = False
             else:
                 self.whole = False
         self._seen()
@@ -598,7 +603,7 @@ class Session:
             return False
         steps, self.taken = self.taken, []
         with in_viewport():
-            for _mode, count in steps:
+            for _mode, count, _mark in steps:
                 for _ in range(count):
                     if bpy.ops.ed.redo.poll():
                         bpy.ops.ed.redo()
@@ -619,12 +624,24 @@ class Session:
         count = min(max(int(arguments.get("steps", 1)), 1), len(self.undo_steps))
         if not count:
             return "you have made no change in this request that can be taken back", None, True, False
+        back = self.undo_steps[-count:]
+        mark = self.undo_steps[-count - 1][2] if count < len(self.undo_steps) else self.mark_before
         with in_viewport():
-            for _ in range(count):
-                for _ in range(self.undo_steps.pop()[1]):
-                    if not bpy.ops.ed.undo.poll():
-                        return "undo is not possible right now", None, True, True
-                    bpy.ops.ed.undo()
+            if not bpy.ops.ed.undo.poll():
+                return "undo is not possible right now", None, True, False
+            wanted, steps = sum(row[1] for row in back), 0
+            while steps < wanted and bpy.ops.ed.undo.poll():
+                bpy.ops.ed.undo()
+                steps += 1
+            if steps < wanted or mark and landed[0] != mark:
+                # Large changes fill the memory for undo, and then the oldest are dropped from it. Halfway back is no state to be in.
+                while steps and bpy.ops.ed.redo.poll():
+                    bpy.ops.ed.redo()
+                    steps -= 1
+                self.undo_steps, self.whole = [], False
+                return ("that is too much to take back: the memory for it was full, and the oldest steps are gone. Everything is as it was. "
+                        "A copy of the file from before the request was saved"), None, True, False
+            del self.undo_steps[-count:]
             # Steps are recorded from object mode: go back to the mode the work was in.
             obj = bpy.context.view_layer.objects.active
             mode = self.undo_steps[-1][0] if self.undo_steps else self.mode_before
@@ -638,11 +655,47 @@ _STROKE_MODES = frozenset(('SCULPT', 'VERTEX_PAINT', 'WEIGHT_PAINT', 'TEXTURE_PA
 
 
 undone = [0]  # How often something was taken back or done again, by whomever.
+landed = [""]  # The mark of the state that this led to, if it has one.
+_MARK = "aratasi_state"
+_marks = itertools.count(1)
 
 
 @bpy.app.handlers.persistent
 def count_undone(*_args):
     undone[0] += 1
+    landed[0] = ""
+    for scene in bpy.data.scenes:
+        if scene.library is None and _MARK in scene:
+            landed[0] = scene[_MARK]
+            del scene[_MARK]
+
+
+_ROOM = 256  # Undo steps kept while an assistant works. A long answer takes more than most people set.
+_working = weakref.WeakSet()
+_usual = []  # How many the person has set, while there are more.
+
+
+def _set_room(steps):
+    preferences = bpy.context.preferences
+    changed = preferences.is_dirty
+    preferences.edit.undo_steps = steps
+    preferences.is_dirty = changed  # Nothing the person did, and nothing to be saved.
+
+
+def _make_room(session):
+    if not _working and not _usual and 0 < bpy.context.preferences.edit.undo_steps < _ROOM:
+        _usual.append(bpy.context.preferences.edit.undo_steps)
+        _set_room(_ROOM)
+    _working.add(session)
+
+
+def _give_room_back(session):
+    """The steps stay until the person does something themselves: only then is what is over their number dropped."""
+    _working.discard(session)
+    if not _working and _usual:
+        steps = _usual.pop()
+        if bpy.context.preferences.edit.undo_steps == _ROOM:
+            _set_room(steps)
 
 
 def _person_history():
@@ -654,7 +707,7 @@ def _person_history():
 def _undo_step(message):
     """
     Make Ctrl Z able to take back what the assistant did. Returns the mode the work
-    was in and how many undo steps were recorded, or None if none could be.
+    was in, how many undo steps were recorded and the mark of this state, or None if none could be.
 
     The last step is a snapshot of the whole scene, taken from object mode: steps
     taken while editing or sculpting rely on others from the same spell in that
@@ -678,9 +731,14 @@ def _undo_step(message):
         leave = mode != 'OBJECT' and not (mode == 'SCULPT' and obj.use_dynamic_topology_sculpting)
         if leave:
             stages.set_mode('OBJECT')
+        mark, scene = "", bpy.context.scene
         try:
+            if scene.library is None and (obj is None or obj.mode == 'OBJECT'):
+                mark = scene[_MARK] = str(next(_marks))  # Only in the snapshot, to know it again.
             bpy.ops.ed.undo_push(message=message)
         finally:
+            if mark:
+                del scene[_MARK]
             if leave:
                 stages.set_mode(mode)
-    return mode, steps
+    return mode, steps, mark

@@ -30,6 +30,7 @@ _COMMANDS = {
     "node": "Choosing materials", "anim": "Animating", "action": "Animating", "graph": "Animating", "nla": "Animating",
     "pose": "Animating", "armature": "Rigging", "render": "Making the picture",
 }
+_MOVING = {"Animating", "Directing", "Bringing to life", "Letting it drive", "Working out the physics", "Making effects", "Filming"}
 _LOOKING = {"Planning", "Looking at it", "Checking", "Measuring", "Looking things up"}
 _SHOWN = 6.0  # Seconds a finished step keeps its word, before it is thinking again.
 
@@ -72,7 +73,7 @@ def follow(session):
         if results and results is not _now["results"]:
             did = [words_for(r.call.name, r.call.input) for r in results]
             _now["moved"] = _now["moved"] or any(
-                word == "Animating" and not r.is_error for word, r in zip(did, results))
+                word in _MOVING and not r.is_error for word, r in zip(did, results))
             _now.update(words=next((w for w in reversed(did) if w not in _LOOKING), did[-1]), since=now)
         _now["results"] = results
     if session.status == "approval":

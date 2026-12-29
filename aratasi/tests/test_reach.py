@@ -197,6 +197,8 @@ def every_area():
     check("every command but aratasi's own buttons can be found", len(out) > 2000 and not set(out) - known, sorted(set(out) - known)[:10])
     check("every tool has a word for what it does", not [t["name"] for t in tools.TOOLS if t["name"] not in progress._WORDS and
                                                         t["name"] != "run_command"], [t["name"] for t in tools.TOOLS if t["name"] not in progress._WORDS])
+    still = [name for name in ("animate", "act", "small_motion", "travel", "simulate", "effect", "film") if progress._WORDS[name] not in progress._MOVING]
+    check("Play is offered after everything that makes something move", not still, still)
 
 
 # -----------------------------------------------------------------------------

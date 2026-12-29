@@ -327,7 +327,9 @@ In auto mode it still asks before the few things that cannot be taken back: dele
 going online, and changing or closing aratasi itself. For this, each script is read before it runs. That catches mistakes; it is no
 guarantee against a script made to deceive. How your scene was before each request is kept, so *Go back to before* always works.
 **Take back**, beside "Finished", undoes everything the last request did with one click, and **Bring back** does it again. The button is only
-there while nothing else was done since, so that it never takes your own work with it.
+there while nothing else was done since, so that it never takes your own work with it. Long answers can be taken back too: while the
+assistant works, more undo steps are kept than you have set. If changes were so large that the oldest steps are gone, nothing is
+undone by half; use *Go back to before* then.
 
 ### Limits
 
