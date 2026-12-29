@@ -6,6 +6,8 @@ words: model, build, make a, make an, make me, create, mug, cup, car, robot, box
 Ordinary furniture, rooms, houses, stairs, fences and lamps are ready: call furnish. People: add_person. Trees and rocks: grow.
 Build by hand what those do not have, or what has a design of its own.
 
+If the person attached a 3D model, plan from read_reference and measure with compare_model after each round, not only at the end.
+
 Plan before the first shape:
 1. Name the parts the real thing has. A chair: seat, back, four legs. A mug: body, inside, handle.
 2. Write down real sizes in metres. Seat 0.45 high, 0.45 wide, 0.04 thick. Table 0.75 high. Door 2.0 x 0.9.

@@ -47,6 +47,9 @@ def _reference(which=None, args=None):
         raise ToolError("the reference {:s} is no longer there".format(project.words_for(kind)))
     if kind == 'FILM':
         return _reel(path, args or {})
+    if kind in {'MODEL', 'SCENE'}:
+        from . import originals
+        return originals.look(path, args or {})
     from . import papers
     said, title = "", one_line(os.path.basename(path))
     if papers.is_one(path):

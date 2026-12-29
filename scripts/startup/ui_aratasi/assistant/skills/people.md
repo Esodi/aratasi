@@ -7,6 +7,7 @@ Work like a team, one trade after the other. Finish each before the next, and lo
 1. Plan (planner). Who is it: age, build, height, hair, mark of life? Write it down with plan: size [0, 0, height], since only the
    height is chosen, and under details every small thing you will make: hairline, stubble, moles, a pimple, folds beside the mouth, nails, seams of the clothes.
 2. Figure (anatomist). add_person with kind, build and height. Never build a body from balls and boxes. Keep the landmarks it answers with.
+   With a 3D model of a body: follow_model right after add_person, before all else.
 3. Likeness (sculptor). shape_face changes the face, before hair and movement. With a photo: look, view REFERENCE, region close
    round the face, again closer for eyes and for nose and mouth; read places off the rulers; FROM_PHOTO; correct what it calls off;
    then a photo from the side. Without one: CHANGE with 3 to 6 parts, 2 to 6 mm each (JAW_WIDTH, NOSE_LENGTH, EYES_APART). Never the

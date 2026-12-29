@@ -18,6 +18,7 @@ was found. What is left over is told to the person, not hidden.
 import contextlib
 import json
 import math
+import os
 import re
 
 import bpy
@@ -26,8 +27,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-from .. import copies, desk, doctor, lighting, motion, state
-from . import effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, plan, precision, repeating, skeleton, timeline, tools
+from .. import copies, desk, doctor, lighting, motion, project, state
+from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, repeating, skeleton, timeline, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -847,6 +848,15 @@ def _posture(size):
     return "about as wide as it is high" if 0.6 < z / max(x, y, 1e-9) < 1.6 else ""
 
 
+def _unmeasured(shaped):
+    """A 3D model was attached to work after, and nobody ever looked how far the work is from it."""
+    models = [one_line(os.path.basename(path)) for path in attach.all_of() if project.kind_of(path) == 'MODEL']
+    if not shaped or not models or any(originals.was_used(title) for title in models):
+        return {}
+    return {("reference", models[-1]): "The person attached the 3D model {:s} to work after, but the work was never measured against it. Use compare_model, put right what it finds, or say why the model does "
+                                       "not matter here.".format(models[-1])}
+
+
 class Check:
     """Follows one request, from its first change to the end."""
 
@@ -1129,6 +1139,7 @@ class Check:
         if _FILM.search(self.request) and (new or altered) and bpy.context.scene.camera is None:
             found["film", ""] = "The request is for a film, but there is no camera, so nothing of it would be seen. Use film with the subject{:s}.".format(
                 "" if any(o.type == 'LIGHT' for o in bpy.context.scene.objects) else ", and set_lighting, because there is no light either")
+        found.update(_unmeasured([n for n in new + altered if now[n]["type"] == 'MESH' and (n not in self.before or self.before[n]["mark"] != now[n]["mark"])]))
         found.update(self._faces(new, altered))
         found.update(self._tail(new, altered))
         doctor.scan(bpy.context)

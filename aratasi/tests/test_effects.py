@@ -367,8 +367,10 @@ def spoken():
     check("nothing is lost", " ".join(text for text, _a, _b in lines) == " ".join(row[2] for row in words), lines)
     check("a sentence begins its own line", any(text.startswith("One night") for text, _a, _b in lines), lines)
     check("each comes with its words", all(abs(a - next(row[0] for row in words if row[2] == text.split()[0] and row[0] >= a - 1e-6)) < 1e-6 for text, a, _b in lines), lines)
-    from ui_aratasi.assistant import speech
-    if not speech.voices():
+    from ui_aratasi.assistant import base, speech
+    try:
+        speech.voices()
+    except base.ToolError:
         print("  (no voices here, so the rest needs Windows)")
         return
     run("speak", text="Hello, who is there?", name="Eva", first_frame=10)

@@ -35,7 +35,7 @@ def run(tool, /, _fails=False, _off=False, **arguments):
 def fresh():
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
-    for block in (bpy.data.materials, bpy.data.meshes):
+    for block in (bpy.data.materials, bpy.data.meshes, bpy.data.images):  # Else pictures of the part before are counted too.
         for one in list(block):
             block.remove(one)
     scene = bpy.context.scene

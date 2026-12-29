@@ -25,9 +25,13 @@ env:
 
 jobs:
   tests:
-    name: tests
+    name: tests ${{ matrix.group }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,15 +72,33 @@ jobs:
       - name: Tests
         shell: pwsh
         run: |
+          # About how many minutes the slow ones take here; all others less than one. The longest first, each goes to
+          # the group that has the least to do, so that the four end at about the same time.
+          $minutes = @{ real_film = 7; effects = 5; textures = 5; small = 4; likeness = 3; sound = 3; scale = 2; assistant = 2
+                        originals = 4; furnish = 2; people = 2; mouth = 2; verify = 2; filming = 2; outdoors = 1 }
+          # The first lines of a test say whether it needs a window.
+          $tests = Get-ChildItem aratasi/tests/test_*.py | Where-Object { -not ((Get-Content $_ -TotalCount 20) -match '-Window') } |
+              ForEach-Object {
+                  $weight = $minutes[$_.BaseName.Substring(5)]
+                  [pscustomobject]@{ Name = $_.Name; Weight = $(if ($weight) { $weight } else { 0.4 }) }
+              } | Sort-Object @{ Expression = "Weight"; Descending = $true }, Name
+          $load = @(0.0) * 4
+          $mine = foreach ($test in $tests) {
+              $least = [array]::IndexOf($load, ($load | Measure-Object -Minimum).Minimum)
+              $load[$least] += $test.Weight
+              if ($least + 1 -eq ${{ matrix.group }}) { $test }
+          }
+          "Of $(@($tests).Count) tests, these are run here: $($mine.Name -join ', ')"
+          if (-not $mine) { "::error::no tests in this group"; exit 1 }
           $failed = @()
-          foreach ($test in Get-ChildItem aratasi/tests/test_*.py | Sort-Object Name) {
-              # The first lines of a test say whether it needs a window.
-              if ((Get-Content $test -TotalCount 20) -match '-Window') { continue }
+          foreach ($test in $mine) {
+              $clock = [Diagnostics.Stopwatch]::StartNew()
               "::group::$($test.Name)"
               ./aratasi/tests/run.ps1 -Exe "$env:RUNNER_TEMP/blender/blender" -Test $test.Name `
                   -UserDir "$env:RUNNER_TEMP/user" -Out "$env:RUNNER_TEMP/out"
               $code = $LASTEXITCODE
               "::endgroup::"
+              "$($test.Name): $([int]$clock.Elapsed.TotalSeconds) s"
               if ($code -ne 0) {
                   "::error::$($test.Name) failed"
                   $failed += $test.Name
@@ -84,3 +106,13 @@ jobs:
           }
           if ($failed) { "Failed: $($failed -join ', ')"; exit 1 }
           "All passed."
+
+  # One name for all four together, so that a rule about pull requests can ask for it.
+  all:
+    name: tests
+    needs: tests
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.tests.result }}" = success

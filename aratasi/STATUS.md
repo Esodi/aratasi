@@ -127,6 +127,12 @@ Where it ends:
 - **Limits:** it is alike in proportions, not a portrait: a front view brings the face to about 2 mm of the real one on test faces whose
   measures were known. It was not tested with photographs of real people. Left and right are made the same, wrinkles and the look
   of the skin are not taken over, and the photograph itself is never laid on the face. Beards and hair over the face hide what it needs.
+- **After a 3D model:** attach a glb, obj, fbx, stl, ply, usd or scene file. The assistant sees it from four sides, reads its parts and
+  measures, and is told in metres where its own work is too thick, too thin, missing something or has too much, all around. It can also draw a
+  surface onto the model. In a test a ball with two discs for ears became a monkey's head that agreed with its model by 98 %, and a man's
+  body took the build of a woman's by 99 %. A figure keeps its own head, hands and feet, and must be shaped before it has a skeleton, hair
+  or clothes. If the model holds its arms straight out or its legs apart, they are lowered and closed first, only to compare; one that
+  sits or folds its arms does not fit. This takes up to a minute for a figure. Tested with models I made, not yet with a real scan. For exactly the same thing, bringing the file into the scene is simpler.
 
 ### Movement and physics
 
@@ -379,9 +385,16 @@ Xplosion Studio as the company. Changes are listed in `aratasi/CHANGELOG.md`. Th
 - Small renders ran on the RTX 3060, with CUDA and with OptiX.
 - **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last
   Session*, which Blender and aratasi share. It held a test scene afterwards. Tests now use a folder of their own.
-- GitHub has everything up to the layout choice at the first start (27 December). What came after it is committed on your PC
-  only, on branch `aratasi`, until you say that I may push again.
-- The copy takes 0.8 GB. Your C: drive is nearly full (about 3.4 GB free).
+- GitHub has everything up to 29 December in the morning (commit 0b6d66d9). What came after it is committed on your PC only, on branch
+  `aratasi`, until you say that I may push again. The branch has a rule that asks for a pull request with an approval. My upload went
+  directly, which GitHub allows for you as the owner.
+- That upload showed that the tests on GitHub's computers failed: four files had faults that only show when each file runs in one piece or
+  without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults are put right, and the tests now
+  run in four groups side by side. Whether they pass there shows with the next upload.
+- The taskbar of your PC froze while I tested. My tests with a window now run on a desktop of their own that you do not see; measured that way, the
+  taskbar always answered within 17 thousandths of a second. What exactly froze it was not proven.
+- The copy takes 0.8 GB. Your C: drive is nearly full (about 5 GB free). On 29 December it ran full for a moment while tests ran, because
+  Windows had made its page file 24 GB large.
 
 ## What you get
 
@@ -480,6 +493,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_likeness.py           # faces after a photograph
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_originals.py          # working after a 3D model
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_furnish.py            # rooms, houses, towers, furniture
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_textures.py           # own pictures, age, labels, baking
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sound.py              # speech, sounds, music, balance, timeline

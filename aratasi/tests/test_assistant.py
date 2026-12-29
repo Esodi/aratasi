@@ -455,7 +455,7 @@ def every_tool():
     check("no false alarms", not alarms, alarms)
     scene = bpy.context.scene
     check("every tool is covered",
-          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "read_reference", "add_person", "add_hair", "add_skin", "speak"} == {t["name"] for t in tools.TOOLS})
+          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "compare_model", "follow_model", "read_reference", "add_person", "add_hair", "add_skin", "speak"} == {t["name"] for t in tools.TOOLS})
 
     engine, percent, path = scene.render.engine, scene.render.resolution_percentage, scene.render.filepath
     text, image, failed = tools.run("look", {})

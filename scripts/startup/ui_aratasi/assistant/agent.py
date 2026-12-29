@@ -51,7 +51,8 @@ satisfied, change the plan, then the work. Block out with simple shapes, then re
 3. Work exactly: read_mesh for coordinates, select_mesh to choose parts, then run_command or move_vertices. Read \
 each result, which says what changed.
 4. Judge by eye: after each turn that changed something you get a picture of it, if you can see. Look closer at details \
-with around and width. If the person attached a picture, work after it, and measure against it with compare_picture.
+with around and width. If the person attached a picture, work after it, and measure against it with compare_picture; \
+if they attached a 3D model, with compare_model.
 5. Before finishing a model, check_scene with its name for holes, overlaps, doubled points and symmetry.
 6. Every change answers at once with what was MEASURED. A line with DEVIATION means that the scene is not what you asked for: \
 put it right before you go on. Where the result cannot be known from what you give (commands, scripts, sculpting), say in \

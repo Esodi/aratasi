@@ -458,14 +458,15 @@ def add_person(args):
     collection.objects.link(body)
     names = [body.name]
     for side, word in ((1, "left"), (-1, "right")):
-        ball = bpy.data.meshes.new("{:s} {:s} eye".format(name, word))
+        called = "{:s} {:s} eye".format(name, word)
+        ball = bpy.data.meshes.new(called)
         import bmesh
         form = bmesh.new()
         bmesh.ops.create_uvsphere(form, u_segments=64, v_segments=32, radius=figure.ball * fit)
         form.to_mesh(ball)
         form.free()
         ball.shade_smooth()
-        eye = bpy.data.objects.new(ball.name, ball)
+        eye = bpy.data.objects.new(called, ball)  # Not as the mesh is called: one of an earlier figure may still have that name.
         eye.parent = body
         eye.location = figure.eye * (side, 1, 1) * fit
         collection.objects.link(eye)

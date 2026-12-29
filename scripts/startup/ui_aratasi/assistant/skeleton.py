@@ -133,8 +133,9 @@ def _set_knees(rig):
 
 
 def _made(figure, marks, height):
-    data = bpy.data.armatures.new(figure.name + " skeleton")
-    rig = bpy.data.objects.new(data.name, data)
+    called = figure.name + " skeleton"
+    data = bpy.data.armatures.new(called)
+    rig = bpy.data.objects.new(called, data)
     bpy.context.scene.collection.objects.link(rig)
     rig.matrix_world = figure.matrix_world.copy()
     view = bpy.context.view_layer

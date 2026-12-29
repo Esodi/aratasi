@@ -175,6 +175,16 @@
 - The test at the end of a request measures from the ground that is under a thing, not from height 0. Before, it told the assistant to lift
   lakes, trees and rocks.
 - A camera that flies over a landscape looks ahead, and is told when it goes through the ground or a tree, or as fast as an airplane.
+- The assistant understands everyday words for its tools: wood, couch, close-up, dolly in. Asked for pine it gives wood; it used to give
+  green paint.
+- The final check no longer complains about stones and fences on a slope, street lamps, lamps that hang from a ceiling, or the light of an
+  explosion. The bar between the legs of a bench is now held by the legs. It used to hang in the air.
+- Attach a 3D model (glb, obj, fbx, stl, ply, usd or a scene) and the assistant works after it. It sees it from all sides, reads its
+  measures, and is told where its own work is too thick, too thin or missing something. It can also draw a surface onto the model, so that
+  it takes the exact form; a figure takes the build of a body that way, and keeps its own head, hands and feet. The file is read by a
+  second program without a window, so nothing of it gets into your scene. If the assistant forgets to measure against it, the final
+  check reminds it.
+- A figure or lamp made again after it was deleted has the same names for its eyes, skeleton and light as before.
 
 ## 1.0.0 (2026-12-27)
 
@@ -195,7 +205,3 @@ The first version. Built on Blender 5.2.6 LTS, and it opens and saves the same `
 - AMD ray tracing acceleration and Intel graphics cards are not switched on.
 - The assistant has not yet been tried against Claude itself.
 - A slow view in heavy scenes, very high detail sculpting and large simulations are as they were.
-- The assistant understands everyday words for its tools: wood, couch, close-up, dolly in. Asked for pine it gives wood;
-  it used to give green paint.
-- The final check no longer complains about stones and fences on a slope, street lamps, lamps that hang from a ceiling, or
-  the light of an explosion. The bar between the legs of a bench is now held by the legs. It used to hang in the air.

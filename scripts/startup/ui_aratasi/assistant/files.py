@@ -75,6 +75,8 @@ def bring_file(args):
         names = project.bring(path)
     except RuntimeError as ex:
         raise ToolError(one_line(str(ex).replace(os.path.dirname(path), "").replace(project.root() or "\0", ""))[:300]) from None
+    from . import originals
+    originals.brought.add(one_line(os.path.basename(path)))
     return "brought in from {:s}: {:s}".format(one_line(os.path.basename(path)), ", ".join(names[:40]))
 
 

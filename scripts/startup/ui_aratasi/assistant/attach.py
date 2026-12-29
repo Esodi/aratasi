@@ -13,7 +13,7 @@ import os
 import bpy
 
 from .. import desk, project
-from . import papers, views
+from . import originals, papers, views
 from .base import ToolError, one_line
 
 PATTERNS = ";".join("*" + ending for kind in ('PICTURE', 'FILM', 'SOUND', 'TEXT', 'MODEL', 'SCENE', 'DRAWING') for ending in project._KINDS[kind][2])
@@ -76,6 +76,10 @@ def _use(number, path, given):
             number, "; look, view REFERENCE, reference {:d} and page shows a page with its drawings and pictures".format(number) if papers.can_show() else "")
     if _readable(path):
         return "read it with read_reference {:d}".format(number)
+    if kind in originals.KINDS:
+        return ("you were given a picture of it from four sides; " if given else "") + (
+            "look, view REFERENCE, reference {0:d} shows it, read_reference {0:d} tells its measures, compare_model says where your work differs from it, follow_model draws a surface onto it. "
+            "bring_file puts the thing itself into the scene, only if that is wanted".format(number))
     if project.can_bring(kind):
         return "bring_file puts it into the scene, where it can be measured"
     return "it cannot be opened here; say so if it matters"
@@ -92,7 +96,7 @@ def note(at):
 
 
 def _to_see(path):
-    return project.kind_of(path) in {'PICTURE', 'FILM'} or papers.is_one(path) and papers.can_show()
+    return project.kind_of(path) in {'PICTURE', 'FILM', *originals.KINDS} or papers.is_one(path) and papers.can_show()
 
 
 def pictures(at):
@@ -149,6 +153,8 @@ def read(args):
     name = one_line(os.path.basename(path))
     if project.kind_of(path) in {'PICTURE', 'FILM'}:
         raise ToolError("{:s} is a {:s}; use look with view REFERENCE".format(name, project.words_for(project.kind_of(path))))
+    if project.kind_of(path) in originals.KINDS:
+        return originals.told(path)
     if not _readable(path):
         raise ToolError("{:s} cannot be read as text".format(name))
     if not os.path.isfile(path):

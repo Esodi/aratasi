@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -434,7 +434,7 @@ TOOLS = [
          "quality": _choice('DRAFT', 'GOOD', 'BEST'), "width": _INTEGER, "height": _INTEGER})},
     {"name": "look", "description": (
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
-        "are straight-on views without perspective; REFERENCE is a picture, film or page the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
+        "are straight-on views without perspective; REFERENCE is a picture, film, page or 3D model the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
         "region [left, top, right, bottom] in shares from 0 to 1 shows a part of it large, with rulers). style SOLID shows only the "
         "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
@@ -449,7 +449,19 @@ TOOLS = [
         "names limits it to some objects. Use it again after every correction until it agrees."),
      "parameters": _object({
          "reference": _TEXT, "page": _INTEGER, "view": _choice("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM"), "names": _NAMES}, ["view"])},
-    {"name": "read_reference", "description": "Read a text file or PDF the person attached, by its number or name.",
+    {"name": "compare_model", "description": (
+        "Measure the work against a 3D model the person attached, all around: how much of the surface agrees, and where it is too thick, too thin, missing or too much, with places in "
+        "the scene and metres. Gives a picture of both beside each other. The reference is laid on the work by itself, turned and scaled; if it lies the wrong way round, give turned, "
+        "degrees about the upright axis. names limits it to some objects; reference can also be another thing in the scene. Use it again after every correction."),
+     "parameters": _object({
+         "names": _NAMES, "reference": _TEXT, "turned": _NUMBER, "view": _choice("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM", "CORNER")})},
+    {"name": "follow_model", "description": (
+        "Draw the surface of a mesh onto the 3D model the person attached, so that it takes its exact form. First bring the large forms into place, within about a twentieth of the size. "
+        "detail first gives the mesh an even skin with points that many metres apart: about a hundredth of the size. strength 0 to 1; around with radius limits it to one place; "
+        "farthest is how far a point may go. A figure from add_person follows with its body, before it has a skeleton, hair or clothes."),
+     "parameters": _object({
+         "name": _OBJECT, "reference": _TEXT, "detail": _NUMBER, "strength": _NUMBER, "around": _THREE, "radius": _NUMBER, "farthest": _NUMBER, "turned": _NUMBER}, ["name"])},
+    {"name": "read_reference", "description": "Read a text file or PDF the person attached, or the measures of a 3D model, by its number or name.",
      "parameters": _object({"reference": _TEXT, "from_line": _INTEGER}, ["reference"])},
     {"name": "check_scene", "description": (
         "Without name: what is wrong or slow in the scene. With the name of a mesh: its faults (holes, overlaps, "
@@ -576,7 +588,7 @@ for _tool in TOOLS:
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
-READ_ONLY = {"timeline", "plan", "compare_picture", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
+READ_ONLY = {"timeline", "plan", "compare_picture", "compare_model", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
              "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill"}
 
 
@@ -1459,13 +1471,14 @@ _RUN = {
     "combine": meshes.combine, "repeat": repeating.repeat, "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes, "paint": painting.paint, "draw": painting.draw,
     "measure": precision.measure, "calculate": precision.calculate, "place": alive.with_layers(_with_skeleton(precision.place)),
     "create_surface": precision.create_surface,
+    "compare_model": originals.compare_model, "follow_model": originals.follow_model,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
     "read_skill": lambda args: skills.read(args["skill"]),
     # The conversation counts its own steps and takes them back: see agent.Session.
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt"}
+_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt", "follow_model"}
 
 
 def _which(arguments, given):
@@ -1729,7 +1742,7 @@ def describe(name, arguments):
                       'CUT_OUT': "Cutting out who is in the film", 'ON_SCREEN': "Showing the film on"}.get(args.get("kind"), "Working with real film"),
         "effect": "Taking an effect away" if args.get("remove") else _EFFECT_WORDS.get(args.get("kind"), "Making an effect"),
         "picture_effect": "Taking something off the picture" if args.get("remove") else "Working on the picture", "move_light": "Letting light live:", "animate": "Animating", "act": "Directing", "small_motion": "Bringing to life", "travel": "Letting travel", "simulate": "Working out the physics of",
-        "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
+        "set_render": "Setting up the render", "look": "Taking a look", "compare_picture": "Measuring against the picture", "compare_model": "Measuring against the 3D model", "follow_model": "Drawing onto the 3D model:", "read_reference": "Reading an attached file", "check_scene": "Checking the scene",
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Reading how to use " + one_line(args.get("command", "")),
         "get_settings": "Reading " + one_line(args.get("path", "")), "read_mesh": "Reading the shape of",

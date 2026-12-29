@@ -910,7 +910,7 @@ def _shine(obj, light):
     data.energy, data.color, data.shadow_soft_size = watts, (1.0, 0.76, 0.5), soft_
     if kind == 'SPOT':
         data.spot_size, data.spot_blend = math.radians(130), 0.6
-    lamp = bpy.data.objects.new(data.name, data)
+    lamp = bpy.data.objects.new(obj.name + " light", data)
     bpy.context.scene.collection.objects.link(lamp)
     lamp.parent, lamp.location = obj, (x, y, z)
     return lamp

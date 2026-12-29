@@ -34,6 +34,8 @@ def run(tool, /, _fails=False, **arguments):
 def fresh():
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
+    for action in list(bpy.data.actions):  # Else those of the part before are counted with this one's.
+        bpy.data.actions.remove(action)
     scene = bpy.context.scene
     for key in [k for k in scene.keys() if k.startswith("aratasi_")]:
         del scene[key]
