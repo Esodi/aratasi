@@ -409,7 +409,8 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
   without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults were put right, and the tests now
   run in four groups side by side. With the next upload, the same day, all passed there: 28 files with 2,950 checks, in 18 minutes.
 - The taskbar of your PC froze while I tested. My tests with a window now run on a desktop of their own that you do not see; measured that way, the
-  taskbar always answered within 17 thousandths of a second. What exactly froze it was not proven.
+  taskbar always answered within 17 thousandths of a second. It does not freeze when you open aratasi yourself, so it
+  very likely came from my test windows. What exactly froze it was not proven.
 - The copy takes 0.8 GB. On 29 December your C: drive ran full for a moment while tests ran, because Windows had made its
   page file 24 GB large. About 15 GB were free again later that morning.
 
@@ -495,7 +496,10 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 1. Try it and tell me what feels wrong.
 2. Say when I may push what is new. A push also starts a new cloud build.
 3. If you want the assistant checked with Claude, add your API key in its panel.
-4. The logo and branding have not had your approval yet.
+4. Photos and a 3D model for the realistic human, when you have them.
+5. The Mac version: you finish it on a Mac.
+
+Decided on 29 December: the logo and branding are approved. 1.1.0 comes out for Windows and Linux first.
 
 ## For development
 
