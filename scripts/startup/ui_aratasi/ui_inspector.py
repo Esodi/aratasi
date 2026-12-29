@@ -212,7 +212,7 @@ def _draw_light(layout, context):
     _heading(layout, "Start from")
     col = layout.column(align=True)
     col.scale_y = 1.4
-    has_ours = any(o.type == 'LIGHT' and "aratasi_light" in o for o in context.scene.objects)
+    has_ours = any(lighting.ours(o) for o in context.scene.objects)
     for key, label, _ in lighting.PRESETS:
         col.operator("aratasi.light_preset", text=label,
                      depress=lighting.preset_in_use(context.scene) and settings.light_preset == key).preset = key

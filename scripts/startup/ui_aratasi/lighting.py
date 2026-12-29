@@ -89,9 +89,14 @@ def surround(scene, obj, what):
         kept.objects.link(obj)
 
 
+def ours(obj):
+    """Whether this is a lamp of one of the presets. In files from before, a lamp that flickers has a word there: it is not."""
+    return obj.type == 'LIGHT' and isinstance(obj.get(_TAG), (int, float))
+
+
 def preset_in_use(scene):
     """Whether one of the ready lights is on. Under a sky of its own, a scene has none of them."""
-    return any(o.type == 'LIGHT' and _TAG in o for o in scene.objects) and not (
+    return any(ours(o) for o in scene.objects) and not (
         scene.world is not None and "aratasi_sky" in scene.world)
 
 
@@ -196,7 +201,7 @@ def _ensure_world(scene):
 
 
 def _remove_our_lights(scene):
-    for obj in [o for o in scene.objects if o.type == 'LIGHT' and _TAG in o]:
+    for obj in [o for o in scene.objects if ours(o)]:
         data = obj.data
         bpy.data.objects.remove(obj)
         if not data.users:
@@ -271,7 +276,7 @@ def adjust(scene, brightness, softness):
     ``brightness`` and ``softness`` are percentages; 100 and 50 are the preset as designed.
     """
     for obj in scene.objects:
-        if obj.type != 'LIGHT' or _TAG not in obj:
+        if not ours(obj):
             continue
         obj.data.energy = obj[_TAG] * brightness / 100.0
         base = obj.get(_TAG + "_size")

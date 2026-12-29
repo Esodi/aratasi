@@ -289,7 +289,7 @@ def _play(context):
 # Tracks
 
 def _has_light(context):
-    return any(o.type == 'LIGHT' and "aratasi_light" in o for o in context.scene.objects)
+    return any(lighting.ours(o) for o in context.scene.objects)
 
 
 def _rendered(_context):

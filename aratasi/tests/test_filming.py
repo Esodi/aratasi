@@ -302,6 +302,7 @@ def lights():
 
 
 def lives():
+    from ui_aratasi import lighting
     from ui_aratasi.assistant import lamps
     scene = fresh()
     run("add_object", shape="CUBE", name="Box", size=[1, 1, 1], location=[0, 0, 0.5])
@@ -325,6 +326,14 @@ def lives():
     check("warns of flashes that can harm", "epilepsy" in text, text)
     run("move_light", kind="PULSE", name="Lamp", strength=0)
     check("and it shines evenly again, as bright as before", np.ptp(_powers("Lamp", frames)) == 0 and abs(_powers("Lamp", [1])[0] - 100) < 1e-3)
+    run("add_light", kind="POINT", name="Hearth", location=[2, 0, 1], power=50)
+    run("move_light", kind="FIRE", name="Hearth", seconds=1)
+    run("set_lighting", preset="SOFT")
+    run("set_lighting", preset="SUNSET")
+    check("a lamp that flickers stays when the light is set anew", "Hearth" in scene.objects, [o.name for o in scene.objects])
+    run("set_lighting", preset="WINDOW", brightness=60)
+    check("and the brightness of the preset does not touch it", "Hearth" in scene.objects and not lighting.ours(scene.objects["Hearth"]) and lighting.preset_in_use(scene))
+    bpy.data.objects.remove(scene.objects["Hearth"])
     text = run("move_light", kind="FIRE", name="Lam", _fails=True)
     check("a wrong name is explained", "Lamp" in text and "Error" not in text, text)
 
