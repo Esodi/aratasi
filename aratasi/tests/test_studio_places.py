@@ -269,6 +269,10 @@ def steps():
     check("and can be stopped where it is said", not window().screen.is_animation_playing)
     check("marks for bold and lists are not shown", talk._plain(working.log[-1][1]) == "All done:\n• Slow goes up",
           talk._plain(working.log[-1][1]))
+    table = "Shots:\n| Shot | Frames | What |\n|---|:--:|---|\n| 1 | 1\u201345 | **The** ball |\n| 2 | 46\u201383 | a \\| b |\n\nDone"
+    check("a table becomes a list", talk._plain(table) == "Shots:\nShot \u00b7 Frames \u00b7 What\n\u2022 1 \u00b7 1\u201345 \u00b7 The ball\n"
+          "\u2022 2 \u00b7 46\u201383 \u00b7 a | b\n\nDone", talk._plain(table))
+    check("a bar in a sentence is no table, and a line across is left out", talk._plain("a | b\n---\nc") == "a | b\nc", talk._plain("a | b\n---\nc"))
     check("sums and names stay as they are", talk._plain("2 * 3 * 4, my_long_name") == "2 * 3 * 4, my_long_name")
 
     # A long conversation can be scrolled: with a wheel, two fingers, and by its bar.

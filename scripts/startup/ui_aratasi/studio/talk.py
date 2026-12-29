@@ -294,12 +294,39 @@ def _working(drawn, x, y, w, current):
     return y + 32 * s
 
 
+_RULED = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")  # The line under the head of a table.
+
+
+def _row(line):
+    """The cells of one row of a table."""
+    line = line.strip().replace("\\|", "\0")
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") else line
+    return [cell.strip().replace("\0", "|") for cell in line.split("|")]
+
+
+def _untabled(lines):
+    """Tables as lists, as the column is too narrow for them: one line for a row, and the head above."""
+    told, inside = [], False
+    for i, line in enumerate(lines):
+        if i + 1 < len(lines) and "|" in line and _RULED.match(lines[i + 1]):
+            told.append(" \u00b7 ".join(cell for cell in _row(line) if cell))
+        elif i and _RULED.match(line) and "|" in lines[i - 1]:
+            inside = True
+        elif inside and "|" in line:
+            told.append("- " + " \u00b7 ".join(cell for cell in _row(line) if cell))
+        else:
+            inside = False
+            told.append(line)
+    return told
+
+
 @functools.lru_cache(maxsize=200)
 def _plain(text):
-    """What a model writes, without the marks it uses for bold words, headings and lists."""
+    """What a model writes, without the marks it uses for bold words, headings, lists and tables."""
     lines = []
-    for line in text.split("\n"):
-        if line.strip().startswith("```"):
+    for line in _untabled(text.split("\n")):
+        if line.strip().startswith("```") or re.match(r"^\s*([-*_])(\s*\1){2,}\s*$", line):
             continue
         line = re.sub(r"^\s*#{1,6}\s+", "", line)
         line = re.sub(r"^(\s*)[*\-+]\s+", r"\1• ", line)
