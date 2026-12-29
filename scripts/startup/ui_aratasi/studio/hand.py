@@ -51,8 +51,10 @@ class ARATASI_OT_studio_hold(bpy.types.Operator):
         elif context.view_layer.objects.active != obj:
             context.view_layer.objects.active = obj
         # Along the floor, unless it is seen from the edge. Shift is slower, Ctrl snaps, Z goes up.
+        # What is as high as the eye is seen so too, however the view is tilted: a small step would be a very long way.
         eye = context.region_data.view_rotation @ Vector((0.0, 0.0, 1.0))
-        along = {} if abs(eye.z) < 0.09 else {"orient_type": 'GLOBAL', "constraint_axis": (True, True, False)}
+        ray = view3d_utils.region_2d_to_vector_3d(region, context.region_data, (x, y))
+        along = {} if abs(eye.z) < 0.09 or abs(ray.z) < 0.16 else {"orient_type": 'GLOBAL', "constraint_axis": (True, True, False)}
         return self._hand_over(bpy.ops.transform.translate('INVOKE_DEFAULT', True, release_confirm=True, **along))
 
     @staticmethod

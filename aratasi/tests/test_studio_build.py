@@ -279,6 +279,31 @@ def steps():
     finally:
         assistant.send, assistant.problem_before_sending = send, problem
 
+    # Something lifted as high as the eye: the plane it would slide on is seen from the edge.
+    import math
+    from mathutils import Euler, Vector
+    ball = next(o for o in bpy.context.scene.objects if o.name.startswith("Ball"))
+    ball.select_set(True)
+    bpy.context.view_layer.objects.active = ball
+    view = work.view().region_3d
+    kept = view.view_location.copy(), view.view_distance, view.view_rotation.copy(), ball.location.copy()
+    view.view_location, view.view_distance = Vector((0, 0, 1)), 8 * max(ball.dimensions)
+    view.view_rotation = Euler((math.radians(82), 0, 0)).to_quaternion()
+    yield 0.3
+    eye = view.view_matrix.inverted().translation
+    ball.location = eye + Vector((0, view.view_distance, -0.04 * view.view_distance))  # A little below it.
+    yield 0.4
+    before = ball.matrix_world.translation.copy()
+    at = point(ball)
+    yield from drag(at, (at[0] + 120, at[1] + 40), 8)  # No hand is quite level.
+    yield 0.2
+    moved = ball.matrix_world.translation - before
+    now = point(ball)
+    check("something as high as the eye follows the pointer and does not fly off",
+          0.1 < moved.length < view.view_distance * 0.5 and abs(now[0] - at[0] - 120) < 12 and abs(now[1] - at[1] - 40) < 12, (moved, at, now))
+    view.view_location, view.view_distance, view.view_rotation, ball.location = kept
+    yield 0.3
+
     # New things stand where they can be seen, and hide nothing.
     for obj in list(bpy.context.scene.objects):
         bpy.data.objects.remove(obj)
