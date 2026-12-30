@@ -164,7 +164,7 @@ def round_face(figure):
 def cut_head(figure):
     """
     Whether the edge of the picture cuts off the top of a head whose face is in it: (where to look, lens) that show all of it.
-    None if nothing is cut, or if the picture shows so little that it is meant to be a part of the face.
+    None if nothing is cut, or if the picture is lower than a head and so meant to show a part of it.
     """
     from bpy_extras.object_utils import world_to_camera_view
     scene, marks = bpy.context.scene, figure.get(skeleton.LANDMARKS)
@@ -185,7 +185,7 @@ def cut_head(figure):
     middle = (top + chin) / 2
     _across, up = _angles(camera.data.lens, camera.data.sensor_width)
     shows = 2 * (middle - eye).length * math.tan(up)
-    if shows < 0.75 * (top - chin).length:
+    if shows < (top - chin).length:  # It cannot be all in the picture, so nobody meant it to be.
         return None
     spot = world_to_camera_view(scene, camera, top)
     if 0.0 <= spot.x <= 1.0 and 0.0 <= spot.y <= 1.0:

@@ -153,8 +153,14 @@ def run(steps):
     from ui_aratasi import state
     state.data["interface_chosen"] = True  # The page that asks for it has its own test.
     running = steps()
+    rounds = [0]
 
     def tick():
+        # On a busy computer the pause may be over before the program has even seen the click. So it also goes round a few times.
+        if rounds[0] > 0:
+            rounds[0] -= 1
+            return 0.0
+        rounds[0] = 3
         try:
             pause = next(running)
             return 0.1 if pause is None else pause
