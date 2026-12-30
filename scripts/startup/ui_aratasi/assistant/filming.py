@@ -145,7 +145,7 @@ def face_of(figure):
     """Where the face of a figure is at this moment, and which way it looks."""
     rig, scale = skeleton.of(figure), float(figure.get("aratasi_scale", 1.0))
     turned = rig.matrix_world @ rig.pose.bones["head"].matrix @ rig.data.bones["head"].matrix_local.inverted() if rig is not None else figure.matrix_world
-    return turned @ (Vector((0, -0.075, 1.625)) * (scale if rig is not None else 1.0)), (turned.to_3x3() @ Vector((0, -1, 0))).normalized()
+    return turned @ (Vector((0, -0.075, 1.625)) * scale), (turned.to_3x3() @ Vector((0, -1, 0))).normalized()
 
 
 def round_face(figure):
@@ -161,10 +161,42 @@ def round_face(figure):
     return math.degrees(looks.angle(scene.camera.matrix_world.translation - face, 0.0))
 
 
+def cut_head(figure):
+    """
+    Whether the edge of the picture cuts off the top of a head whose face is in it: (where to look, lens) that show all of it.
+    None if nothing is cut, or if the picture shows so little that it is meant to be a part of the face.
+    """
+    from bpy_extras.object_utils import world_to_camera_view
+    scene, marks = bpy.context.scene, figure.get(skeleton.LANDMARKS)
+    camera = scene.camera
+    if camera is None or camera.data.type != 'PERSP' or marks is None or "top of the head" not in marks or "chin" not in marks or round_face(figure) is None:
+        return None
+    rig = skeleton.of(figure)
+    turned = rig.matrix_world @ rig.pose.bones["head"].matrix @ rig.data.bones["head"].matrix_local.inverted() if rig is not None else figure.matrix_world
+    top, chin = Vector(marks["top of the head"]), Vector(marks["chin"])
+    for hair in figure.children:
+        if hair.type == 'CURVES' and hair.name.endswith("scalp") and len(hair.data.points):
+            points = np.empty(len(hair.data.points) * 3, np.float32)
+            hair.data.points.foreach_get("position", points)
+            top.z = max(top.z, float(np.quantile(points[2::3][::7], 0.998)))
+    top.x = chin.x = 0.0
+    eye = camera.matrix_world.translation
+    top, chin = turned @ top, turned @ chin
+    middle = (top + chin) / 2
+    _across, up = _angles(camera.data.lens, camera.data.sensor_width)
+    shows = 2 * (middle - eye).length * math.tan(up)
+    if shows < 0.75 * (top - chin).length:
+        return None
+    spot = world_to_camera_view(scene, camera, top)
+    if 0.0 <= spot.x <= 1.0 and 0.0 <= spot.y <= 1.0:
+        return None
+    return middle, min(camera.data.lens, camera.data.lens * shows / (1.5 * (top - chin).length))
+
+
 def told_faces():
     """From which side the camera sees the people."""
     said = []
-    for figure in [o for o in bpy.context.scene.objects if o.type == 'MESH' and "aratasi_kind" in o and o.visible_get()][:6]:
+    for figure in [o for o in skeleton.people() if o.visible_get()][:6]:
         round_ = round_face(figure)
         name = one_line(figure.name)
         if round_ is None:
@@ -174,6 +206,9 @@ def told_faces():
             said.append("{:s} is seen from BEHIND, without the face; the face looks to {!s}, so a camera at {!s} sees it".format(name, rounded(face + looks), rounded(face + looks * 1.5)))
         else:
             said.append("{:s} is seen from {:s}".format(name, "the front" if round_ < 35 else "the side" if round_ > 65 else "the front at an angle"))
+            better = cut_head(figure)
+            if better is not None:
+                said[-1] += ", and the edge of the picture CUTS OFF the top of the head; look_at {!s} with lens {:.0f} shows all of it".format(rounded(better[0]), better[1])
     return "; " + "; ".join(said) if said else ""
 
 

@@ -410,7 +410,7 @@ def speak(args):
     if speaker and thing is None:
         answer += " There is no object called {:s}, so it is a voice from nowhere, such as a narrator.".format(speaker)
     if not speaker:
-        seen = [one_line(o.name) for o in bpy.context.scene.objects if "aratasi_kind" in o and not o.hide_render]
+        seen = [one_line(o.name) for o in skeleton.people() if not o.hide_render]
         if seen:
             answer += " NOTE: no mouth moves with it, because nobody was named. If {:s} says it, call speak again with name {:s} and the same text, which takes the place of this.".format(
                 seen[0] if len(seen) == 1 else "one of " + ", ".join(seen[:5]), "\"{:s}\"".format(seen[0]) if len(seen) == 1 else "of who it is")

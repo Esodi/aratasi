@@ -41,6 +41,22 @@ def on_face(name):
     return name.partition(".")[0] in _FACE
 
 
+def people():
+    """The people in the scene. A jumper that was made from a copy of somebody's skin still carries the marks of a person, and is none."""
+    found = []
+    for obj in bpy.context.scene.objects:
+        if obj.type != 'MESH' or "aratasi_kind" not in obj:
+            continue
+        marks = obj.get(LANDMARKS)
+        if marks is not None and "eye" in marks and len(obj.data.vertices):
+            points = np.empty(len(obj.data.vertices) * 3, np.float32)
+            obj.data.vertices.foreach_get("co", points)
+            if points[2::3].max() < marks["eye"][2]:
+                continue
+        found.append(obj)
+    return found
+
+
 def of(obj):
     """The skeleton that moves ``obj``, or None."""
     if obj is None:

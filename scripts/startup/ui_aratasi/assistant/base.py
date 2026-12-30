@@ -33,7 +33,8 @@ def meant(name):
     same = [obj.name for obj in objects if "".join(obj.name.lower().replace("_", " ").split()) == plain] if plain else []
     if not same and plain.removeprefix("the") in _PEOPLE:  # "Woman" for the only woman there is, whatever she is called.
         kind = _PEOPLE[plain.removeprefix("the")]
-        same = [obj.name for obj in objects if obj.type == 'MESH' and "aratasi_kind" in obj and kind in {"", obj["aratasi_kind"]}]
+        from .skeleton import people
+        same = [obj.name for obj in people() if kind in {"", obj["aratasi_kind"]}]
     return same[0] if len(same) == 1 else name
 
 

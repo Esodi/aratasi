@@ -89,7 +89,7 @@ def _acts(rig, first, last):
 def over():
     """The last frame at which anything happens in a film with people, or None if that cannot be said: water and wind never end."""
     scene, rate = bpy.context.scene, mixing.rate()
-    figures = [o for o in scene.objects if ("aratasi_kind" in o or skeleton.BEAST in o) and not o.hide_render]
+    figures = [o for o in skeleton.people() + [o for o in scene.objects if skeleton.BEAST in o] if not o.hide_render]
     if not figures or any(physics.TAG in o for o in scene.objects):
         return None
     lasts = [scene.frame_start]

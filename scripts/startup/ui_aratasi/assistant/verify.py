@@ -1020,7 +1020,7 @@ class Check:
                         word, {"music": "add_music", "speech": "speak"}.get(word, "add_sound"))
         if not known:
             return found
-        figures = [o.name for o in bpy.context.scene.objects if "aratasi_kind" in o and not o.hide_render]
+        figures = [o.name for o in skeleton.people() if not o.hide_render]
         nobody = [how for _strip, how in known if how["role"] == 'SPEECH' and not how.get("who") and not how.get("speaker")]
         if figures and nobody and _SAYS.search(self.request) and not _NARRATED.search(self.request):
             found["sound", "nobody"] = ("Somebody is to say {!r}, but no mouth moves with it: it is a voice from nowhere. Call speak again with the same text and name, one of {:s}. "
@@ -1053,7 +1053,15 @@ class Check:
         for _strip, how in mixing.ours():
             if how["role"] == 'SPEECH' and how.get("who"):
                 at.setdefault(how["who"], []).append(how["first"] + how["seconds"] * rate / 2)
-        for figure in [o for o in scene.objects if o.type == 'MESH' and "aratasi_kind" in o]:
+        people = skeleton.people()
+        if set(new + altered) and not filming.shots():
+            for figure in [o for o in people if not o.hide_render][:6]:
+                better = filming.cut_head(figure)
+                if better is not None:
+                    found["film", figure.name + " cut"] = (
+                        "The edge of the picture cuts off the top of the head of {:s}. set_camera with look_at {!s} and lens {:.0f} shows all of it, with a little room above, unless it is meant "
+                        "to be cut.".format(one_line(figure.name), rounded(better[0]), better[1]))
+        for figure in people:
             rig = skeleton.of(figure)
             kept = json.loads(rig[face.TAG]) if rig is not None and face.TAG in rig else None
             if kept and kept["faces"]:
