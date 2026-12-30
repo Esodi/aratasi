@@ -1132,21 +1132,6 @@ def _floating(figure):
         feet.z - ground, ground)
 
 
-def _points_after_modifiers(obj):
-    """A rough count of what the modifiers would turn a mesh into."""
-    if obj.type != 'MESH':
-        return 0
-    points = len(obj.data.vertices)
-    for modifier in obj.modifiers:
-        if modifier.type == 'ARRAY' and modifier.fit_type == 'FIXED_COUNT':
-            points *= modifier.count
-        elif modifier.type == 'SUBSURF':
-            points *= 4 ** max(modifier.levels, modifier.render_levels)
-        elif modifier.type == 'MIRROR':
-            points *= 2 ** sum(modifier.use_axis)
-    return points
-
-
 def _add_modifier(args):
     obj = _find(args["name"])
     kinds = [item.identifier for item in bpy.types.Modifier.bl_rna.properties["type"].enum_items]
@@ -1169,7 +1154,7 @@ def _add_modifier(args):
         wanted = levels = min(max(int(args.get("levels", 2)), 1), 6)
         modifier.levels = modifier.render_levels = levels
         most = room.points()
-        while levels > 1 and _points_after_modifiers(obj) > most:
+        while levels > 1 and room.after_modifiers(obj) > most:
             levels -= 1  # As smooth as this computer can bear.
             modifier.levels = modifier.render_levels = levels
         if levels < wanted:
@@ -1185,6 +1170,9 @@ def _add_modifier(args):
             modifier.constant_offset_displace = _vector(args["offset"], "offset")
     elif kind == 'SOLIDIFY':
         modifier.thickness = args.get("amount", 0.02)
+    elif kind == 'REMESH' and obj.type == 'MESH' and len(obj.data.polygons):
+        modifier.voxel_size = room.finest(obj)[1]  # Not the usual 0.1, in which a cup is gone and of which a house is full.
+        note = ", voxel_size {:.2g} unless settings say another".format(modifier.voxel_size)
     changes = [{"path": "data.objects[{:s}].modifiers[{:s}].{:s}".format(*(commands.quoted(n) for n in (obj.name, modifier.name)), key),
                 "value": value} for key, value in (args.get("settings") or {}).items()]
     try:
@@ -1195,11 +1183,11 @@ def _add_modifier(args):
         obj.modifiers.remove(modifier)
         raise
     with_it = alike(obj, args)
-    points = _points_after_modifiers(obj)
-    if points * (len(with_it) + 1) > room.points():
+    try:
+        room.check(obj, len(with_it) + 1)
+    except ToolError:
         obj.modifiers.remove(modifier)
-        raise ToolError("that would make about {:d} million points, and it can be {:s}; use fewer copies or levels. Many copies that "
-                        "cost next to nothing are made with repeat".format(round(points * (len(with_it) + 1) / 1e6), room.told(room.points())))
+        raise
     for copy in with_it:
         same = copy.modifiers.new(modifier.name, kind)
         for key in modifier.bl_rna.properties.keys():
