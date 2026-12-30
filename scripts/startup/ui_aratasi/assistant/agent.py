@@ -21,10 +21,11 @@ import bpy
 
 from .. import desk, state
 from .. import stages
-from . import adapt, attach, checkpoints, feedback, providers, tools, verify, views
+from . import adapt, attach, checkpoints, feedback, plan, providers, tools, verify, views
 from .base import brushed, in_viewport
 
-MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
+MAX_STEPS = 300  # Model calls for one request: detailed modelling takes many.
+_COURSE = 20  # After so many of them it is told what of its plan is not there yet.
 _SAME_FAILURE = 5  # How often the same call may fail in the same way before the request is given up.
 _COAXED = 2  # How often in one request a model is told that it only talked.
 
@@ -49,7 +50,8 @@ How to work:
 1. Look first: get_scene, and look with view REFERENCE if the person attached a picture.
 2. Plan the numbers with plan before you make or change anything, also when the person gave none: the real size of every \
 part, to the millimetre, and the small details it needs. The work is measured against them. If the person is not \
-satisfied, change the plan, then the work. Block out with simple shapes, then refine from large forms to small.
+satisfied, change the plan, then the work. First give every part its simple form in its place, so that the whole is there early; \
+look at it; then refine all of it from large forms to small. Never finish one part while others are missing.
 3. Work exactly: read_mesh for coordinates, select_mesh to choose parts, then run_command or move_vertices. Read \
 each result, which says what changed.
 4. Judge by eye: after each turn that changed something you get a picture of it, if you can see. Look closer at details \
@@ -429,9 +431,35 @@ class Session:
             # A script may stop this conversation, for example by opening another file.
             if not self._run(call, arguments) or self._cancelled or self._stuck():
                 return
+        self._keep_course()
         self._show()
         self.provider.add_results(self.results)
         self._request()
+
+    def _keep_course(self):
+        """
+        Whoever makes one part perfect before the others are there does not get done. So a model is told now and then what is still
+        missing of what it planned, and in time that its steps come to an end.
+        """
+        result = next((r for r in reversed(self.results) if not r.is_error), None)
+        if result is None or not self._changed_this_request or self.status != "ready":
+            return
+        with desk.at(self.desk):
+            missing, bare = plan.unfinished()
+        lines = []
+        if self.steps % _COURSE == 0 and (missing or bare):
+            if missing:
+                lines.append("Planned but not there yet: {:s}. The whole in rough comes before one part in detail: give each of these its simple form in its "
+                             "place now, look at the whole, and refine after that.".format(", ".join(missing[:12])))
+            if bare and not missing:
+                lines.append("Without the surface you planned: {:s}. Give it to them before you go on with details.".format(", ".join(bare[:12])))
+        left = MAX_STEPS - self.steps
+        if self.steps in {MAX_STEPS * 6 // 10, MAX_STEPS * 85 // 100}:
+            lines.append("{:d} of {:d} steps are used. Bring the work to a state the person can use: every part there, in its place and with its surface; "
+                         "then only what shows most.".format(self.steps, MAX_STEPS) if left > MAX_STEPS * 0.2 else
+                         "Only {:d} steps are left. Finish now: put what is missing in its place in a simple form, take away what was only a help, and give your account.".format(left))
+        if lines:
+            result.text += "\n(aratasi, after {:d} steps: {:s})".format(self.steps, " ".join(lines))
 
     def _show(self):
         """With the results of a turn that changed something goes a picture of it, for models that can see."""

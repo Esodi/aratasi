@@ -53,6 +53,10 @@ _TRADES = (
      "Look through the camera. Is the subject clear and well placed, is there one main light with soft shadows, does it stand out from the "
      "background, is nothing cut off or burnt out?"),
 )
+_JUDGE = ("judge", "somebody who has never seen it", (
+    "Take the finished picture: look with style FINAL, from CORNER or through the camera if there is one, and once closely at what matters most (around and width). If the person attached "
+    "a photo, it stands beside your work: compare form, colour, light and surface one after the other. Would a stranger take this for a photograph? Name for yourself what gives it "
+    "away first: a wrong proportion, an edge too sharp, a surface too clean or too even, a pattern too large, light without direction, something that floats."))
 
 
 def for_request(request, *, made, sees=True, planned=False, built=None, style='REALISTIC'):
@@ -75,7 +79,10 @@ def for_request(request, *, made, sees=True, planned=False, built=None, style='R
             said = said and fine and key == "maker"
         if said or real and (key in {"maker", "materials"} and not living or key == "light" and re.search(_PLACE, request, re.I)):
             found.append((key, name, task))
-    return found[:MOST]
+    found = found[:MOST]
+    if real and found:
+        found.append(_JUDGE)  # Last of all, and by the finished picture.
+    return found
 
 
 def message(name, task, details, *, sees):

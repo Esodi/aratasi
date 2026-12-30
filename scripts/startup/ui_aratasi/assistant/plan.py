@@ -265,6 +265,19 @@ def beside(names):
     return wrong, right
 
 
+def unfinished():
+    """``(planned parts that are not in the scene yet, those that are but lack the surface they are to have)``."""
+    plan = desk.now().plan
+    if plan is None:
+        return [], []
+    there = {obj.name: obj for obj in bpy.context.scene.objects}
+    _adopt(sorted(there))
+    missing = [name for name in plan.parts if name not in there]
+    bare = [name for name, part in plan.parts.items() if part.material and name in there and there[name].type in {'MESH', 'CURVE', 'SURFACE', 'META', 'FONT'}
+            and not any(slot.material for slot in there[name].material_slots)]
+    return missing, bare
+
+
 def faults(present, pieces):
     """
     At the end: planned parts that are missing or differ, by part. ``present`` are the names in the scene, and

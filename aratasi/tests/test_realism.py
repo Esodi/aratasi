@@ -16,8 +16,8 @@ import bpy
 import common
 from common import check, section
 
-from ui_aratasi import materials, state
-from ui_aratasi.assistant import experts, library, realism, style, tools, verify
+from ui_aratasi import desk, materials, state
+from ui_aratasi.assistant import agent, experts, library, realism, style, tools, verify
 
 
 def clear():
@@ -47,9 +47,9 @@ def who_looks():
     def keys(request, **how):
         return [key for key, _name, _task in experts.for_request(request, **{"made": True, **how})]
     for request in ("make a wooden chair", "make a car", "make a cup of coffee on a table"):
-        check("{:s}: a maker and a materials artist look at it, although nobody said realistic".format(request), keys(request) == ["maker", "materials"], keys(request))
-    check("a place is looked at by a photographer too", keys("make a kitchen") == ["maker", "materials", "light"], keys("make a kitchen"))
-    check("a person by those for people", keys("make a man") == ["anatomist", "skin", "hair"], keys("make a man"))
+        check("{:s}: a maker and a materials artist look at it, although nobody said realistic".format(request), keys(request) == ["maker", "materials", "judge"], keys(request))
+    check("a place is looked at by a photographer too", keys("make a kitchen") == ["maker", "materials", "light", "judge"], keys("make a kitchen"))
+    check("a person by those for people", keys("make a man") == ["anatomist", "skin", "hair", "judge"], keys("make a man"))
     for request in ("add a box", "add a big red box", "make three small balls"):
         check("{:s}: nobody has to".format(request), not keys(request), keys(request))
     check("a box of chocolates is more than a box", keys("make a box of chocolates") != [])
@@ -108,6 +108,56 @@ def in_the_check():
     check("a new thing is measured, an old one left alone", said("make a stool") == {("real", "edges", "New")}, said("make a stool"))
     check("a box that was asked for stays a box", not said("add a box"), said("add a box"))
     check("a cartoon may have hard edges", not said("make a cartoon stool"), said("make a cartoon stool"))
+
+
+def in_course():
+    """What was planned and is not there is said while there is time for it."""
+    clear()
+    session = agent.Session(type("Nobody", (), {"sees_images": False})())
+    with desk.at(session.desk):
+        tools.run("plan", {"goal": "A car", "parts": [{"name": "Body", "size": [1.8, 4.4, 1.2], "bottom": 0.2, "material": "red paint"}, {"name": "Wheel", "size": [0.2, 0.6, 0.6], "bottom": 0}]})
+
+    def told(steps):
+        session.status, session._changed_this_request, session.steps = "ready", True, steps
+        session.results = [type("Result", (), {"is_error": False, "text": "done"})()]
+        session._keep_course()
+        return session.results[0].text
+    tools.run("add_object", {"shape": "CUBE", "name": "Body", "size": [1.8, 4.4, 1.2], "location": [0, 0, 0.8]})
+    check("nothing is said at every step", told(7) == "done", told(7))
+    check("a planned part that is missing is named", "Wheel" in told(20) and "whole in rough" in told(20), told(20))
+    tools.run("add_object", {"shape": "CUBE", "name": "Wheel", "size": [0.2, 0.6, 0.6], "location": [0.8, 1.3, 0.3]})
+    check("then the one without its surface", "Body" in told(40) and "surface" in told(40) and "Wheel" not in told(40), told(40))
+    tools.run("set_material", {"names": ["Body"], "color": "#A01818"})
+    check("then nothing", told(60) == "done", told(60))
+    check("in time it is told to finish", "steps are left" in told(agent.MAX_STEPS * 85 // 100), told(agent.MAX_STEPS * 85 // 100))
+
+
+def finished_picture():
+    """A small picture worked out like the finished one, beside the photo if there is one."""
+    clear()
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=0.2)
+    bpy.context.view_layer.update()
+    scene = bpy.context.scene
+    for lamp in [obj for obj in scene.objects if obj.type == 'LIGHT']:
+        bpy.data.objects.remove(lamp)
+    if scene.world and scene.world.node_tree:
+        next(n for n in scene.world.node_tree.nodes if n.type == 'BACKGROUND').inputs["Strength"].default_value = 0.0
+
+    def state_of():
+        return (scene.render.engine, scene.cycles.samples, scene.cycles.time_limit, scene.world, *(len(kind) for kind in (bpy.data.objects, bpy.data.images, bpy.data.materials, bpy.data.worlds, bpy.data.meshes)))
+    before = state_of()
+    text, image, failed, _partial = tools.execute("look", {"view": "CORNER", "style": "FINAL"})
+    check("the finished picture can be looked at", not failed and image and "studio" in text, text)
+    check("and nothing stays behind", state_of() == before, (before, state_of()))
+    path = os.path.join(common.out_folder(), "photo.png")
+    photo = bpy.data.images.new("photo", 64, 48)
+    photo.filepath_raw, photo.file_format = path, 'PNG'
+    photo.save()
+    bpy.data.images.remove(photo)
+    desk.now().references[:] = [path]
+    text, image, failed, _partial = tools.execute("look", {"view": "FRONT", "style": "FINAL"})
+    check("a photo of the person stands beside it", not failed and "LEFT" in text, text)
+    desk.now().references.clear()
 
 
 def finding():
@@ -188,6 +238,6 @@ def fetching():
         state.data["assistant_library"] = False
 
 
-for function in (styles, who_looks, measured, in_the_check, finding, fetching):
+for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, fetching):
     section(function)
 common.finish()

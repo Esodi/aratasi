@@ -1,5 +1,6 @@
 """Small helpers shared by the tests."""
 
+import os
 import sys
 import traceback
 
@@ -16,6 +17,9 @@ adapt.WAITS[:] = [0.01] * 3  # A busy service is waited for, but not here.
 
 failures = []
 passed = []
+# ARATASI_PART=1/3 runs the first third of the groups of a test, so that three can go on at the same time.
+_part, _parts = (int(v) for v in os.environ.get("ARATASI_PART", "1/1").split("/"))
+_groups = [0]
 
 # Show progress as it happens: after a crash, buffered text would be lost.
 sys.stdout.reconfigure(line_buffering=True)
@@ -36,6 +40,9 @@ def check(name, condition, detail=""):
 
 def section(function):
     """Run one group of checks; a crash in it counts as a failure and the rest still run."""
+    _groups[0] += 1
+    if _groups[0] % _parts != _part % _parts:
+        return
     print("--", function.__name__)
     try:
         function()

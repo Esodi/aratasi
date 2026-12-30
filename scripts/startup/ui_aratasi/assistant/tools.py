@@ -448,12 +448,12 @@ TOOLS = [
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
         "are straight-on views without perspective; REFERENCE is a picture, film, page or 3D model the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
         "region [left, top, right, bottom] in shares from 0 to 1 shows a part of it large, with rulers). style SOLID shows only the "
-        "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
+        "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh, FINAL works the picture out like the finished one, beside the photo the person attached: slower, for the last judgement. focus frames one object; around (a "
         "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
          "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
-         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
+         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME', 'FINAL'), "focus": _TEXT,
          "around": _THREE, "width": _NUMBER, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
     {"name": "compare_picture", "description": (
         "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
