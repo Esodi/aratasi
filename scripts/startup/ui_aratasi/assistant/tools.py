@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -102,11 +102,29 @@ TOOLS = [
          "name": _OBJECT, "kind": _choice('FROM_PHOTO', 'CHANGE', 'AS_MADE'), "reference": _TEXT,
          "places": _list(_object({"part": _choice(*likeness.PLACES), "at": _PLACE}, ["part", "at"])), "expression": _choice('NEUTRAL', 'SMILE', 'LAUGHING'),
          "forget": _list(_choice(*likeness.PLACES)), "change": _list(_object({"part": _choice(*likeness.CHANGES), "by": _NUMBER}, ["part", "by"]))}, ["name", "kind"])},
+    {"name": "form_body", "description": (
+        "Build a body out of forms that melt into one closed skin: animals, creatures, statues, bones, roots, anything grown or moulded. Always begin such things here, not with single balls. like gives a "
+        "finished animal with muscles, paws, face, eyes and the lengths, colours and direction of its coat; then change only what differs. forms, each with part (its name): either path, points [x, y, z, radius] that "
+        "it runs through smoothly (limb, neck, tail, trunk, muscle), or at and size, an egg. It faces -Y, x = 0 is its middle, z = 0 the ground. mirror makes the same on the other side. wide is how much wider than deep a path is (0.3 a leaf "
+        "or ear seen from the side, 3 an ear seen from in front). soft: metres over which it melts into the rest. cut takes away (nostril, mouth, eye socket); on_skin lays a line exactly onto the skin (mouth, wrinkle, vein); apart keeps it a sharp piece of its "
+        "own (claw, tooth, horn). fur in metres, 0 for bare skin, then add_hair FUR grows it; give paths in the direction the hair lies, or hair_way. marking STRIPES, SPOTS or PATCHES with marking_color and marking_size. eyes come with lids: at, radius, look, "
+        "pupil. Again with the same name, forms take the place of those of the same part, remove takes parts away, colors changes the colour of parts; all else stays."),
+     "parameters": _object({
+         "name": _TEXT, "like": _choice(*animals.KINDS), "height": {"type": "number", "description": "metres; for a ready-made animal at the shoulder"}, "location": _VECTOR,
+         "forms": _list(_object({
+             "part": _TEXT, "path": _list(_list(_NUMBER)), "at": _VECTOR, "size": _VECTOR, "turn": _DEGREES, "wide": _NUMBER, "soft": _NUMBER, "mirror": {"type": "boolean"}, "cut": {"type": "boolean"},
+             "on_skin": {"type": "boolean"}, "apart": {"type": "boolean"}, "color": _COLOR, "fur": _NUMBER, "hair_way": _VECTOR, "shine": _NUMBER, "marking": _choice(*forms.MARKINGS), "marking_color": _COLOR,
+             "marking_size": _NUMBER}, ["part"])),
+         "eyes": _list(_object({
+             "at": _VECTOR, "radius": _NUMBER, "look": _VECTOR, "color": _COLOR, "pupil": _choice("ROUND", "SLIT", "WIDE"), "iris": {"type": "number", "description": "1 a person's, 2 fills most of the eye"},
+             "open": _NUMBER, "slant": _NUMBER}, ["at", "radius"])),
+         "remove": _NAMES, "colors": {"type": "object", "description": "part: #RRGGBB", "additionalProperties": {"type": "string"}}, "stands": {"type": "boolean", "description": "flat where it touches the ground"},
+         "detail": _NUMBER, "again": {"type": "boolean", "description": "begin anew from the forms, although it was sculpted since"}})},
     {"name": "add_hair", "description": (
         "Grow single strands of hair on a mesh, at real thickness. On a figure from add_person SCALP, EYEBROWS, LASHES, BEARD, STUBBLE and "
         "BODY know their places. On other things use FUR or GRASS, or say where: around (a point) and radius, or above (a height). Again "
         "with the same kind replaces it. length and thickness in metres; count up to 150000; curl, clump, frizz and lie_down from 0 to 1; "
-        "direction combs it; parting is for SCALP."),
+        "direction combs it; parting is for SCALP. FUR on a body from form_body takes length, colour and direction from its parts by itself."),
      "parameters": _object({
          "name": _OBJECT, "kind": _choice("SCALP", "EYEBROWS", "LASHES", "BEARD", "STUBBLE", "BODY", "FUR", "GRASS"), "count": _INTEGER,
          "length": _NUMBER, "thickness": _NUMBER, "color": _COLOR, "curl": _NUMBER, "curls": _NUMBER, "clump": _NUMBER, "frizz": _NUMBER,
@@ -1473,7 +1491,7 @@ def _with_skeleton(tool):
 
 
 _RUN = {
-    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
+    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "form_body": forms.form_body, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "find_in_library": library.find_in_library, "use_from_library": library.use_from_library, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
@@ -1609,7 +1627,7 @@ def prepare(name, arguments):
 
 
 _TAKES_MANY = {"effect", "real_film", "timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
-_MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
+_MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "form_body", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
 
@@ -1805,7 +1823,7 @@ def describe(name, arguments, exact=False):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Looking up a command: " + one_line(args.get("command", "")),
         "get_settings": "Reading " + (one_line(args.get("path", "")) if exact else _spoken_paths([one_line(args.get("path", ""))]) or "settings"), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "form_body": "Forming the body of", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {

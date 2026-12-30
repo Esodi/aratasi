@@ -19,7 +19,8 @@ and curled up, lower 60, 0.006. Grey hair is thicker and more wiry.
 7. Beard: STUBBLE 0.002 to 0.004 over the whole region first, then BEARD; thinner on the cheeks, darkest at chin and lip, coarser than hair on the head.
 8. Colour never one: root darker, ends lighter, some strands of another shade. Natural black is #17110D, brown #3B2417, blond #B58B55, red #7A3519, grey #8E8A85.
    Never full black.
-9. Fur: undercoat short and thick, over it fewer long ones; direction from nose to tail; short at face and legs; lie_down 0.6 to 0.8.
+9. Fur: from nose to tail and down the legs, short at face and legs. On a body from form_body FUR knows all that: give only count, 250000 or more. Elsewhere
+   lie_down 0.6 to 0.8 and direction.
 
 Long hair falls over the shoulders: sculpt nothing with it, use length and direction, and let small_motion move it. Braids: three CURVE tubes wound round
 each other, then hair on them.

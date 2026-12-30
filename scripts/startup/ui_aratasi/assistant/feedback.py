@@ -375,6 +375,12 @@ def _wanted(name, args, before, new):
         thing = args.get("name") or "Person"
         want(thing, "height", float(args.get("height", 1.75 if args["kind"] == 'MAN' else 1.63)), lambda: _obj(thing).dimensions.z)
         place(thing, args.get("location", (0, 0, 0)))
+    elif name == "form_body":
+        thing = args.get("name") or args.get("like", "Body").replace("_", " ").capitalize()
+        if "height" in args and not args.get("like") and bpy.context.scene.objects.get(thing) is None:
+            want(thing, "height", float(args["height"]), lambda: _obj(thing).dimensions.z, near=float(args["height"]) * 0.03)
+        elif bpy.context.scene.objects.get(thing) is None:
+            want(thing, "was made", True, lambda: bpy.context.scene.objects.get(thing) is not None)
     elif name == "add_hair":
         thing = "{:s} {:s}".format(args["name"], args["kind"].lower())
         if "count" in args:

@@ -92,6 +92,34 @@ def _eyeball(name, radius, color):
     return material
 
 
+def animal_eye(name, radius, color, pupil="ROUND", big=1.7):
+    """An eye that shows more iris than a person's, ``big`` times as much. The pupil is ROUND, or a slit: SLIT upright (cats), WIDE lying (horses, goats)."""
+    material = _eyeball(name, radius, color)
+    tree = material.node_tree
+    new, link = details._nodes(tree)
+    front = next(node for node in tree.nodes if node.type == 'MATH' and node.operation == 'MULTIPLY_ADD')
+    front.inputs[1].default_value /= big
+    if pupil == "ROUND":
+        return material
+    shader = next(node for node in tree.nodes if node.type == 'BSDF_PRINCIPLED')
+    band = next(node for node in tree.nodes if node.type == 'VALTORGB').color_ramp
+    for element in list(band.elements)[:2]:
+        element.color = (*[min(v * 1.7, 1.0) for v in color], 1.0)
+    where, thin, far = new("TexCoord"), new("VectorMath", operation='MULTIPLY'), new("VectorMath", operation='LENGTH')
+    r = radius * big
+    thin.inputs[1].default_value = (1 / (0.075 * r), 0, 1 / (0.36 * r)) if pupil == "SLIT" else (1 / (0.34 * r), 0, 1 / (0.14 * r))
+    link(where.outputs["Object"], thin.inputs[0])
+    link(thin.outputs[0], far.inputs[0])
+    edge, dark = new("MapRange", in_From_Min=0.92, in_From_Max=1.04), new("Mix", data_type='RGBA')
+    link(far.outputs["Value"], edge.inputs["Value"])
+    was = shader.inputs["Base Color"].links[0].from_socket
+    link(edge.outputs[0], dark.inputs[0])
+    dark.inputs[6].default_value = (0.004, 0.004, 0.004, 1)
+    link(was, dark.inputs[7])
+    link(dark.outputs[2], shader.inputs["Base Color"])
+    return material
+
+
 def _net(name, points):
     """The skin as a mesh, with every face of the coarse net made into sixteen."""
     kept = human.pack()

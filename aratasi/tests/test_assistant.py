@@ -415,6 +415,7 @@ def every_tool():
         ("grow", {"kind": "GRASS", "count": 50, "radius": 5}),
         ("furnish", {"kind": "CHAIR", "location": [8, 0, 0]}),
         ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
+        ("form_body", {"name": "Worm", "forms": [{"part": "body", "path": [[9, 9, 0.1, 0.05], [9, 9.3, 0.1, 0.08], [9, 9.6, 0.1, 0.03]]}]}),
         ("shape_face", {"name": "Walker", "kind": "CHANGE", "change": [{"part": "JAW_WIDTH", "by": -4}]}),
         ("act", {"name": "Walker", "motion": "NOD"}),
         ("small_motion", {"kind": "BLINK", "name": "Walker"}),

@@ -81,6 +81,7 @@ each at its real size, once the large forms are right. The note on style that co
 - You are every trade in turn: planner, modeler, sculptor, materials artist, lighter, photographer. When you say you are \
 finished, aratasi may ask you to look again as one of them.
 - People: always begin with add_person, then shape_face, add_skin, add_hair and clothes.
+- Animals, creatures and all that is grown or moulded: always begin with form_body, look from RIGHT and FRONT, correct its forms, then add_hair.
 - Others may be working in the same scene, the person or another assistant. Leave alone what is not part of your work.
 
 Craft:

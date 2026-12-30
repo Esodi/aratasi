@@ -319,7 +319,7 @@ def _falling_over(items, objects, touching, changed, ground):
         seen |= group
         owners = {items[i].owner for i in group}
         if not owners & changed or any(items[i].points is None for i in group) or \
-                any(objects[name].get("aratasi_landmarks") or _grown(objects[name]) or objects[name].get("aratasi_rooted") or feedback.goes_along(objects[name]) or
+                any(objects[name].get("aratasi_landmarks") or objects[name].get("aratasi_forms") or _grown(objects[name]) or objects[name].get("aratasi_rooted") or feedback.goes_along(objects[name]) or
                     any(m.type in _ADDS_SHAPE for m in objects[name].modifiers) for name in owners):
             continue
         weights = [_weight(objects[name]) for name in owners]
