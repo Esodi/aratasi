@@ -1,5 +1,10 @@
 # aratasi changes
 
+## 1.1.1 (2026-12-30)
+
+- aratasi no longer closes by itself while something is sculpted that has skin, rust, dirt, laid-on pictures or another
+  surface of its own on it. This also happened when the assistant sculpted. The surface stays where it is while you sculpt.
+
 ## 1.1.0 (2026-12-30)
 
 - A new screen, the studio. Your things stand on a grid floor that fills the window. There are no bars, tabs,
