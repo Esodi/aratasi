@@ -1818,7 +1818,7 @@ def describe(name, arguments, exact=False):
     words = {
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
-        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on", "find_in_library": "Searching the library for", "use_from_library": "Taking from the library",
+        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on", "find_in_library": "Searching the library for " + one_line(args.get("words", "")), "use_from_library": library.describe(args),
         "weather": "Taking the traces of time off" if args.get("remove") or args.get("amount") == 0 else "Letting time pass on", "add_label": "Taking a label off" if args.get("remove") else "Putting a label on",
         "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "timeline": "Looking at what happens when", "speak": "Taking speech out of" if args.get("remove") else "Speaking", "add_sound": "Taking out a sound" if args.get("remove") else "Adding a sound",
@@ -1843,12 +1843,14 @@ def describe(name, arguments, exact=False):
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", "")).removeprefix(ways.PREFIX).replace("_", " ")),
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
-    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect", "real_film"}:
+    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "use_from_library", "weather", "bake_textures", "effect", "real_film"}:
         names = args.get("names", [])
         names = [one_line(n) for n in (names if isinstance(names, list) else [names])]
         target = ", ".join(names) if exact or len(names) < 5 else "{:s} and {:d} more".format(", ".join(names[:3]), len(names) - 3)
     else:
         target = one_line(args.get("name", ""))
+    if name in {"find_in_library", "use_from_library"} and not args.get("names"):
+        target = ""  # What it is called afterwards says less than what it is.
     text = (words + " " + target).strip()
     if name in {"animate", "act"} and args.get("motion"):
         text += " ({:s})".format(one_line(args["motion"]).lower())

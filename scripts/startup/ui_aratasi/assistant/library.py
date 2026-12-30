@@ -358,6 +358,13 @@ def _files_of(thing, res):
 # -----------------------------------------------------------------------------
 # The tools
 
+def describe(args):
+    """What using a thing is called in the transcript."""
+    thing = things().get(str(args.get("id", "")))
+    name = one_line(thing.name if thing else str(args.get("id", "something")))[:60]
+    return "Taking {:s} from the library".format(name) + (" for" if args.get("names") else "")
+
+
 def find_in_library(args):
     """The tool ``find_in_library``."""
     query, kind = str(args["words"]), args.get("kind")

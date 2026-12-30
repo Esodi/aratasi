@@ -176,6 +176,14 @@ def finding():
     check("and nothing if nothing fits", not library.note("why is it so"), library.note("why is it so"))
 
 
+def told():
+    """What the person reads while the library is used."""
+    for name, given, wanted in (("find_in_library", {"words": "oak table"}, "Searching the library for oak table"),
+                                ("use_from_library", {"id": "red_brick", "names": ["Wall", "Chimney"]}, "Taking Red Brick from the library for Wall, Chimney"),
+                                ("use_from_library", {"id": "studio_small_09"}, "Taking Studio Small 09 from the library")):
+        check("told: " + wanted, tools.describe(name, given) == wanted, tools.describe(name, given))
+
+
 def coming_along():
     """What is packed into the installers: 66 surfaces and 14 skies."""
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "library_pack.json"), encoding="utf-8") as handle:
@@ -347,6 +355,6 @@ def with_a_credit():
         library._ask, library._kept, library._files_of, thing.file = ask, kept, files_of, file
 
 
-for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, coming_along, fetching, with_a_credit):
+for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, told, coming_along, fetching, with_a_credit):
     section(function)
 common.finish()

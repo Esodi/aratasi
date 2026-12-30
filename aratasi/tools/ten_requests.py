@@ -70,6 +70,8 @@ def listen():
 
 def work():
     state.data.update(assistant_provider="claude_code", assistant_model_claude_code=MODEL, assistant_enabled=True, assistant_ask_first=False, assistant_auto=True)
+    if "assistant_library" in state.data:
+        state.data["assistant_library"] = True  # As if the person had switched the free library on. Everything else that is asked gets a no.
     if STYLE and "assistant_style" in state.data:
         state.data["assistant_style"] = STYLE
     for obj in list(bpy.data.objects):
