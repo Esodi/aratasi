@@ -153,6 +153,8 @@
 - Sound: speech with the voices of Windows, steps, blows, motors and thunder that come at the right frame by themselves, surroundings,
   single sounds, and music composed to the length of the film. All of it is balanced and saved with the film.
 - Record your own voice for any line, or bring in recordings, sounds and music. The film strip shows them in rows.
+- On Linux and Mac, three things are still missing: speech with ready voices, recording with the microphone, and pictures of PDF pages.
+  Recordings and sound files can be brought in there, and the words of a PDF are read.
 - Figures move their lips with what they say, also with your own recording, and have teeth and a tongue. They can laugh and shout.
 - The assistant no longer stops when it makes landscapes, plants or furniture.
 - Effects: things break into pieces like glass, clay, stone, wood or metal when they land or are struck; explosions, sparks, smoke, fireworks;

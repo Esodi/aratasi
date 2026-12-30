@@ -42,7 +42,6 @@ info["UTImportedTypeDeclarations"] = types
 for key, value in list(info.items()):
     if key.endswith("UsageDescription"):
         info[key] = value.replace("A Blender extension", "An add-on")
-info["NSMicrophoneUsageDescription"] = "To record your voice for your film when you ask for it. Add-ons may use it too."
 
 with open(path, "wb") as handle:
     plistlib.dump(info, handle)
