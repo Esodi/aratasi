@@ -10,6 +10,7 @@ Run with run.ps1 (no window needed).
 
 import math
 import os
+import re
 import sys
 
 import bpy
@@ -366,7 +367,9 @@ def stances():
     tom = bpy.data.objects["Tom"]
     was, marks = np.array([v.co for v in tom.data.vertices]), {k: np.array(v) for k, v in tom[skeleton.LANDMARKS].items()}
     text, picture = run("compare_model", names=["Tom"], _picture=True)
-    check("the arms of the reference are lowered to compare", "its arms were moved by" in text and "TOO MUCH" not in text, text)
+    # He is not her: a finger may lie elsewhere. An arm that was not lowered would be a part of half a metre.
+    extra = [float(size) for row in re.findall(r"TOO MUCH.*?about ([\d.]+) by ([\d.]+) by ([\d.]+) m", text) for size in row]
+    check("the arms of the reference are lowered to compare", "its arms were moved by" in text and max(extra, default=0.0) < 0.12, text)
     if picture:
         import base64
         with open(os.path.join(common.out_folder(), "stances.png"), "wb") as handle_:
