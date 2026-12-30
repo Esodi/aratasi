@@ -87,6 +87,10 @@ def enable_gpu():
 def use_gpu_in_scene(scene):
     if hasattr(scene, "cycles"):
         scene.cycles.device = 'GPU' if (state.data["use_gpu"] and gpu_enabled()) else 'CPU'
+        # Taking out the noise is several times quicker there too, but a very large picture may not fit beside the scene.
+        size, share = scene.render.resolution_x * scene.render.resolution_y, scene.render.resolution_percentage / 100
+        if hasattr(scene.cycles, "denoising_use_gpu"):
+            scene.cycles.denoising_use_gpu = scene.cycles.device == 'GPU' and size * share * share <= 3.7e6
 
 
 def gpu_label():
@@ -142,6 +146,19 @@ def free_bytes():
     except (AttributeError, ValueError, OSError, StopIteration):
         pass
     return int(ram_gb() * 0.3 * 1024 ** 3)
+
+
+def bytes_left():
+    """What can still be asked for before the system says no, with what it puts aside on the disk. A program that is told no closes by itself."""
+    try:
+        if sys.platform == "win32":
+            return int(_windows_memory().available_page)
+        if sys.platform.startswith("linux"):
+            with open("/proc/meminfo", encoding="ascii") as handle:
+                return sum(int(line.split()[1]) * 1024 for line in handle if line.startswith(("MemAvailable:", "SwapFree:")))
+    except (AttributeError, ValueError, OSError):
+        pass
+    return int(max(ram_gb(), 8) * 0.5 * 1024 ** 3)  # A Mac makes room on the disk by itself.
 
 
 def ram_gb():

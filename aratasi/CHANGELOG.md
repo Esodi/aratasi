@@ -29,6 +29,9 @@
 - The assistant can look at its work from any place, as somebody who stands there, and leaves your camera where it was.
 - A script of the assistant that runs for more than two minutes is stopped, and the assistant finds another way. Until now it could hold the window for good.
 - The assistant finds the face of people of any height, and notices when the edge of a picture cuts off the top of a head.
+- Pictures and films are ready sooner with a graphics card, because it takes out the noise as well. Wear, dirt and rust in a full scene take
+  a tenth of the time.
+- aratasi says when the memory of the computer is nearly used up, before a picture is begun that would end it.
 - Nothing becomes finer than the memory holds. Smoothing a large thing too often used to end aratasi.
 - The check of the assistant's work weighs small parts by how well they can be seen, and does not bring up again what was left as it is on purpose.
 - Settings of the assistant that are longer than the screen can be scrolled.

@@ -18,7 +18,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Vector
 
-from .. import copies, hardware, lighting, materials, motion, project, quality, stages
+from .. import copies, doctor, hardware, lighting, materials, motion, project, quality, stages
 from . import picture
 from .base import ToolError, find, one_line, rounded, vector
 
@@ -242,7 +242,8 @@ def _kept():
         "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent")]
     kept += [(output, "media_type"), (output, "file_format"), (scene, "camera"), (scene.display, "render_aa"), (scene.eevee, "taa_render_samples")]
     if hasattr(scene, "cycles"):
-        kept += [(scene.cycles, name) for name in ("samples", "use_adaptive_sampling", "adaptive_threshold", "use_denoising", "time_limit", "device")]
+        kept += [(scene.cycles, name) for name in ("samples", "use_adaptive_sampling", "adaptive_threshold", "use_denoising", "time_limit", "device", "denoising_use_gpu", "texture_limit_render") if hasattr(scene.cycles, name)]
+        kept += [(render, name) for name in ("use_simplify", "simplify_subdivision_render", "simplify_child_particles_render", "simplify_volumes")]
     kept += [(shading, name) for name in ("light", "color_type", "show_cavity", "cavity_type", "show_specular_highlight")]
     kept += [(marker, "camera") for marker in scene.timeline_markers if marker.camera is not None]
     kept = [(owner, name, getattr(owner, name)) for owner, name in kept]
@@ -419,6 +420,10 @@ def _final(path, width, height):
     scene = bpy.context.scene
     if not hasattr(scene, "cycles"):
         return _taken(path, 'BLENDER_EEVEE', width, height)
+    left = hardware.bytes_left()
+    if left < doctor.MEMORY_NEEDED:
+        raise ToolError("only {:.1f} GB of memory are left on this computer, and working out a finished picture could end the program and lose the work. Look with style RENDERED, which takes "
+                        "far less, and tell the person to close other programs before the finished picture is made".format(left / 2 ** 30))
     cycles = scene.cycles
     hardware.use_gpu_in_scene(scene)
     slow = cycles.device != 'GPU'  # On the processor half as much is worked out, else looking takes longer than working.
@@ -426,6 +431,14 @@ def _final(path, width, height):
     cycles.use_denoising, cycles.time_limit = True, 20.0 if slow else 40.0
     if slow:
         width, height = max(4, width * 4 // 5), max(4, height * 4 // 5)
+    if len(bpy.data.images) > 7 and hasattr(cycles, "texture_limit_render"):
+        # Loading many photographs at their full size takes longer than all the rest, and at this size nobody sees the difference.
+        render = scene.render
+        if not render.use_simplify:
+            render.simplify_subdivision_render, render.simplify_child_particles_render, render.simplify_volumes = 6, 1.0, 1.0
+            render.use_simplify = True
+        if cycles.texture_limit_render in {'OFF', '4096', '8192'}:
+            cycles.texture_limit_render = '2048' if left > 3 * doctor.MEMORY_NEEDED else '1024'
     return _taken(path, 'CYCLES', width, height)
 
 

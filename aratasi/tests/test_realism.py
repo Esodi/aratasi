@@ -17,8 +17,8 @@ import bpy
 import common
 from common import check, section
 
-from ui_aratasi import desk, materials, state
-from ui_aratasi.assistant import agent, experts, library, realism, style, tools, verify
+from ui_aratasi import desk, doctor, hardware, materials, state
+from ui_aratasi.assistant import agent, experts, library, realism, style, tools, verify, views
 
 
 def clear():
@@ -177,11 +177,32 @@ def finished_picture():
         next(n for n in scene.world.node_tree.nodes if n.type == 'BACKGROUND').inputs["Strength"].default_value = 0.0
 
     def state_of():
-        return (scene.render.engine, scene.cycles.samples, scene.cycles.time_limit, scene.world, *(len(kind) for kind in (bpy.data.objects, bpy.data.images, bpy.data.materials, bpy.data.worlds, bpy.data.meshes)))
+        return (scene.render.use_simplify, scene.render.simplify_subdivision_render, scene.cycles.texture_limit_render, scene.cycles.denoising_use_gpu, scene.render.engine, scene.cycles.samples, scene.cycles.time_limit, scene.world, *(len(kind) for kind in (bpy.data.objects, bpy.data.images, bpy.data.materials, bpy.data.worlds, bpy.data.meshes)))
     before = state_of()
     text, image, failed, _partial = tools.execute("look", {"view": "CORNER", "style": "FINAL"})
     check("the finished picture can be looked at", not failed and image and "studio" in text, text)
     check("and nothing stays behind", state_of() == before, (before, state_of()))
+    many = [bpy.data.images.new("many", 8, 8) for _ in range(9)]
+    scene.render.use_simplify, scene.render.simplify_subdivision_render, before = False, 1, state_of()
+    seen, taken = [], views._taken
+    views._taken = lambda *a: seen.append((scene.render.use_simplify, scene.cycles.texture_limit_render, scene.render.simplify_subdivision_render)) or taken(*a)
+    try:
+        text, image, failed, _partial = tools.execute("look", {"view": "CORNER", "style": "FINAL"})
+    finally:
+        views._taken = taken
+    check("many photographs are loaded no larger than one can see, and shapes stay as fine as they are", not failed and seen == [(True, '2048', 6)], seen)
+    left, hardware.bytes_left = hardware.bytes_left, lambda: 10 ** 9
+    try:
+        text, image, failed, _partial = tools.execute("look", {"view": "CORNER", "style": "FINAL"})
+        check("with too little memory left it is not begun, and says what to do", failed and "RENDERED" in text and "close other programs" in text, text)
+        check("and the person is told", any(i.key == "memory" for i in [doctor._check_memory(scene, [])] if i), "")
+    finally:
+        hardware.bytes_left = left
+    check("this computer can say what is left", 10 ** 8 < hardware.bytes_left() < 10 ** 13, hardware.bytes_left())
+    check("which is as it was afterwards", scene.render.simplify_subdivision_render == 1 and not scene.render.use_simplify and state_of()[2:4] == before[2:4], (before, state_of()))
+    scene.render.simplify_subdivision_render = 6
+    for one in many:
+        bpy.data.images.remove(one)
     path = os.path.join(common.out_folder(), "photo.png")
     photo = bpy.data.images.new("photo", 64, 48)
     photo.filepath_raw, photo.file_format = path, 'PNG'
