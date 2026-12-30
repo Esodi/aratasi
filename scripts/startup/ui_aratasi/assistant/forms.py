@@ -566,16 +566,15 @@ def _look(eye):
 def _eyes(body, eyes, fit):
     from . import person
     names = []
+    for old in [child for child in body.children if child.get(MADE) == "eye"]:
+        mesh = old.data
+        bpy.data.objects.remove(old)
+        if not mesh.users:
+            bpy.data.meshes.remove(mesh)
     for i, eye in enumerate(eyes):
         for side in ((1, -1) if abs(eye["at"][0]) > 1e-6 else (1,)):
             word = {1: "left", -1: "right"}[1 if eye["at"][0] * side > 0 else -1] if abs(eye["at"][0]) > 1e-6 else "middle"
             name = "{:s} {:s} eye{:s}".format(body.name, word, " {:d}".format(i + 1) if i else "")
-            old = bpy.context.scene.objects.get(name)
-            if old is not None and old.parent == body:
-                mesh = old.data
-                bpy.data.objects.remove(old)
-                if not mesh.users:
-                    bpy.data.meshes.remove(mesh)
             import bmesh
             ball, form = bpy.data.meshes.new(name), bmesh.new()
             bmesh.ops.create_uvsphere(form, u_segments=64, v_segments=32, radius=eye["radius"] * fit)
@@ -583,8 +582,8 @@ def _eyes(body, eyes, fit):
             form.free()
             ball.shade_smooth()
             thing = bpy.data.objects.new(name, ball)
-            thing.parent = body
-            thing.location = Vector(eye["at"]) * fit * 1
+            thing.parent, thing[MADE] = body, "eye"
+            thing.location = Vector(eye["at"]) * fit
             thing.location.x *= side
             look = _look(eye) * (side, 1, 1)
             thing.rotation_mode = 'QUATERNION'
@@ -634,7 +633,7 @@ def _written(mesh, body, points, fit, size, pieces):
         shine = np.concatenate([shine, np.full(many, form.told.get("shine", 0.6), np.float32)])
     for name, kind, values in ((FLOW, 'FLOAT_VECTOR', flow), (FUR, 'FLOAT', fur * fit), (SHINE, 'FLOAT', shine),
                                (COAT, 'FLOAT_COLOR', np.concatenate([coat, np.ones((len(coat), 1), np.float32)], axis=1))):
-        attribute = mesh.attributes.new(name, kind, 'POINT')
+        attribute = mesh.attributes.get(name) or mesh.attributes.new(name, kind, 'POINT')
         attribute.data.foreach_set({'FLOAT_VECTOR': "vector", 'FLOAT': "value", 'FLOAT_COLOR': "color"}[kind], values.astype(np.float32).ravel())
     return whose
 
@@ -660,6 +659,49 @@ def _mark(points):
     return "{:d} {:.4f}".format(len(points) // 3, float(np.abs(points.astype(np.float64)).sum()))
 
 
+def _plain(part, forms):
+    """The name of a part without its side, which only the finished body has."""
+    names = {form["part"].lower() for form in forms}
+    word = part.lower().strip()
+    for side in (" left", " right"):
+        if word not in names and word.endswith(side) and word[:-len(side)] in names:
+            return word[:-len(side)]
+    return word
+
+
+def _one_of_each(eyes):
+    """Eyes come in pairs by themselves: without those that stand where another one is mirrored."""
+    kept = []
+    for eye in eyes:
+        if not any(math.dist((abs(eye["at"][0]), *eye["at"][1:]), (abs(other["at"][0]), *other["at"][1:])) < eye["radius"] for other in kept):
+            kept.append(eye)
+    return kept
+
+
+def _recoloured(obj, told, fit):
+    """Another colour takes nothing away from the shape, also not what was sculpted since."""
+    forms = _shaded([dict(form) for form in told["forms"]])
+    for eye in told["eyes"]:
+        forms += _lids(eye)
+    body, mesh = Body(forms, stands=told.get("stands", False)), obj.data
+    points = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", points)
+    points = points.reshape(-1, 3) / fit
+    pieces = [(form, len(_piece(form.shape)[0])) for form in body.apart]
+    if len(points) != int(str(obj[MADE]).split()[0]):
+        pieces = []  # They are no longer known among so many others.
+    skin = len(points) - sum(many for _form, many in pieces)
+    _written(mesh, body, points[:skin], fit, float((body.high - body.low).max()), pieces)
+    mesh.update()
+    obj[KEPT] = json.dumps(told)
+    return "gave {:s} its new colours; its shape is as it was".format(one_line(obj.name)) + _old_coat(obj)
+
+
+def _old_coat(obj):
+    coat = bpy.context.scene.objects.get(obj.name + " fur")
+    return "\nIts fur still is the old one: call add_hair FUR again" if coat is not None else ""
+
+
 def form_body(args):
     """The tool ``form_body``."""
     name = args.get("name") or args.get("like", "Body").replace("_", " ").capitalize()
@@ -671,27 +713,28 @@ def form_body(args):
         raise ToolError("{:s} is there already. Give a new name for another animal".format(one_line(name)))
     else:
         told = before
-    if obj is not None and _touched(obj) and not args.get("again"):
+    only_colors = obj is not None and "colors" in args and not any(key in args for key in ("forms", "eyes", "remove", "height", "detail", "stands", "location", "again"))
+    if obj is not None and not only_colors and _touched(obj) and not args.get("again"):
         raise ToolError("{:s} was worked on after its forms had been melted together (sculpted, edited or posed), and that would be lost. Go on with sculpt and edit_part, or say "
                         "again: true to begin anew from its forms".format(one_line(name)))
     fit = told.get("fit", 1.0)
     if fit != 1.0 and "height" not in args and given:  # The forms of a ready-made animal are kept at its usual size.
         given = [_sized(form, 1 / fit) for form in given]
-    gone = {word.lower() for word in args.get("remove", ())}
+    gone = {_plain(word, told["forms"]) for word in args.get("remove", ())}
     unknown = gone - {form["part"].lower() for form in told["forms"]}
     if unknown:
         raise ToolError("{:s} has no part called {:s}; its parts: {:s}".format(one_line(name), ", ".join(sorted(unknown)), ", ".join(dict.fromkeys(f["part"] for f in told["forms"]))))
     fresh = {form["part"].lower() for form in given}
     told["forms"] = [form for form in told["forms"] if form["part"].lower() not in gone | fresh] + given
     for part, color in args.get("colors", {}).items():
-        those = [form for form in told["forms"] if form["part"].lower() == part.lower()]
+        those = [form for form in told["forms"] if form["part"].lower() == _plain(part, told["forms"])]
         if not those:
             raise ToolError("{:s} has no part called {!r}; its parts: {:s}".format(one_line(name), part, ", ".join(dict.fromkeys(f["part"] for f in told["forms"]))))
         for form in those:
             form["color"] = color
     if "eyes" in args:
         from . import details
-        told["eyes"] = [dict(eye) for eye in args["eyes"]]
+        told["eyes"] = _one_of_each([dict(eye) for eye in args["eyes"]])
         for eye in told["eyes"]:
             if eye["radius"] <= 0:
                 raise ToolError("the radius of an eye has to be more than 0")
@@ -705,6 +748,8 @@ def form_body(args):
         told["stands"] = args["stands"]
     if len(told["forms"]) > _MOST:
         raise ToolError("at most {:d} forms. Finer things are for sculpt and for objects of their own".format(_MOST))
+    if only_colors:
+        return _recoloured(obj, told, fit)
     forms = _shaded([dict(form) for form in told["forms"]])
     for eye in told["eyes"]:
         forms += _lids(eye)
@@ -797,7 +842,8 @@ def form_body(args):
             how, one_line(obj.name), len(forms), len(mesh.vertices), *(figure(float(v) * fit) + " m" for v in extent), " with " + " and ".join(map(one_line, eyes)) if eyes else "",
             "\n".join("- {:s}: {!s}".format(one_line(part), [round(float(v), 4) for v in place]) for part, place in where.items()))
     if any(form.get("fur") for form in forms):
-        result += "\nadd_hair with kind FUR now grows its coat: each part has its own length, colour and direction"
+        result += "\nadd_hair with kind FUR and count, and nothing else, now grows its coat: each part has its own length, colour, thickness and direction"
+    result += _old_coat(obj)
     if loose > 1:
         result += "\nWARNING: it is in {:d} loose pieces. Forms that belong together have to overlap".format(loose)
     if lost:

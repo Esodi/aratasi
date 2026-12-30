@@ -18,7 +18,8 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector
+import numpy as np
+from mathutils import Euler, Matrix, Vector
 
 from .. import project, stages
 from .base import ToolError, figure, find_mesh, in_viewport, one_line, rounded, vector
@@ -470,6 +471,33 @@ def _detached(obj, args):
     return "{:d} faces of {:s} are now {:s}, at the same place; both are open where they were cut (FILL closes that)".format(len(chosen), obj.name, one_line(other.name))
 
 
+def _taken_along(obj, before, after):
+    """What is fixed to the surface, such as the eyes in a head, goes where the surface around it went. Returns the names of what moved."""
+    names = []
+    for child in obj.children:
+        if child.type != 'MESH' or not child.data.vertices:
+            continue
+        corners = [child.matrix_world @ Vector(corner) for corner in child.bound_box]
+        middle = sum(corners, Vector()) / 8
+        reach = max((corner - middle).length for corner in corners)
+        near = np.flatnonzero(((before - np.array(middle)) ** 2).sum(axis=1) < (reach * 1.3) ** 2)
+        if len(near) < 8:
+            continue
+        old, new = before[near], after[near]
+        if np.abs(new - old).max() < 1e-7:
+            continue
+        from_, to = old.mean(axis=0), new.mean(axis=0)
+        left, _sizes, right = np.linalg.svd((old - from_).T @ (new - to))
+        turn = right.T @ np.diag((1, 1, np.sign(np.linalg.det(right.T @ left.T)))) @ left.T
+        if np.abs((old - from_) @ turn.T + to - new).max() > reach * 0.25:
+            continue  # The surface was bent there, and did not go as one.
+        rigid = Matrix(turn.tolist()).to_4x4()
+        rigid.translation = Vector(to) - rigid.to_3x3() @ Vector(from_)
+        child.matrix_world = rigid @ child.matrix_world
+        names.append(child.name)
+    return names
+
+
 def edit_part(args):
     """The tool ``edit_part``."""
     obj = find_mesh(args["name"])
@@ -515,7 +543,13 @@ def edit_part(args):
         if strayed:
             raise ToolError("not done: {:d} points outside the region would have moved".format(strayed))
         now = _extent([matrix @ vert.co for vert in mesh.verts])
+        along = []
+        if do in MOVES and any(child.type == 'MESH' for child in obj.children):
+            along = np.array(list(places.values())), np.array([matrix @ vert.co for vert in places])
         opened = after["open edges"] - before["open edges"]
+    along = _taken_along(obj, *along) if along else ()
+    if along:
+        text += ". {:s} went along".format(" and ".join(along))
     text += ". Outside it all {:d} points are exactly where they were".format(len(others) - gone)
     if gone:
         text += ", except {:d} that were merged into the new faces".format(gone)

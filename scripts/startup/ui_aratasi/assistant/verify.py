@@ -264,7 +264,7 @@ def _items(names, state, changed):
     items = []
     for name in names:
         obj = bpy.context.scene.objects[name]
-        if obj.type != 'MESH' or not obj.data.polygons or obj.get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA"}:
+        if obj.type != 'MESH' or not obj.data.polygons or obj.get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA", "STUDIO"}:
             continue  # The land is what the others are measured from.
         pieces = _pieces(obj) if name in changed else []
         for i, points in enumerate(pieces):

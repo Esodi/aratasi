@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, animals, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -124,7 +124,7 @@ TOOLS = [
         "Grow single strands of hair on a mesh, at real thickness. On a figure from add_person SCALP, EYEBROWS, LASHES, BEARD, STUBBLE and "
         "BODY know their places. On other things use FUR or GRASS, or say where: around (a point) and radius, or above (a height). Again "
         "with the same kind replaces it. length and thickness in metres; count up to 150000; curl, clump, frizz and lie_down from 0 to 1; "
-        "direction combs it; parting is for SCALP. FUR on a body from form_body takes length, colour and direction from its parts by itself."),
+        "direction combs it; parting is for SCALP. For FUR on a body from form_body give only name, kind and count: length, thickness, colour and direction come from its parts, and are better so."),
      "parameters": _object({
          "name": _OBJECT, "kind": _choice("SCALP", "EYEBROWS", "LASHES", "BEARD", "STUBBLE", "BODY", "FUR", "GRASS"), "count": _INTEGER,
          "length": _NUMBER, "thickness": _NUMBER, "color": _COLOR, "curl": _NUMBER, "curls": _NUMBER, "clump": _NUMBER, "frizz": _NUMBER,
@@ -282,9 +282,10 @@ TOOLS = [
         "NIGHT and OVERCAST are a whole sky with sun or moon, for anything outdoors: sun_height in degrees over the horizon, sun_from in degrees "
         "from the front (-Y, 0) to the right (+X, 90), clouds and fog from 0 to 1, drift moves the clouds. The others are the light of a film around "
         "subject, set for the place of the camera: PORTRAIT, DRAMATIC (one hard side), SCARY (from below), SILHOUETTE, NEON, STAGE, CANDLELIGHT, "
-        "MOONLIGHT, BRIGHT. brightness is a percentage, 100 normal."),
+        "MOONLIGHT, BRIGHT. brightness is a percentage, 100 normal. Under something that stands alone, without a ground or room, comes a photographer's paper, which "
+        "no light of a sky has: backdrop is its colour, or NONE."),
      "parameters": _object({"preset": _choice('SOFT', 'WINDOW', 'EVENING', *sky.PRESETS, *lamps.SETUPS), "subject": _TEXT, "brightness": _NUMBER, "sun_height": _NUMBER, "sun_from": _NUMBER,
-                            "clouds": _NUMBER, "fog": _NUMBER, "drift": {"type": "boolean"}}, ["preset"])},
+                            "clouds": _NUMBER, "fog": _NUMBER, "drift": {"type": "boolean"}, "backdrop": _TEXT}, ["preset"])},
     {"name": "landscape", "description": (
         "Make the ground of an outdoor scene, in metres, going on to the horizon. Things that stand there already keep standing: the ground is flat "
         "under them. flat makes level places to build on and tells their z; paths are roads through points (loop closes one); water is the level "
@@ -1303,8 +1304,10 @@ def _set_material(args):
 def _set_lighting(args):
     scene = bpy.context.scene
     settings, instead = scene.aratasi, ""
+    paper.clear(scene)
     if args["preset"] in lamps.SETUPS:
-        return lamps.setup(args)
+        said = lamps.setup(args)
+        return ". ".join(filter(None, (said, paper.lay(scene, args["preset"], args.get("backdrop")))))
     if args["preset"] == 'EVENING' and land.of(scene) is not None and not any(furnish.ROOM in o for o in scene.objects):
         instead = ". EVENING is a lamp-lit room and has no sky, so in this landscape it is SUNSET"
         args = {**args, "preset": 'SUNSET'}
@@ -1319,7 +1322,7 @@ def _set_lighting(args):
             said += ". NOTE: sun, clouds and fog belong to a sky: DAY, MORNING, SUNSET, NIGHT or OVERCAST"
     if "brightness" in args:
         settings.brightness = args["brightness"]
-    return said + instead
+    return ". ".join(filter(None, (said + instead, paper.lay(scene, args["preset"], args.get("backdrop")))))
 
 
 def _add_light(args):
@@ -1719,6 +1722,11 @@ def execute(name, arguments):
                 text = text.rstrip(". ") + ". The real film ends at frame {:d}, so the film stays as long as that".format(bpy.context.scene.frame_end)
         except Exception:
             traceback.print_exc()
+        if name != "set_lighting" and paper.of(bpy.context.scene) is not None:
+            try:
+                paper.keep(bpy.context.scene)
+            except Exception:
+                traceback.print_exc()
     if name not in READ_ONLY and name not in {"speak", "add_sound", "add_music"}:
         text += mixing.touched()
     measured = ""

@@ -15,6 +15,7 @@ import bpy
 import common
 import numpy as np
 from common import check, section
+from mathutils import Vector
 
 from ui_aratasi.assistant import meshes, tools
 
@@ -212,6 +213,28 @@ def in_place():
     check("an unknown part is said to be one", failed and "no part called" in text, text)
 
 
+def taken_along():
+    """Eyes stay in a head that turns."""
+    clear()
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, radius=0.1, location=(0, 0, 1))
+    head = bpy.context.object
+    head.name = "Head"
+    eyes = []
+    for x, y in ((0.03, -0.09), (0, 0.4)):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=0.015, location=(x, y, 1))
+        bpy.context.object.parent = head
+        bpy.context.object.matrix_parent_inverse = head.matrix_world.inverted()
+        eyes.append(bpy.context.object)
+    bpy.context.view_layer.update()
+    text, failed = edit("Head", 'TURN', all=True, rotate=[0, 0, 90], pivot=[0, 0, 1])
+    bpy.context.view_layer.update()
+    check("an eye goes along with a head that turns", not failed and (eyes[0].matrix_world.translation - Vector((0.09, 0.03, 1))).length < 1e-4 and eyes[0].name + " went along" in text, (text, eyes[0].matrix_world.translation[:]))
+    check("and turns as well", abs(eyes[0].matrix_world.to_euler().z - math.pi / 2) < 1e-3, eyes[0].matrix_world.to_euler()[:])
+    check("what is not at the surface stays", (eyes[1].matrix_world.translation - Vector((0, 0.4, 1))).length < 1e-6)
+    text, failed = edit("Head", 'MOVE', near=[0, 0.1, 1], radius=0.02, by=[0, 0.01, 0])
+    check("a change elsewhere leaves it", not failed and "went along" not in text, text)
+
+
 def in_time():
     clear()
     bpy.ops.mesh.primitive_uv_sphere_add(segments=512, ring_count=400, radius=0.3)
@@ -223,6 +246,6 @@ def in_time():
     print("     one exact change on {:d} points: {:.1f} s".format(len(bpy.context.object.data.vertices), took))
 
 
-for function in (stretching, one_piece, soft_and_mirrored, forms, straight_out, faces, in_place, in_time):
+for function in (stretching, one_piece, soft_and_mirrored, forms, straight_out, faces, in_place, taken_along, in_time):
     section(function)
 common.finish()

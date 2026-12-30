@@ -13,6 +13,7 @@ from bpy.app.handlers import persistent
 from mathutils import Vector
 
 from .. import hardware, hooks, lighting, materials, quality, state
+from ..assistant import paper
 from . import canvas, film, parts, shell, thumbs, ui, work
 from .ui import io
 
@@ -90,10 +91,10 @@ def backdrop_of(scene):
 
 def toggle_backdrop(context):
     found = backdrop_of(context.scene)
-    if found is not None:
-        bpy.data.objects.remove(found)
-    else:
+    if found is None:
         add_backdrop(context)
+    elif not paper.clear(context.scene):
+        bpy.data.objects.remove(found)
     ui.undo_step("Backdrop")
 
 

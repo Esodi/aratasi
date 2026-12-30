@@ -163,6 +163,17 @@ def _lashes(obj, count, length, random):
     return root, way, bend, np.where(upper, 1.0, 0.5) * length
 
 
+def _in_locks(root, leaders, cell):
+    """Which of the leaders each strand stands nearest to. Strands within a cell share theirs, which is much quicker than asking for each strand."""
+    from mathutils.kdtree import KDTree
+    tree = KDTree(len(leaders))
+    for i, place in enumerate(root[leaders]):
+        tree.insert(place, i)
+    tree.balance()
+    _cells, first, where = np.unique(np.floor(root / max(cell, 1e-6)).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    return np.array([tree.find(root[i])[1] for i in first])[where.ravel()]
+
+
 def _grown(obj, kind, args, random, known):
     """The points of all strands, ``(strands, points, 3)``, in the object's own space."""
     from . import forms
@@ -208,6 +219,16 @@ def _grown(obj, kind, args, random, known):
         known["coat"] = (coat[forms.COAT][chosen] * share).sum(axis=1)
         if "lie_down" not in args:  # A short coat is sleek.
             lie = np.interp(length * size, [0.006, 0.03], [0.93, 0.78])[:, None]
+        # A coat is made of locks that lie a little differently and are not equally light. From further away that is all one sees of it.
+        leaders = random.choice(count, max(1, count // 60), replace=False)
+        nearest = _in_locks(root, leaders, float(np.median(length)) * 0.1)
+        from mathutils import noise
+        wide = float(np.ptp(root, axis=0).max()) / 14
+        broad = np.array([noise.noise(place / wide) for place in root[leaders].astype(np.float64)])
+        shade = np.clip(random.normal(1.0, 0.17, len(leaders)) * (1 + 0.28 * broad), 0.55, 1.5)
+        known["coat"] = np.concatenate([np.clip(known["coat"][:, :3] * shade[nearest][:, None], 0, 1), known["coat"][:, 3:]], axis=1)
+        askew = random.normal(0, 0.16, (len(leaders), 3))[nearest]
+        lie = np.clip(lie + random.normal(0, 0.035, len(leaders))[nearest][:, None], 0, 0.97)
     marks, scale = _marks(obj)
 
     down = np.array(obj.matrix_world.to_3x3().inverted() @ _vector((0, 0, -1)), dtype=np.float32)
@@ -227,7 +248,7 @@ def _grown(obj, kind, args, random, known):
         along = np.clip((np.abs(root[:, 0]) / scale - 0.0095) / 0.041, 0, 1)
         comb = np.stack([np.sign(root[:, 0]), np.zeros(count), 1.1 * (1 - along) ** 2 - 0.25 * along], axis=1)
     elif coat:
-        comb = _unit((coat[forms.FLOW][chosen] * share).sum(axis=1)) + down * 0.12
+        comb = _unit((coat[forms.FLOW][chosen] * share).sum(axis=1)) + down * 0.12 + askew
     else:
         comb = np.tile(down, (count, 1))
     comb = comb + random.normal(0, 0.12, (count, 3))
@@ -242,16 +263,9 @@ def _grown(obj, kind, args, random, known):
     if falls:
         strands = _fallen(obj, root, normal, comb, length, long, steps, scale, args.get("parting", "MIDDLE"), random)
     if clump > 0 and count > 20:
-        leaders = random.choice(count, max(1, count // 60), replace=False)
-        from mathutils.kdtree import KDTree
-        tree = KDTree(len(leaders))
-        for i, place in enumerate(root[leaders]):
-            tree.insert(place, i)
-        tree.balance()
-        # Strands share a leader within a cell, which is much quicker than asking for each strand.
-        cell = np.floor(root / (0.004 * max(scale, 1e-6) if marks is not None else max(float(np.median(length)) * 0.1, 1e-6))).astype(np.int64)
-        _cells, first, where = np.unique(cell, axis=0, return_index=True, return_inverse=True)
-        nearest = np.array([tree.find(root[i])[1] for i in first])[where.ravel()]
+        if not coat:
+            leaders = random.choice(count, max(1, count // 60), replace=False)
+            nearest = _in_locks(root, leaders, 0.004 * scale if marks is not None else float(np.median(length)) * 0.1)
         lead = strands[leaders[nearest]]
         if coat:  # Short hair does not reach over to a tuft that is far away.
             near = np.clip(1.2 - np.linalg.norm(lead[:, 0] - root, axis=1) / (0.5 * length), 0, 1)[:, None, None]
@@ -404,7 +418,9 @@ def _hair_material(name, color, kind, attribute=""):
         tree.links.new(mix.outputs[2], shader.inputs["Base Color"])
     else:
         tree.links.new(ramp.outputs["Color"], shader.inputs["Base Color"])
-    shader.inputs["Roughness"].default_value = 0.42 if kind != 'GRASS' else 0.6
+    shader.inputs["Roughness"].default_value = 0.6 if kind == 'GRASS' else 0.52 if attribute else 0.42
+    if attribute:
+        shader.inputs["Specular IOR Level"].default_value = 0.3
     shader.inputs["Anisotropic"].default_value = 0.6
     shader.inputs["Specular IOR Level"].default_value = 0.35
     material.diffuse_color = (*color[:3], 1.0)
@@ -444,7 +460,12 @@ def _hair_added(args, body, kind, name, old, random):
     data.add_curves([steps] * count)
     data.points.foreach_set("position", strands.ravel())
     usual = _HAIR[kind][2] if "coat" not in known else _covering(body, strands)
-    thick = args.get("thickness", usual) / max(body.matrix_world.median_scale, 1e-9) / 2
+    given = args.get("thickness", usual)
+    if "coat" in known and given < usual * 0.85:  # Skin that shines through makes an animal of plastic.
+        given, note = usual, ", because thinner ones would let the skin through; more strands (count) can be thinner"
+    else:
+        note = ""
+    thick = given / max(body.matrix_world.median_scale, 1e-9) / 2
     taper = np.linspace(1, 0.25 if kind != 'STUBBLE' else 0.8, steps, dtype=np.float32) ** 0.8
     each = random.uniform(0.8, 1.2, count).astype(np.float32)
     radius = data.attributes.new("radius", 'FLOAT', 'POINT')
@@ -476,7 +497,7 @@ def _hair_added(args, body, kind, name, old, random):
     lengths = np.linalg.norm(np.diff(strands, axis=1), axis=2).sum(axis=1) * body.matrix_world.median_scale
     return "{:s} {:s}: {:d} single strands on {:s}, {:.3g} to {:.3g} m long, {:.2g} mm thick at the root. They move with it".format(
         "replaced" if old is not None else "added", one_line(hair.name), count, one_line(body.name), float(lengths.min()), float(lengths.max()),
-        args.get("thickness", usual) * 1000) + (", each part with its own length, colour and direction" if "coat" in known else "")
+        given * 1000) + note + (", each part with its own length, colour and direction" if "coat" in known else "")
 
 
 # -----------------------------------------------------------------------------

@@ -60,6 +60,31 @@ def closed(obj):
     return found
 
 
+def handles(obj):
+    """How many holes go through the largest piece, as one goes through a ring."""
+    import bmesh
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    mesh.verts.ensure_lookup_table()
+    left, most = set(mesh.verts), []
+    while left:
+        piece, waiting = set(), [left.pop()]
+        while waiting:
+            vert = waiting.pop()
+            piece.add(vert)
+            for edge in vert.link_edges:
+                other = edge.other_vert(vert)
+                if other in left:
+                    left.discard(other)
+                    waiting.append(other)
+        if len(piece) > len(most):
+            most = piece
+    edges, faces = {e for v in most for e in v.link_edges}, {f for v in most for f in v.link_faces}
+    found = 1 - (len(most) - len(edges) + len(faces)) // 2
+    mesh.free()
+    return found
+
+
 def the_dog():
     empty()
     began = time.time()
@@ -99,11 +124,16 @@ def the_dog():
     near_nose = np.linalg.norm(roots - nose.mean(axis=0), axis=1) < 0.009
     check("each part has its own length", long.min() < 0.007 and long.max() > 0.035, (float(long.min()), float(long.max())))
     check("the nose stays bare", near_nose.sum() <= 6, int(near_nose.sum()))
+    text, failed = run("add_hair", name="Rex", kind="FUR", count=20000, thickness=0.00005)
+    check("strands too thin to cover the skin are not taken", not failed and "0.05 mm" not in text and "let the skin through" in text, text[:300])
+    hair = bpy.data.objects["Rex fur"]
     shades = np.empty(20000 * 4, np.float32)
     hair.data.attributes[details.COAT].data.foreach_get("color", shades)
     check("and the strands have the colours of the parts", shades.reshape(-1, 4)[:, 0].std() > 0.03, float(shades.reshape(-1, 4)[:, 0].std()))
-    text, failed = run("form_body", name="Rex", colors={"ears": "#101010"})
-    check("another colour for one part", not failed and attribute(dog, forms.COAT, "color", 4)[part(dog, "ears left")][:, :3].mean() < 0.08, text[:200])
+    began = time.time()
+    text, failed = run("form_body", name="Rex", colors={"ears left": "#101010"})
+    print("     colour in {:.1f} s".format(time.time() - began))
+    check("another colour for one part, and a word about the coat", not failed and "fur still is the old one" in text and attribute(dog, forms.COAT, "color", 4)[part(dog, "ears left")][:, :3].mean() < 0.08, text[:200])
 
 
 def every_animal():
@@ -116,6 +146,7 @@ def every_animal():
             continue
         open_edges, volume, _smallest = closed(beast)
         check("{:s} is closed".format(kind), open_edges == 0 and volume > 0, (open_edges, volume))
+        check("{:s} has no hole through it".format(kind), handles(beast) == 0, handles(beast))
         lost = [word for word in ("nose", "mouth left", "ears left", "tail") if word in beast.vertex_groups and part(beast, word).sum() < 6]
         check("{:s} has its parts".format(kind), not lost and len(beast.vertex_groups) > 25, (lost, len(beast.vertex_groups)))
 
@@ -137,10 +168,16 @@ def one_part():
     check("one it does not have is said", failed and "its parts: trunk" in text, text[:200])
     text, failed = run("form_body", name="Tom", like="HORSE")
     check("a cat does not become a horse", failed and "new name" in text, text[:200])
+    text, failed = run("form_body", name="Tom", detail=0.006, eyes=[{"at": [0.0178, -0.2085, 0.2765], "radius": 0.0084}, {"at": [-0.0178, -0.2085, 0.2765], "radius": 0.0084}])
+    check("both eyes given are two eyes, not four", not failed and len(tom.children) == 2, ([c.name for c in tom.children], text[:200]))
     tom.data.vertices[0].co.x += 0.01
+    moved = tom.data.vertices[0].co.x
     text, failed = run("form_body", name="Tom", colors={"tail": "#FFFFFF"})
+    check("a colour leaves fine work alone", not failed and tom.data.vertices[0].co.x == moved and attribute(tom, forms.COAT, "color", 4)[part(tom, "tail")][:, 0].mean() > 0.6, text[:200])
+    new_tail = [{"part": "tail", "path": [[0, 0.165, 0.222, 0.014], [0, 0.22, 0.3, 0.01]]}]
+    text, failed = run("form_body", name="Tom", detail=0.006, forms=new_tail)
     check("fine work is not thrown away unasked", failed and "again" in text, text[:300])
-    text, failed = run("form_body", name="Tom", colors={"tail": "#FFFFFF"}, again=True, detail=0.006)
+    text, failed = run("form_body", name="Tom", forms=new_tail, again=True, detail=0.006)
     check("but when it is said", not failed, text[:200])
     run("form_body", like="CAT", name="Big", height=0.5, detail=0.012)
     text, failed = run("form_body", name="Big", detail=0.012, forms=[{"part": "horn", "path": [[0, -0.38, 0.62, 0.02], [0, -0.42, 0.75, 0.004]], "apart": True}])

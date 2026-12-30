@@ -23,14 +23,15 @@ def _egg(part, at, size, **more):
 
 
 def _paw(part, x, y, wide, long, high, bare, both):
-    """A paw that stands on its toes: a pad, four toes, and the claws between their hair."""
-    forms = [_egg(part, (x, y, high * 0.52), (wide * 0.94, long * 0.84, high * 1.02), soft=high * 0.4, **both)]
-    for across, ahead, thick in ((-0.34, 0.14, 0.95), (-0.118, 0.31, 1.05), (0.118, 0.31, 1.05), (0.34, 0.14, 0.95)):
-        r = wide * 0.165 * thick
-        forms.append(_path(part, (x + across * wide * 0.8, y - long * (ahead - 0.36), high * 0.68, r * 0.9), (x + across * wide, y - long * (ahead - 0.06), high * 0.56, r * 1.08),
-                           (x + across * wide * 1.03, y - long * (ahead + 0.08), high * 0.32, r * 0.95), soft=r * 0.4, **both))
-        forms.append(_path("claws", (x + across * wide * 1.03, y - long * (ahead + 0.06), high * 0.42, r * 0.30), (x + across * wide * 1.05, y - long * (ahead + 0.24), high * 0.36, r * 0.24),
-                           (x + across * wide * 1.06, y - long * (ahead + 0.33), high * 0.16, r * 0.06), apart=True, **{**both, **bare}))
+    """A paw that stands on its toes: a pad, four toes that arch up and come down, and the claws between their hair."""
+    forms = [_egg(part, (x, y + long * 0.1, high * 0.52), (wide * 0.84, long * 0.68, high * 1.02), soft=high * 0.4, **both)]
+    for across, ahead, thick in ((-0.37, 0.08, 0.93), (-0.127, 0.24, 1.0), (0.127, 0.24, 1.0), (0.37, 0.08, 0.93)):
+        r = wide * 0.142 * thick
+        outer = abs(across) > 0.3
+        forms.append(_path(part, (x + across * wide * (0.42 if outer else 0.68), y - long * (ahead - (0.3 if outer else 0.42)), high * (0.66 if outer else 0.76), r * 0.95), (x + across * wide * 0.94, y - long * (ahead - 0.08), high * 0.70, r * 1.1),
+                           (x + across * wide * 1.02, y - long * (ahead + 0.10), high * 0.44, r * 1.02), (x + across * wide * 1.02, y - long * (ahead + 0.12), r * 0.92, r * 0.9), soft=r * 0.2, **both))
+        forms.append(_path("claws", (x + across * wide * 1.02, y - long * (ahead + 0.16), high * 0.45, r * 0.34), (x + across * wide * 1.03, y - long * (ahead + 0.27), high * 0.38, r * 0.27),
+                           (x + across * wide * 1.04, y - long * (ahead + 0.345), high * 0.18, r * 0.07), apart=True, **{**both, **bare}))
     return forms
 
 
@@ -50,19 +51,25 @@ def _dog(wolf=False):
         _path("shoulder", (0.042, -0.135, 0.535, 0.032), (0.068, -0.195, 0.47, 0.046), (0.083, -0.238, 0.405, 0.046), soft=0.04, fur=0.022 * long, **m),
         _path("shoulder", (0.074, -0.15, 0.435, 0.046), (0.086, -0.15, 0.36, 0.043), (0.083, -0.145, 0.312, 0.028), soft=0.035, **m),
         _path("front leg", (0.083, -0.23, 0.40, 0.043), (0.086, -0.18, 0.325, 0.037), (0.08, -0.158, 0.27, 0.0305), (0.075, -0.163, 0.2, 0.0245), (0.0725, -0.167, 0.135, 0.0215), soft=0.03, fur=0.012 * long, color=light if wolf else coat, **m),
-        _egg("front leg", (0.0725, -0.168, 0.133), (0.044, 0.045, 0.055), soft=0.02, **m),
+        _egg("front leg", (0.0725, -0.168, 0.135), (0.0415, 0.043, 0.062), soft=0.03, **m),
         _path("front leg", (0.0725, -0.167, 0.13, 0.0205), (0.0725, -0.178, 0.08, 0.0185), (0.0725, -0.195, 0.042, 0.021), soft=0.014, **m),
-        *_paw("front paw", 0.0725, -0.213, 0.072, 0.092, 0.05, bare, {**m, "fur": 0.008 * long}),
+        *_paw("front paw", 0.0725, -0.213, 0.072, 0.092, 0.05, bare, {**m, "fur": 0.008 * long, "color": light if wolf else coat}),
         # Hind leg.
         _path("thigh", (0.05, 0.225, 0.5, 0.058), (0.073, 0.195, 0.42, 0.074), (0.089, 0.155, 0.34, 0.052), (0.09, 0.138, 0.3, 0.04), wide=0.78, soft=0.04, fur=0.02 * long, color=coat, **m),
-        _path("thigh", (0.06, 0.29, 0.455, 0.04), (0.075, 0.27, 0.37, 0.042), (0.082, 0.235, 0.29, 0.034), wide=0.85, soft=0.04, fur=0.03 * long, color=light if wolf else coat, **m),
+        _path("thigh", (0.06, 0.29, 0.455, 0.04), (0.075, 0.27, 0.37, 0.042), (0.082, 0.235, 0.29, 0.034), wide=0.85, soft=0.04, fur=0.03 * long, color="#B3A591" if wolf else coat, **m),
         _path("hind leg", (0.09, 0.14, 0.31, 0.04), (0.086, 0.19, 0.258, 0.036), (0.08, 0.255, 0.21, 0.0245), (0.077, 0.302, 0.17, 0.0185), soft=0.025, fur=0.014 * long, color=light if wolf else coat, **m),
         _path("hind leg", (0.08, 0.275, 0.27, 0.014), (0.077, 0.318, 0.185, 0.011), soft=0.022, **m),
+        _path("hind leg", (0.083, 0.24, 0.272, 0.013), (0.0795, 0.275, 0.225, 0.0115), (0.077, 0.302, 0.188, 0.0105), soft=0.018, **m),  # The skin between shin and tendon.
         _egg("hind leg", (0.0765, 0.317, 0.172), (0.036, 0.044, 0.05), soft=0.016, **m),
         _path("hind leg", (0.0765, 0.312, 0.165, 0.0195), (0.076, 0.3, 0.105, 0.0172), (0.0755, 0.285, 0.045, 0.0205), soft=0.014, **m),
-        *_paw("hind paw", 0.0755, 0.262, 0.066, 0.088, 0.046, bare, {**m, "fur": 0.008 * long}),
+        *_paw("hind paw", 0.0755, 0.262, 0.066, 0.088, 0.046, bare, {**m, "fur": 0.008 * long, "color": light if wolf else coat}),
         # Neck and tail.
         _path("neck", (0, -0.385, 0.66, 0.057), (0, -0.33, 0.595, 0.069), (0, -0.255, 0.52, 0.091), (0, -0.19, 0.46, 0.11), wide=0.84, soft=0.04, fur=0.034 * long, color=coat),
+        *([  # The ruff, which makes the neck of a wolf look short and strong.
+            _path("ruff", (0, -0.372, 0.672, 0.066), (0, -0.325, 0.605, 0.09), (0, -0.255, 0.53, 0.112), (0, -0.18, 0.48, 0.12), wide=0.88, soft=0.045, fur=0.07, color=coat),
+            _path("ruff", (0.045, -0.40, 0.645, 0.034), (0.055, -0.35, 0.57, 0.046), (0.05, -0.31, 0.48, 0.05), soft=0.05, fur=0.06, color="#B9AC98", **m),
+            _path("ruff", (0, -0.418, 0.6, 0.042), (0, -0.372, 0.51, 0.058), (0, -0.325, 0.41, 0.062), wide=1.1, soft=0.045, fur=0.06, color=light),
+        ] if wolf else []),
         _path("throat", (0, -0.415, 0.615, 0.03), (0, -0.345, 0.52, 0.04), (0, -0.295, 0.43, 0.05), wide=1.1, soft=0.04, fur=0.034 * long, color=light),
         _path("tail", (0, 0.29, 0.525, 0.032), (0, 0.375, 0.49, 0.027), (0, 0.455, 0.42, 0.022), (0, 0.515, 0.345, 0.015), (0, 0.55, 0.29, 0.007), soft=0.03, fur=0.05 * (1.6 if wolf else 1), color=coat),
         # Head: skull, cheeks, the step at the eyes, muzzle, jaw.
@@ -70,7 +77,7 @@ def _dog(wolf=False):
         _path("head", (0, -0.47, 0.712, 0.024), (0, -0.43, 0.718, 0.028), (0, -0.37, 0.71, 0.026), wide=1.5, soft=0.03),
         _path("cheek", (0.042, -0.468, 0.665, 0.018), (0.052, -0.425, 0.66, 0.026), (0.045, -0.385, 0.645, 0.026), soft=0.025, fur=0.012 * long, color=light if wolf else coat, **m),
         _path("brow", (0.018, -0.483, 0.718, 0.0085), (0.038, -0.468, 0.722, 0.009), (0.052, -0.445, 0.712, 0.008), soft=0.014, fur=0.007, **m),
-        _path("muzzle", (0, -0.592, 0.666, 0.0235), (0, -0.55, 0.670, 0.0295), (0, -0.505, 0.678, 0.034), (0, -0.46, 0.682, 0.04), wide=1.12, soft=0.022, fur=0.005, color=light if wolf else coat),
+        _path("muzzle", (0, -0.592, 0.666, 0.0235), (0, -0.55, 0.670, 0.0295), (0, -0.505, 0.678, 0.034), (0, -0.46, 0.682, 0.04), wide=1.12, soft=0.022, fur=0.005, color="#A08F7C" if wolf else coat),
         _path("lips", (0.013, -0.593, 0.654, 0.0145), (0.024, -0.555, 0.646, 0.019), (0.032, -0.51, 0.643, 0.0185), (0.038, -0.475, 0.645, 0.014), soft=0.014, fur=0.005, color=light, **m),
         _path("jaw", (0, -0.576, 0.632, 0.0115), (0, -0.53, 0.628, 0.0165), (0, -0.47, 0.628, 0.024), (0, -0.42, 0.632, 0.032), wide=1.35, soft=0.012, fur=0.007, color=light),
         _egg("nose", (0, -0.6065, 0.6765), (0.037, 0.026, 0.028), soft=0.006, **bare),
@@ -80,8 +87,8 @@ def _dog(wolf=False):
         _path("mouth", (0, -0.608, 0.6455, 0.0016), (0.016, -0.594, 0.6405, 0.0020), (0.0305, -0.55, 0.6325, 0.0022), (0.0385, -0.505, 0.6335, 0.0022), (0.0475, -0.464, 0.6405, 0.0016), cut=True, on_skin=True, soft=0.004, color="#120C0A", fur=0.0, **m),
         # Ears.
         *([
-            _path("ears", (0.054, -0.40, 0.822, 0.0022), (0.052, -0.402, 0.80, 0.0058), (0.047, -0.401, 0.768, 0.0092), (0.041, -0.398, 0.735, 0.0115), wide=2.7, soft=0.012, fur=0.012, color=coat, **m),
-            _path("inside of the ears", (0.0535, -0.4075, 0.806, 0.0022), (0.0495, -0.413, 0.776, 0.0055), (0.046, -0.415, 0.75, 0.0062), wide=2.5, cut=True, soft=0.006, fur=0.012, color=light, **m),
+            _path("ears", (0.062, -0.402, 0.806, 0.0018), (0.0595, -0.403, 0.79, 0.0056), (0.054, -0.401, 0.766, 0.0098), (0.046, -0.398, 0.738, 0.0135), wide=2.6, soft=0.012, fur=0.012, color=coat, **m),
+            _path("inside of the ears", (0.0605, -0.4075, 0.794, 0.0016), (0.057, -0.412, 0.774, 0.0048), (0.052, -0.415, 0.752, 0.0066), wide=2.5, cut=True, soft=0.006, fur=0.012, color=light, **m),
         ] if wolf else [
             _path("ears", (0.040, -0.405, 0.725, 0.016), (0.058, -0.411, 0.724, 0.021), (0.071, -0.419, 0.70, 0.029), (0.0725, -0.429, 0.662, 0.032), (0.0705, -0.439, 0.625, 0.022), (0.069, -0.445, 0.606, 0.011), wide=0.26, soft=0.012, fur=0.01, color=dark, **m),
         ]),
