@@ -636,14 +636,25 @@ def _wanted_end(name, args):
 
     def at_last(axis):
         obj = _obj(thing)
-        rig = skeleton.of(obj)
+        rig = skeleton.mover(obj)
         frame = acting.last_frame(rig) if rig is not None and name == "act" else motion.pose_frames(obj)[-1]
         # The place of a figure is between its feet, and that is below its hips.
-        return _at_frame(thing, frame, (lambda _o: (rig.matrix_world @ rig.pose.bones["hips"].head)[axis]) if rig is not None and name == "act" else
+        return _at_frame(thing, frame, (lambda _o: _middle_of(rig)[axis]) if rig is not None and name == "act" else
                          (lambda o: o.matrix_world.translation[axis]))
     axes = 3 if name == "travel" and args.get("ground") is False else 2
     near = 0.12 if name == "act" else None
     return [Expected(thing, "{:s} at the end".format("xyz"[i]), float(ways[0][i]), lambda i=i: at_last(i), near=near) for i in range(axes)]
+
+
+def _middle_of(rig):
+    """Where a figure stands: a person between the feet, an animal between its fore and hind legs."""
+    if skeleton.BEAST in rig:
+        front, back = (rig.pose.bones[name].head for name in ("neck bone", "pelvis bone"))
+        from . import beasts
+        beast = beasts.Beast(rig)
+        ahead = (front - back).xy.normalized()  # At rest its middle is where its forms have y 0.
+        return rig.matrix_world @ Vector((*(back.xy + ahead * beast.back), 0))
+    return rig.matrix_world @ rig.pose.bones["hips"].head
 
 
 def _wanted_movement(args, before):

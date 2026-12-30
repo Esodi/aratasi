@@ -26,7 +26,7 @@ def _moving():
         if obj.type in {'CAMERA', 'LIGHT'} or bursts.TAG in obj or (not obj.visible_get() or obj.hide_render) and "aratasi_hidden_by" not in obj:
             continue
         rig = obj if obj.type == 'ARMATURE' else None
-        if rig is None and (obj.parent is not None or skeleton.of(obj) is not None):
+        if rig is None and (obj.parent is not None or skeleton.mover(obj) is not None):
             continue
         if rig is not None or obj.animation_data is not None and obj.animation_data.action is not None or obj.rigid_body is not None or obj.constraints:
             found.append(obj)
@@ -61,7 +61,7 @@ def moments(thing, when, first=None, last=None):
     first, last = scene.frame_start if first is None else first, scene.frame_end if last is None else last
     name = one_line(thing.name)
     if when == 'EACH_STEP':
-        rig = skeleton.of(thing) or (thing if thing.type == 'ARMATURE' else None)
+        rig = skeleton.mover(thing) or (thing if thing.type == 'ARMATURE' else None)
         found = [row[0] for row in sounds.steps_of(rig) if first <= row[0] <= last] if rig is not None else []
         missing = "takes no steps"
     elif when in {'LANDS', 'EACH_BLOW'}:
@@ -70,7 +70,7 @@ def moments(thing, when, first=None, last=None):
     elif when == 'GOES_BY':
         found, missing = [sounds._goes_by(thing)], ""
     else:
-        spans = rests([skeleton.of(thing) or thing], first, last).get(skeleton.of(thing) or thing, [])
+        spans = rests([skeleton.mover(thing) or thing], first, last).get(skeleton.mover(thing) or thing, [])
         found, missing = [spans[0][0]] if spans and when == 'STARTS' else [spans[-1][1]] if spans else [], "does not move"
     if not found:
         raise ToolError("{:s} {:s} between frame {:d} and {:d}".format(name, missing, int(first), int(last)))
@@ -89,12 +89,12 @@ def _acts(rig, first, last):
 def over():
     """The last frame at which anything happens in a film with people, or None if that cannot be said: water and wind never end."""
     scene, rate = bpy.context.scene, mixing.rate()
-    figures = [o for o in scene.objects if "aratasi_kind" in o and not o.hide_render]
+    figures = [o for o in scene.objects if ("aratasi_kind" in o or skeleton.BEAST in o) and not o.hide_render]
     if not figures or any(physics.TAG in o for o in scene.objects):
         return None
     lasts = [scene.frame_start]
     for figure in figures:
-        rig = skeleton.of(figure)
+        rig = skeleton.mover(figure)
         if rig is not None:
             kept = json.loads(rig[face.TAG]) if face.TAG in rig else {}
             lasts += [row[0] + rate for key in ("faces", "blinks", "looks") for row in kept.get(key, ())]
@@ -119,7 +119,7 @@ def timeline(args):
     if last <= first:
         raise ToolError("last_frame has to be after first_frame")
     things = [find(name) for name in args.get("names") or []] or _moving()
-    things = list(dict.fromkeys(skeleton.of(thing) or thing for thing in things))
+    things = list(dict.fromkeys(skeleton.mover(thing) or thing for thing in things))
     rows = []
     if things:
         spans = rests(things, first, last)

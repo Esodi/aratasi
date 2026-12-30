@@ -30,8 +30,8 @@ def _paw(part, x, y, wide, long, high, bare, both):
         outer = abs(across) > 0.3
         forms.append(_path(part, (x + across * wide * (0.42 if outer else 0.68), y - long * (ahead - (0.3 if outer else 0.42)), high * (0.66 if outer else 0.76), r * 0.95), (x + across * wide * 0.94, y - long * (ahead - 0.08), high * 0.70, r * 1.1),
                            (x + across * wide * 1.02, y - long * (ahead + 0.10), high * 0.44, r * 1.02), (x + across * wide * 1.02, y - long * (ahead + 0.12), r * 0.92, r * 0.9), soft=r * 0.2, **both))
-        forms.append(_path("claws", (x + across * wide * 1.02, y - long * (ahead + 0.16), high * 0.45, r * 0.34), (x + across * wide * 1.03, y - long * (ahead + 0.27), high * 0.38, r * 0.27),
-                           (x + across * wide * 1.04, y - long * (ahead + 0.345), high * 0.18, r * 0.07), apart=True, **{**both, **bare}))
+        forms.append(_path("claws", (x + across * wide * 1.01, y - long * (ahead + 0.15), high * 0.40, r * 0.27), (x + across * wide * 1.01, y - long * (ahead + 0.225), high * 0.31, r * 0.21),
+                           (x + across * wide * 1.0, y - long * (ahead + 0.27), high * 0.14, r * 0.06), apart=True, **{**both, **bare}))
     return forms
 
 
@@ -275,3 +275,37 @@ def like(kind):
     if made is None:
         raise ToolError("ready-made are {:s}. For any other, give forms: begin from the nearest of them and change what differs".format(", ".join(KINDS)))
     return made()
+
+
+# -----------------------------------------------------------------------------
+# Where their joints are, on the left side, for beasts.py
+
+PAIRS = {"hip", "knee", "heel", "hind ball", "hind toe", "blade", "shoulder", "elbow", "wrist", "front ball", "front toe", "ear", "ear tip"}
+_DOG = {
+    "loin": (0, 0.16, 0.515), "back": (0, -0.03, 0.525), "neck": (0, -0.21, 0.50), "nape": (0, -0.30, 0.60), "poll": (0, -0.375, 0.685), "nose": (0, -0.612, 0.672),
+    "ear": (0.045, -0.405, 0.725), "ear tip": (0.069, -0.445, 0.606),
+    "blade": (0.05, -0.14, 0.53), "shoulder": (0.083, -0.235, 0.40), "elbow": (0.084, -0.155, 0.318), "wrist": (0.0725, -0.168, 0.135), "front ball": (0.0725, -0.207, 0.022),
+    "front toe": (0.0725, -0.252, 0.014), "hip": (0.055, 0.235, 0.465), "knee": (0.09, 0.137, 0.305), "heel": (0.0765, 0.316, 0.172), "hind ball": (0.0755, 0.270, 0.022),
+    "hind toe": (0.0755, 0.222, 0.013)}
+_CAT = {
+    "loin": (0, 0.085, 0.218), "back": (0, -0.015, 0.222), "neck": (0, -0.10, 0.212), "nape": (0, -0.13, 0.236), "poll": (0, -0.158, 0.268), "nose": (0, -0.243, 0.268),
+    "ear": (0.0255, -0.185, 0.30), "ear tip": (0.036, -0.188, 0.343),
+    "blade": (0.024, -0.078, 0.228), "shoulder": (0.04, -0.124, 0.167), "elbow": (0.0405, -0.083, 0.132), "wrist": (0.0335, -0.087, 0.047), "front ball": (0.0335, -0.101, 0.011),
+    "front toe": (0.0335, -0.12, 0.007), "hip": (0.028, 0.125, 0.19), "knee": (0.045, 0.073, 0.121), "heel": (0.038, 0.159, 0.063), "hind ball": (0.0375, 0.130, 0.011),
+    "hind toe": (0.0375, 0.1105, 0.007)}
+_BIG_CAT = {
+    **{key: tuple(v * 4.1 for v in at) for key, at in _CAT.items()}, "neck": (0, -0.42, 0.90), "nape": (0, -0.55, 1.0), "poll": (0, -0.68, 1.09), "nose": (0, -1.04, 1.10),
+    "ear": (0.10, -0.74, 1.175), "ear tip": (0.128, -0.735, 1.268)}
+_HORSE = {
+    "loin": (0, 0.40, 1.42), "back": (0, 0.02, 1.44), "neck": (0, -0.52, 1.38), "nape": (0, -0.78, 1.64), "poll": (0, -1.07, 1.98), "nose": (0, -1.50, 1.62),
+    "ear": (0.046, -1.07, 2.03), "ear tip": (0.05, -1.09, 2.195),
+    "blade": (0.10, -0.34, 1.46), "shoulder": (0.215, -0.60, 1.09), "elbow": (0.20, -0.42, 0.93), "wrist": (0.17, -0.432, 0.52), "front ball": (0.167, -0.43, 0.21),
+    "front toe": (0.167, -0.555, 0.01), "hip": (0.15, 0.60, 1.27), "knee": (0.22, 0.38, 0.93), "heel": (0.18, 0.735, 0.56), "hind ball": (0.177, 0.68, 0.21),
+    "hind toe": (0.177, 0.575, 0.01)}
+
+
+def joints(kind):
+    """Where an animal bends, at its usual size: one place for each joint, and for the tail the line of its bones."""
+    at = dict({"DOG": _DOG, "WOLF": {**_DOG, "ear": (0.046, -0.398, 0.738), "ear tip": (0.062, -0.402, 0.806)}, "CAT": _CAT, "TIGER": _BIG_CAT, "LION": _BIG_CAT, "HORSE": _HORSE}[kind])
+    tail = next(form["path"] for form in like(kind)["forms"] if form["part"] == "tail")
+    return {**at, "tail": [tuple(p[:3]) for p in tail]}

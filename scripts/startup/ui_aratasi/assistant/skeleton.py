@@ -27,6 +27,7 @@ from . import human
 from .base import ToolError, one_line
 
 TAG = "aratasi_skeleton"  # On the skeleton: the name of its figure.
+BEAST = "aratasi_beast"  # The same on the skeleton of an animal, which beasts.py makes.
 LANDMARKS = "aratasi_landmarks"
 SIDES = ("L", "R")
 FACING = Vector((0.0, -1.0, 0.0))  # Where a figure looks that has not been turned.
@@ -53,6 +54,28 @@ def of(obj):
     return None
 
 
+def mover(obj):
+    """The skeleton of a person or an animal that moves ``obj``, or None."""
+    while obj is not None:
+        if obj.type == 'ARMATURE' and (TAG in obj or BEAST in obj):
+            return obj
+        obj = obj.parent
+    return None
+
+
+def core(rig):
+    """The name of the bone in the middle of the body, that goes where the whole figure goes."""
+    return "hips" if "hips" in rig.data.bones else "loin bone"
+
+
+def looks(rig):
+    """Where the head of a person or an animal is at this moment, and which way it looks."""
+    bone = rig.pose.bones["head" if "head" in rig.data.bones else "head bone"]
+    turned = rig.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted()
+    middle = bone.head if BEAST not in rig else (bone.head + bone.tail) / 2
+    return rig.matrix_world @ middle, (turned.to_3x3() @ FACING).normalized()
+
+
 @contextlib.contextmanager
 def lightly(rig):
     """Without what hair and drops do by themselves, so that going through many frames is quick."""
@@ -71,7 +94,7 @@ def lightly(rig):
 
 def body(rig):
     """The skin of the figure that ``rig`` moves."""
-    return next((child for child in rig.children if child.type == 'MESH' and LANDMARKS in child), None)
+    return next((child for child in rig.children if child.type == 'MESH' and (LANDMARKS in child or BEAST in rig and "aratasi_forms" in child)), None)
 
 
 def _joints(marks, height):

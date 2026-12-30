@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, animals, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -355,7 +355,7 @@ TOOLS = [
          "text": _TEXT, "name": _TEXT, "voice": _TEXT, "file": _TEXT, "language": {"type": "string", "description": "such as en or de-DE"}, "first_frame": _INTEGER, "speed": _NUMBER, "pitch": _NUMBER,
          "room": _choice('NONE', *noises.ROOMS), "volume": {"type": "number", "description": "percent, 100 is balanced"}, "label": _TEXT, "remove": {"type": "boolean"}})},
     {"name": "add_sound", "description": (
-        "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of somebody who walks (ground is found out), "
+        "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of a person or an animal that walks (ground is found out), "
         "IMPACTS of things that fall or strike something (names for several), ROLLING of a ball or barrel, ENGINE of what drives. All around, in the whole film unless seconds is given: RAIN, WIND, SEA, RIVER, "
         "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: HIT (one blow; material), SPLASH, EXPLOSION, SHATTER (material), BELL, DOOR, CREAK, KNOCK at a door, CLICK, BEEP, "
         "HEARTBEAT, CLOCK, WHOOSH (with name, when it goes by), MAGIC, SIREN, APPLAUSE. Or file, a sound of the person's own. With name it comes from there: louder when the "
@@ -426,14 +426,17 @@ TOOLS = [
         "an object, STAND, CROUCH, BOW, WAVE, NOD, SHAKE_HEAD, LOOK, POINT or REACH at a place, BREATHE. One call after the other makes a "
         "story: each begins where the last one ended, unless first_frame says otherwise, such as to wave while walking. For any other pose give "
         "poses: each has a frame, joints in degrees from standing (forward is how the joint bends by nature, side is away from the body, twist "
-        "to its left) and places for hands, feet or hips. together names the clothes, hat or things it carries."),
+        "to its left) and places for hands, feet or hips. together names the clothes, hat or things it carries. "
+        "A four-legged animal from form_body moves like one: WALK, TROT, RUN (gallop), TURN, SIT, LIE, STAND, EAT (from the ground), LOOK, ALIVE (breathes, wags, pricks its ears; "
+        "last, over the whole film). For one that is not ready-made also give joints, on its left side inside the body."),
      "parameters": _object({
-         "name": _OBJECT, "motion": _choice(*acting.MOTIONS), "to": _VECTOR, "path": _POINTS, "on": _TEXT, "at": _VECTOR,
+         "name": _OBJECT, "motion": _choice(*dict.fromkeys(acting.MOTIONS + beasts.MOTIONS)), "to": _VECTOR, "path": _POINTS, "on": _TEXT, "at": _VECTOR,
          "side": _choice('LEFT', 'RIGHT'), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER, "first_frame": _INTEGER, "together": _NAMES,
          "poses": _list(_object({
              "frame": _INTEGER, "joints": _list(_object({
                  "joint": _choice(*acting.JOINTS), "forward": _NUMBER, "side": _NUMBER, "twist": _NUMBER}, ["joint"])),
-             "places": _list(_object({"part": _choice(*acting.PLACES), "at": _VECTOR}, ["part", "at"]))}, ["frame"]))}, ["name"])},
+             "places": _list(_object({"part": _choice(*acting.PLACES), "at": _VECTOR}, ["part", "at"]))}, ["frame"])),
+         "joints": _list(_object({"joint": _choice(*(word.upper().replace(" ", "_") for word in (*beasts.NEEDED, "ear", "ear tip", "tail"))), "at": _VECTOR}, ["joint", "at"]))}, ["name"])},
     {"name": "small_motion", "description": (
         "The small movements that make a figure from add_person live, laid over whatever else it does. ALIVE: it breathes, blinks, looks about and "
         "shifts its weight, and its hair swings; use it for every figure that is seen for longer than a moment. BLINK (side for a wink), GAZE (its eyes "
@@ -444,7 +447,7 @@ TOOLS = [
          "kind": _choice(*alive.KINDS), "name": _TEXT, "expression": _choice(*face.EXPRESSIONS), "strength": _NUMBER, "first_frame": _INTEGER, "seconds": _NUMBER,
          "times": _INTEGER, "side": _choice('LEFT', 'RIGHT'), "at": _VECTOR, "thing": _TEXT, "where": _choice(*wet.WHERE), "wind": _VECTOR, "seed": _INTEGER}, ["kind"])},
     {"name": "travel", "description": (
-        "Let a vehicle, animal, ball or anything else but a person go along a way: a smooth line through the points of path, beginning where it "
+        "Let a vehicle, a bird, a fish, a ball or anything else that has no legs to walk with go along a way: a smooth line through the points of path, beginning where it "
         "stands. It looks where it goes, stays on the ground and tilts with it if it stands on the ground (ground false flies), and leans in "
         "bends by lean degrees (a plane, a bird, a motorbike). wheels are named and turn exactly as far as they roll; together names the other "
         "parts that belong to it. loop closes the way. front is the side that goes ahead, if it is not the one nearest to the way."),
@@ -1233,9 +1236,9 @@ def _delete_objects(args):
     asked, places = len(objects), {}
     for obj in list(objects):  # The eyes and the hair of a person go with them. Clothes and what they hold stay where they are.
         figure = skeleton.body(obj) if obj.type == 'ARMATURE' else obj
-        if figure is None or skeleton.LANDMARKS not in figure:
+        if figure is None or skeleton.LANDMARKS not in figure and forms.KEPT not in figure:
             continue
-        rig = skeleton.of(figure)
+        rig = skeleton.mover(figure)
         family = {figure, *figure.children_recursive, *((rig, *rig.children_recursive) if rig is not None else ())}
         objects += [o for o in family if o not in objects and (o in {figure, rig} or o.type == 'CURVES' or o.name.startswith(figure.name + " ") or
                                                               re.search(r"\b(left|right) eye\b", o.name))]
@@ -1478,7 +1481,7 @@ def _with_skeleton(tool):
     def run(args):
         name = args.get("name")
         obj = bpy.context.scene.objects.get(meant(name)) if isinstance(name, str) else None
-        rig = skeleton.of(obj) if obj is not None and skeleton.LANDMARKS in obj else None
+        rig = skeleton.mover(obj) if obj is not None and (skeleton.LANDMARKS in obj or forms.KEPT in obj) else None
         if rig is None:
             return tool(args)
         bpy.context.view_layer.update()
@@ -1615,7 +1618,7 @@ def prepare(name, arguments):
                 arguments[key] = meant(value)
     if name == "animate":
         figure = bpy.context.scene.objects.get(arguments["name"])
-        rig = skeleton.of(figure) if figure is not None and skeleton.LANDMARKS in figure else None
+        rig = skeleton.mover(figure) if figure is not None and (skeleton.LANDMARKS in figure or forms.KEPT in figure) else None
         if rig is not None:  # As a whole it is moved by its skeleton.
             arguments["name"] = rig.name
     if name == "delete_objects":

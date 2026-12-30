@@ -52,6 +52,7 @@ class _Subject:
     def __init__(self, name, point, frames, framing):
         self.obj = find(name) if name else None
         self.rig = skeleton.of(self.obj) if self.obj is not None else None
+        self.beast = skeleton.mover(self.obj) if self.obj is not None and self.rig is None else None
         self.person = self.obj is not None and (self.rig is not None or skeleton.LANDMARKS in self.obj)
         self.framing = framing
         self.family = set()
@@ -63,12 +64,13 @@ class _Subject:
             self.facing = self.looks = np.tile((0.0, -1.0), (len(frames), 1))
             self.eyes = np.empty((0, 2, 3))
             return
-        root = self.rig if self.rig is not None else self.obj
+        root = self.rig or self.beast or self.obj
         self.family = {root, self.obj, *root.children_recursive, *self.obj.children_recursive}
         solid = [o for o in self.family if o.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'} and o.visible_get()]
         boxes = [motion._bounds(o) for o in solid] or [motion._bounds(self.obj)]
-        if self.rig is not None and skeleton.body(self.rig) is not None:  # Its skin is not worked out while the shot is planned.
-            skin = skeleton.body(self.rig)
+        moved = self.rig or self.beast
+        if moved is not None and skeleton.body(moved) is not None:  # Its skin is not worked out while the shot is planned.
+            skin = skeleton.body(moved)
             around = [skin.matrix_world @ Vector(corner) for corner in skin.bound_box]
             boxes = [(Vector([min(p[i] for p in around) for i in range(3)]), Vector([max(p[i] for p in around) for i in range(3)]))]
         low = Vector([min(b[0][i] for b in boxes) for i in range(3)])
@@ -82,6 +84,11 @@ class _Subject:
         corners = [Vector((x, y, z)) for x in (low.x, high.x) for y in (low.y, high.y) for z in (low.z, high.z)]
         middle, feet, facing, looks, eyes = [], [], [], [], []
         resting = root.matrix_world.inverted() if self.rig is None else None
+        if self.beast is not None:  # Where its middle is, as seen from the middle of its back.
+            trunk = self.beast.data.bones["loin bone"]
+            off = (low + high) / 2 - self.beast.matrix_world @ trunk.head_local
+            flat = self.beast.matrix_world.to_3x3() @ Vector((0, -1, 0))
+            off = Vector((off.xy.dot(flat.xy.normalized()), 0, off.z))
         for frame in frames:
             scene.frame_set(int(frame))
             view.update()
@@ -100,6 +107,15 @@ class _Subject:
                 feet.append((hips.x, hips.y, foot.z))
                 eyes.append([(turned @ (Vector((x, -0.081, 1.642)) * scale))[:] for x in (0.0324, -0.0324)])
                 looks.append((turned.to_3x3() @ Vector((0, -1, 0))).xy.normalized()[:])
+            elif self.beast is not None:
+                bones, into = self.beast.pose.bones, self.beast.matrix_world
+                ahead = (into.to_3x3() @ (bones["neck bone"].head - bones["pelvis bone"].head)).xy.normalized()
+                spot = into @ bones["loin bone"].head + Vector((*(ahead * off.x), off.z))
+                feet.append((spot.x, spot.y, min((into @ bones[name + " bone"].head).z for name in ("front toes L", "front toes R", "hind toes L", "hind toes R"))))
+                head, view_ = skeleton.looks(self.beast)
+                looks.append((view_.xy.normalized() if view_.xy.length > 1e-3 else ahead)[:])
+                middle.append((head if framing in {'EYES', 'FACE', 'SHOULDERS'} else spot)[:])
+                ahead = view_.xy if framing in {'EYES', 'FACE'} else ahead
             else:
                 now = root.matrix_world @ resting
                 places = [now @ c for c in corners]
@@ -208,19 +224,27 @@ def _light_scene():
 
 def _through_body(rig, eye, target):
     """Whether a line goes through somebody, and at which share of the way from the target."""
-    from mathutils.geometry import intersect_line_line
     bones, into = rig.pose.bones, rig.matrix_world
+    if skeleton.BEAST in rig:
+        spots, k = [into @ bones[name].head for name in ("pelvis bone", "neck bone", "head bone")] + [into @ bones["head bone"].tail], rig["aratasi_height"]
+        return _crosses(eye, target, ((spots[0], spots[1], 0.36 * k), (spots[1], spots[2], 0.2 * k), (spots[2], spots[3], 0.14 * k)))
     k = rig["aratasi_height"] / 1.75
     spots = [into @ bones[name].head for name in ("hips", "chest", "head")] + [into @ bones["head"].tail]
     feet = sum((into @ bones["foot." + side].head for side in "LR"), Vector()) / 2
-    for a, b, wide in ((feet, spots[0], 0.13), (spots[0], spots[1], 0.17), (spots[1], spots[2], 0.17), (spots[2], spots[3], 0.1)):
+    return _crosses(eye, target, ((feet, spots[0], 0.13 * k), (spots[0], spots[1], 0.17 * k), (spots[1], spots[2], 0.17 * k), (spots[2], spots[3], 0.1 * k)))
+
+
+def _crosses(eye, target, bars):
+    """At which share of the way from ``target`` to ``eye`` a line goes through one of the bars: from, to, and how thick it is."""
+    from mathutils.geometry import intersect_line_line
+    for a, b, wide in bars:
         near = intersect_line_line(target, eye, a, b)
         if near is None:
             continue
         way, bone = eye - target, b - a
         s = min(max((near[0] - target).dot(way) / max(way.length_squared, 1e-12), 0), 1)
         t = min(max((near[1] - a).dot(bone) / max(bone.length_squared, 1e-12), 0), 1)
-        if 0.02 < s < 0.98 and (target + way * s - a - bone * t).length < wide * k:
+        if 0.02 < s < 0.98 and (target + way * s - a - bone * t).length < wide:
             return s
     return None
 

@@ -445,7 +445,7 @@ def add_hair(args):
 
 def _hair_added(args, body, kind, name, old, random):
     from . import skeleton
-    rig = skeleton.of(body)
+    rig = skeleton.mover(body)
     if rig is not None and skeleton.body(rig) != body:
         rig = None
     keep = skeleton._at_rest(rig) if rig is not None else None  # It grows on the body as it stands, and goes along from there.

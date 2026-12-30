@@ -17,6 +17,8 @@
 - **Animals, creatures and anything grown**: the assistant forms them from many soft forms that melt into one skin, checks legs, joints and height
   against the real animal, and gives them a coat of hair that lies as it grows, with stripes, spots or patches. A dog, wolf, cat, tiger, lion
   and horse are there to begin with.
+- **Animals that move.** They walk, trot, run, turn, sit, lie down, eat from the ground, look at somebody and breathe, each with the steps and the
+  speed of the real animal. A foot that stands stays where it is, and the coat goes along. Four-legged creatures of your own can do it too.
 - **Exact changes.** "Make the left armrest 2 cm wider" changes that and nothing else: the assistant chooses a region by place, direction,
   part or name, then moves, stretches, turns, rounds, smooths or deletes it, and measures that all else is where it was.
 - A photographer's paper under a thing that stands alone, instead of grey nothing. It goes away as soon as there is a floor, a room or a sky.

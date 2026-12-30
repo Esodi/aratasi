@@ -463,7 +463,7 @@ def _explosion(title, args, things, first, at, size):
 
 def _anchor(obj):
     """What an effect around a thing is tied to so that it goes along."""
-    rig = skeleton.of(obj)
+    rig = skeleton.mover(obj)
     return rig if rig is not None else obj
 
 
@@ -473,15 +473,15 @@ def _tie(made, obj):
     bpy.context.view_layer.update()
     place = made.matrix_world.copy()
     made.parent = root
-    if rig is not None and "hips" in rig.pose.bones:
-        made.parent_type, made.parent_bone = 'BONE', "hips"
+    if rig is not None and skeleton.core(rig) in rig.pose.bones:
+        made.parent_type, made.parent_bone = 'BONE', skeleton.core(rig)
     bpy.context.view_layer.update()
     made.matrix_world = place
 
 
 def _shapes_of(obj):
     """All shapes of a thing or person that are seen, with clothes and hair."""
-    root = skeleton.of(obj)
+    root = skeleton.mover(obj)
     family = [obj, *obj.children_recursive] if root is None else [o for o in root.children_recursive]
     return [o for o in dict.fromkeys(family) if o.type in {'MESH', 'CURVES', 'CURVE', 'FONT', 'SURFACE', 'META'} and bursts.TAG not in o and not o.hide_render and hasattr(o.data, "materials")]
 
@@ -607,7 +607,7 @@ def _make(kind, title, args, things, first, struck, velocity):
         lasts = seconds or (scene.frame_end - first) / rate
         ink = bursts.glowing(title, _tones(color), 5 * power, twinkle=True)
         if things:
-            low, high = motion._whole(_anchor(things[0]) if skeleton.of(things[0]) is None else things[0])
+            low, high = motion._whole(_anchor(things[0]) if skeleton.mover(things[0]) is None else things[0])
             wide, tall = max((high - low).xy.length / 2, 0.2 * (high.z - low.z)), high.z - low.z
         else:
             wide = tall = float(args.get("size", 1.0))
@@ -629,7 +629,7 @@ def _make(kind, title, args, things, first, struck, velocity):
         with filming._light_scene():
             for frame in frames:
                 scene.frame_set(int(frame))
-                places.append((root.matrix_world @ (root.pose.bones["hips"].head if root.type == 'ARMATURE' else shift))[:])
+                places.append((root.matrix_world @ (root.pose.bones[skeleton.core(root)].head if root.type == 'ARMATURE' else shift))[:])
         scene.frame_set(keep)
         far = float(np.linalg.norm(np.diff(np.array(places), axis=0), axis=1).sum())
         if far < 0.05 * size:

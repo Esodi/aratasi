@@ -47,7 +47,7 @@ class _Path:
 
     def __init__(self, points, wide):
         points = np.array(points, dtype=np.float64)
-        self.wide = wide
+        self.wide, self.curve = wide, None
         if len(points) == 1:
             points = np.concatenate([points, points + (0, 1e-6, 0, 0)])
         if len(points) > 2:  # Smooth through the points, with four pieces from one to the next.
@@ -58,6 +58,7 @@ class _Path:
                 piece = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t ** 2 + (3 * b - a - 3 * c + d) * t ** 3)
                 piece[:, 3] = np.clip(piece[:, 3], min(b[3], c[3]), max(b[3], c[3]))
                 pieces.append(piece)
+            self.curve = self._smooth_line(points)
             points = np.concatenate([*pieces, points[-1:]])
         self.nodes = points.astype(np.float32)
         across = np.array((max(wide, 1.0), 1.0, 1.0))
@@ -66,8 +67,39 @@ class _Path:
         self.thin = max(float(points[:, 3].min()), float(points[:, 3].max()) * 0.35) * min(wide, 1.0)
         self.thick = float(points[:, 3].mean()) * min(wide, 1.0)
 
-    def distance(self, points):
+    @staticmethod
+    def _smooth_line(points):
+        """The line through ``points`` itself: for each stretch the four numbers of a cubic, for x, y, z and the radius. The radius never swings beyond them."""
+        ends = np.concatenate([[2 * points[0] - points[1]], points, [2 * points[-1] - points[-2]]])
+        slope = (ends[2:] - ends[:-2]) / 2
+        step = np.diff(points[:, 3])
+        turns = np.concatenate([[False], step[:-1] * step[1:] <= 0, [False]])
+        most = 3 * np.minimum(np.abs(np.concatenate([step[:1], step])), np.abs(np.concatenate([step, step[-1:]])))
+        slope[:, 3] = np.where(turns, 0.0, np.clip(slope[:, 3], -most, most))
+        a, b, m, n = points[:-1], points[1:], slope[:-1], slope[1:]
+        return np.stack([a, m, 3 * (b - a) - 2 * m - n, 2 * (a - b) + m + n], axis=1).astype(np.float32)
+
+    def _nearest(self, points, u, curve):
+        """From a first guess ``u``, how far along (in stretches) the smooth line is nearest to each point. Returns the way there and the radius."""
+        many = len(curve)
+        for _ in range(2):
+            i = np.minimum(u.astype(np.int32), many - 1)
+            t, c = (u - i)[:, None], curve[i][:, :, :3]
+            off = c[:, 0] + t * (c[:, 1] + t * (c[:, 2] + t * c[:, 3])) - points
+            along = c[:, 1] + t * (2 * c[:, 2] + 3 * t * c[:, 3])
+            bent = 2 * c[:, 2] + 6 * t * c[:, 3]
+            speed = np.einsum("ij,ij->i", along, along)
+            slope = np.maximum(speed + np.einsum("ij,ij->i", off, bent), 0.25 * speed)
+            u = np.clip(u - np.clip(np.einsum("ij,ij->i", off, along) / np.maximum(slope, 1e-12), -0.25, 0.25), 0, many)
+        i = np.minimum(u.astype(np.int32), many - 1)
+        t, c = (u - i)[:, None], curve[i]
+        there = c[:, 0] + t * (c[:, 1] + t * (c[:, 2] + t * c[:, 3]))
+        return points - there[:, :3], there[:, 3]
+
+    def distance(self, points, exactly=False):
+        """How far outside each point is. ``exactly`` goes by the smooth line, otherwise by the straight pieces of it, which is quicker and nearly the same."""
         narrow = np.array((1 / self.wide, 1, 1), dtype=np.float32)
+        curve = None if self.curve is None or not exactly else self.curve * np.append(narrow, np.float32(1))
         p, nodes = points * narrow, self.nodes[:, :3] * narrow
         start, line, ra, more = nodes[:-1], nodes[1:] - nodes[:-1], self.nodes[:-1, 3], self.nodes[1:, 3] - self.nodes[:-1, 3]
         best = np.empty(len(points), dtype=np.float32)
@@ -78,6 +110,12 @@ class _Path:
             away -= along[:, :, None] * line
             far = np.sqrt(np.einsum("ijk,ijk->ij", away, away))
             d = far - (ra + more * along)
+            if curve is not None:  # The pieces are straight, and where two meet there would be a ring. So the nearest one only tells where to look.
+                near = d.argmin(axis=1)
+                rows = np.arange(len(near))
+                away, thick = self._nearest(p[first:first + 4096], ((near + along[rows, near]) / 4).astype(np.float32), curve)
+                away, far = away[:, None], np.sqrt(np.einsum("ij,ij->i", away, away))[:, None]
+                d = far - thick[:, None]
             if self.wide != 1:  # As it is outside of the narrowed space.
                 away[:, :, 0] /= self.wide
                 d = d * np.where(far > 1e-6, far / np.maximum(np.sqrt(np.einsum("ijk,ijk->ij", away, away)), 1e-9), min(self.wide, 1))
@@ -116,7 +154,7 @@ class _Egg:
         self.low, self.high = self.at - reach, self.at + reach
         self.thin = self.thick = float(self.radii.min())
 
-    def distance(self, points):
+    def distance(self, points, exactly=False):
         p = points - self.at
         if self.turn is not None:
             p = p @ self.turn
@@ -161,7 +199,7 @@ class Form:
             slope = np.stack([distance(places + np.eye(3, dtype=np.float32)[i] * step) - d for i in range(3)], axis=1) / step
             places = places - (d / np.maximum((slope * slope).sum(axis=1), 0.3))[:, None] * slope
         if isinstance(shape, _Path):
-            shape.nodes[:, :3] = places
+            shape.nodes[:, :3], shape.curve = places, None
         else:
             shape.at = places[0]
         far = (places - was)
@@ -190,10 +228,10 @@ class Body:
         """The forms that can matter between two corners, in their order."""
         return [self.forms[i] for i in np.flatnonzero((self.lows <= high).all(axis=1) & (self.highs >= low).all(axis=1))]
 
-    def _melted(self, points, forms):
+    def _melted(self, points, forms, exactly=False):
         found = None
         for form in forms:
-            d, soft = form.shape.distance(points), form.soft
+            d, soft = form.shape.distance(points, exactly), form.soft
             if found is None:  # Not a large number to begin with: beside it, small ones lose their last digits.
                 if form.cut:
                     continue
@@ -215,13 +253,13 @@ class Body:
         order = np.argsort(keys, kind="stable")
         return np.split(order, np.flatnonzero(np.diff(keys[order])) + 1)
 
-    def distance(self, points, margin):
+    def distance(self, points, margin, exactly=False):
         """How far outside the skin each point is. Right near the skin; far away only that it is far."""
         found = np.empty(len(points), dtype=np.float32)
 
         def one(group):
             here = points[group]
-            found[group] = self._melted(here, self._near(here.min(axis=0) - margin, here.max(axis=0) + margin))
+            found[group] = self._melted(here, self._near(here.min(axis=0) - margin, here.max(axis=0) + margin), exactly)
         _side_by_side(one, self._groups(points, max(float((self.high - self.low).max()) / 24, margin)))
         return found
 
@@ -271,6 +309,7 @@ class Body:
             d = self.distance(points, voxel * 2)
             slope = np.stack([self.distance(points + np.eye(3, dtype=np.float32)[i] * step, voxel * 2) - d for i in range(3)], axis=1) / step
             steep = np.maximum((slope * slope).sum(axis=1), 0.2)
+            d = self.distance(points, voxel * 2, True)
             points = points - np.clip(d / steep, -voxel, voxel)[:, None] * slope
         return points
 
@@ -566,7 +605,9 @@ def _look(eye):
 def _eyes(body, eyes, fit):
     from . import person
     names = []
-    for old in [child for child in body.children if child.get(MADE) == "eye"]:
+    from . import skeleton
+    rig = skeleton.mover(body)
+    for old in [child for child in (*body.children, *(rig.children if rig is not None else ())) if child.get(MADE) == "eye"]:
         mesh = old.data
         bpy.data.objects.remove(old)
         if not mesh.users:
@@ -713,6 +754,10 @@ def form_body(args):
         raise ToolError("{:s} is there already. Give a new name for another animal".format(one_line(name)))
     else:
         told = before
+    from . import skeleton
+    rig = skeleton.mover(obj)
+    if rig is not None and ("height" in args or "location" in args):
+        raise ToolError("{:s} has a skeleton already: its height stays as it is. To put it somewhere else use update_object, or act with WALK".format(one_line(name)))
     only_colors = obj is not None and "colors" in args and not any(key in args for key in ("forms", "eyes", "remove", "height", "detail", "stands", "location", "again"))
     if obj is not None and not only_colors and _touched(obj) and not args.get("again"):
         raise ToolError("{:s} was worked on after its forms had been melted together (sculpted, edited or posed), and that would be lost. Go on with sculpt and edit_part, or say "
@@ -831,6 +876,9 @@ def form_body(args):
     mesh.vertices.foreach_get("co", flat)
     obj[MADE] = _mark(flat)
     eyes = _eyes(obj, told["eyes"], fit)
+    if rig is not None:
+        from . import beasts
+        beasts.tie(rig, obj)
     bpy.context.view_layer.update()
     where = {}
     base = obj.matrix_world.translation

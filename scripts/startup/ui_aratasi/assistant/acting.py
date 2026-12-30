@@ -1357,6 +1357,11 @@ def check(rig, frames, contacts=()):
 
 def act(args):
     """The tool ``act``."""
+    from . import beasts
+    if beasts.is_one(find(args["name"])):
+        return beasts.act(args)
+    if args.get("motion", 'WALK') not in MOTIONS:
+        raise ToolError("{:s} is for animals from form_body. A person can {:s}".format(args["motion"], ", ".join(MOTIONS)))
     if not args.get("poses") and "motion" not in args:
         raise ToolError("give motion, such as WALK or WAVE, or poses")
     for key, low, high in (("times", 1, 100), ("seconds", 0.1, 600), ("height", 0.01, 3)):
