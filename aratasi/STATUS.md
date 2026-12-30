@@ -1,4 +1,4 @@
-# aratasi 1.1.0 status (not released yet), 2026-12-29
+# aratasi 1.1.1 status, 2026-12-30
 
 ## Try it
 
@@ -363,11 +363,11 @@ asset folder, which is `Documents\aratasi\Assets` for new setups.
 
 ## Versions
 
-aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.1.0**.
+aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.1.1**.
 
-| It goes from 1.1.0 to | When |
+| It goes from 1.1.1 to | When |
 |---|---|
-| 1.1.1 | Something was only put right, or a small Blender update came in |
+| 1.1.2 | Something was only put right, or a small Blender update came in |
 | 1.2.0 | There is something new, or a larger Blender update came in |
 | 2.0.0 | Something people rely on changes or stops working |
 
@@ -385,7 +385,7 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
   `out/aratasi-1.1.0-macos-arm64.dmg`, which can be added to the draft by hand.
 - **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
   That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
-- 1.1.0 is the first version that is given out, on the Releases page of the project. The tag `v1.0.0` is on your PC only.
+- 1.1.0 is the first version that is given out, on the Releases page of the project. 1.1.1 puts right a crash while sculpting. The tag `v1.0.0` is on your PC only.
 
 ## Where things stand
 
@@ -548,6 +548,7 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_studio_more.py -Window -Width 1100 -Height 700
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_screens.py -Window   # the plain screens without the studio
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_sculpt.py -Window    # brush strokes and undo
+.\run.ps1 -Exe <aratasi exe> -Test test_sculpt_surface.py -Window       # sculpting with aratasi's own surfaces on, needs 1.1.1
 ```
 
 `aratasi/tools/try.ps1 -Exe <Blender 5.2 program>` opens the repository's current scripts with their own settings.

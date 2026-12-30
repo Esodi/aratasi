@@ -714,8 +714,18 @@ BLI_NOINLINE static void update_generic_attribute_mesh(const Object &object,
   const OffsetIndices<int> faces = mesh.faces();
   const Span<int> corner_verts = mesh.corner_verts();
   const bke::AttributeAccessor attributes = orig_mesh_data.attributes;
-  const bke::GAttributeReader attr = attributes.lookup(name);
+  bke::GAttributeReader attr = attributes.lookup(name);
+  if (!attr && name == "rest_position") {
+    /* Only the evaluated mesh has this attribute. It is a copy of the original positions. */
+    attr = attributes.lookup("position");
+  }
   if (!attr || attr.domain == bke::AttrDomain::Edge) {
+    /* A material can ask for an attribute the mesh does not have or cannot draw. The callers need a
+     * buffer for every attribute, so give it zeros, like the other PBVH types do. */
+    ensure_vbos_allocated_mesh(
+        object, attribute_format(orig_mesh_data, name, bke::AttrType::Float3), node_mask, vbos);
+    node_mask.foreach_index([&](const int i) { vbos[i]->data<float3>().fill(float3(0.0f)); },
+                            exec_mode::grain_size(1));
     return;
   }
   const bke::AttrType data_type = bke::cpp_type_to_attribute_type(attr.varray.type());
@@ -1093,11 +1103,7 @@ BLI_NOINLINE static void update_generic_attribute_bmesh(const Object &object,
   const Span<bke::pbvh::BMeshNode> nodes = pbvh.nodes<bke::pbvh::BMeshNode>();
   const BMesh &bm = *object.runtime->sculpt_session->bm;
   const BMDataLayerLookup attr = BM_data_layer_lookup(bm, name);
-  if (attr.domain == bke::AttrDomain::Edge) {
-    return;
-  }
-
-  if (!attr) {
+  if (!attr || attr.domain == bke::AttrDomain::Edge) {
     ensure_vbos_allocated_bmesh(
         object, attribute_format(orig_mesh_data, name, bke::AttrType::Float3), node_mask, vbos);
     node_mask.foreach_index([&](const int i) { vbos[i]->data<float3>().fill(float3(0.0f)); },
