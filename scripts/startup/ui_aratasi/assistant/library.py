@@ -178,11 +178,14 @@ def here(thing):
 
 
 def _ask(url, most):
-    if urllib.parse.urlsplit(url).scheme != "https" or urllib.parse.urlsplit(url).hostname not in _FROM:
+    def ours(address):
+        parts = urllib.parse.urlsplit(address)
+        return parts.scheme == "https" and parts.hostname in _FROM
+    if not ours(url):
         raise ToolError("the library named an address that is not its own")
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=_AGENT), timeout=30) as reply:
-            if urllib.parse.urlsplit(reply.url).hostname not in _FROM:
+            if not ours(reply.url):
                 raise ToolError("the library sent us to another address")
             data = reply.read(most + 1)
     except (urllib.error.URLError, TimeoutError, OSError) as ex:

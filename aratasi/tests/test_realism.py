@@ -5,6 +5,7 @@ What is made looks real by default: the style of a request, who looks at the wor
 """
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -408,6 +409,41 @@ def with_a_credit():
         library._ask, library._kept, library._files_of, thing.file = ask, kept, files_of, file
 
 
-for function in (styles, who_looks, measured, in_the_check, not_twice, in_course, finished_picture, finding, told, coming_along, fetching, with_a_credit):
+def only_from_them():
+    """Nothing comes from another address, also not by a detour, and nothing comes unencrypted."""
+    import urllib.request
+    from ui_aratasi.assistant import library
+
+    class Reply(io.BytesIO):
+        url = ""
+    opened, real = [], urllib.request.urlopen
+
+    def stand_in(request, timeout=None):
+        opened.append(request.full_url)
+        reply = Reply(b"data")
+        reply.url = Reply.url or request.full_url
+        return reply
+    urllib.request.urlopen = stand_in
+    try:
+        check("their own address is asked", library._ask("https://ambientcg.com/a", 10) == b"data" and len(opened) == 1, opened)
+        for title, first, then in (("another address", "https://example.com/a", ""), ("an address that only looks like theirs", "https://ambientcg.com.example.com/a", ""),
+                                   ("an unencrypted one", "http://ambientcg.com/a", ""), ("a file of this computer", "file:///C:/a", ""), ("a detour to another", "https://ambientcg.com/a", "https://example.com/a"),
+                                   ("a detour without encryption", "https://ambientcg.com/a", "http://ambientcg.com/a")):
+            Reply.url, count = then, len(opened)
+            try:
+                refused = library._ask(first, 10) is None
+            except library.ToolError:
+                refused = True
+            check("refused: " + title, refused and (len(opened) == count or then), opened[count:])
+        Reply.url = ""
+        try:
+            check("no more than was said", library._ask("https://ambientcg.com/a", 3) is None)
+        except library.ToolError as ex:
+            check("no more than was said", "larger" in str(ex), str(ex))
+    finally:
+        urllib.request.urlopen = real
+
+
+for function in (styles, who_looks, measured, in_the_check, not_twice, in_course, finished_picture, finding, told, coming_along, fetching, only_from_them, with_a_credit):
     section(function)
 common.finish()
