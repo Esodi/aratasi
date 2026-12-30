@@ -3,6 +3,7 @@ for: things that break or explode, magic, energy, fireworks, vanishing, titles, 
 stage: ANIMATE
 words: effect, vfx, shatter, smash, break apart, breaks, explode, explosion, blow up, blast, bomb, sparks, firework, confetti, magic, spell, wizard, laser, beam, lightning bolt, energy, force field, shield, portal, teleport, aura, hologram, dissolve, disintegrate, vanish, disappear, appear out of, glow, title, subtitle, caption, credits, fade in, fade out, black and white, old film, cinematic, film grain, vignette
 here: break, burst, crash, smoke, dust, flash
+tools: effect
 ---
 Two tools: effect for what happens in the scene, picture_effect for what is done to the finished picture. Never build pieces, flames, beams
 or letters for a title by hand.

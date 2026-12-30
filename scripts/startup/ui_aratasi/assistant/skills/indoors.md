@@ -1,6 +1,7 @@
 title: Rooms, houses and furniture
 for: indoor scenes, furniture, buildings, streets and towns
 words: room, indoor, inside, interior, kitchen, bedroom, living room, bathroom, office, classroom, studio flat, apartment, house, home, cottage, cabin, building, tower, skyscraper, city, town, street, village, furniture, chair, table, desk, sofa, couch, bed, shelf, bookshelf, cabinet, wardrobe, lamp, curtain, rug, carpet, window, door, stairs, fence, wall, shop, cafe, restaurant
+tools: furnish
 ---
 furnish makes these ready, at real size and with rounded edges, wood grain and cloth. Use it first; build by hand only what it does not have.
 

@@ -230,7 +230,7 @@ def the_skills():
     check("a logo on a bottle brings the guide for labels along", "textures" in fits("put our logo on the bottle"), fits("put our logo on the bottle"))
     check("the general guide for building comes with a chair", "modeling" in fits("make a simple wooden chair"), fits("make a simple wooden chair"))
     long = "Make a short film of a woman in a small room who walks to a chair, sits down, smiles and says: Good evening."
-    check("a request of many trades gets a guide for each", set(fits(long)) == {"animating", "indoors", "filming"}, fits(long))
+    check("a request of many trades gets a guide for each", set(fits(long)) == {"animating", "indoors", "directing"}, fits(long))
     check("and is told of the others", set(skills.besides(long, 'MODEL')) >= {"people", "closeups", "sound"}, skills.besides(long, 'MODEL'))
     check("a small one is told of none", not skills.besides("make this drum rusty and dirty", 'MODEL'), skills.besides("make this drum rusty and dirty", 'MODEL'))
     check("moving a thing is no film", "animating" not in fits("move the chair a little to the left"), fits("move the chair a little to the left"))

@@ -1,6 +1,7 @@
 title: Landscapes and outdoor scenes
 for: land, plants, sky, weather and anything that happens outdoors
 words: landscape, environment, outdoor, outside, terrain, hill, mountain, valley, canyon, desert, dune, island, beach, coast, sea, ocean, lake, river, forest, wood in, jungle, meadow, field, garden, park, farm, village, countryside, road, tree, grass, flower, bush, palm, cactus, rock, boulder, sky, cloud, fog, mist, sunset, sunrise, snowy, wilderness, world
+tools: landscape, grow
 ---
 The land is hundreds of metres wide and everything on it keeps its real size: a door is 2 m, an oak 9 m, a road 5 m.
 

@@ -2,6 +2,7 @@ title: Lighting and pictures
 for: light, camera, mood and the finished picture
 stage: LIGHT
 words: light, lamp, shadow, sun, evening, night, morning, mood, camera, angle, render, picture, photo, background, blur, brighter, darker, candle, neon, moonlight, silhouette, spotlight, lightning, police, flicker, day passes, time-lapse, timelapse
+tools: set_lighting
 ---
 Light in this order, looking after each step:
 1. set_lighting as a base: SOFT, WINDOW or EVENING indoors. Outdoors DAY, MORNING, SUNSET, NIGHT or OVERCAST, which is sky and sun in

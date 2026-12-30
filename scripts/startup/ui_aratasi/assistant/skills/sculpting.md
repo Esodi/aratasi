@@ -2,6 +2,7 @@ title: Sculpting
 for: organic forms such as faces, animals, bodies, rocks and cloth folds
 stage: SCULPT
 words: sculpt, clay, face, head, creature, animal, monster, statue, rock, stone, organic, nose, body, muscle, wrinkle, bust, dragon
+tools: sculpt
 ---
 From large to small. Do not add detail before the big form reads well from the side.
 

@@ -3,6 +3,7 @@ for: people who talk, narrators, sound effects, background music
 stage: ANIMATE
 words: sound, audio, noise, voice, voiceover, voice-over, speech, speak, talk, says, saying, dialog, dialogue, conversation, narrat, tts, text to speech, music, soundtrack, song, melody, tune, score, footstep, loud, quiet, hear, listen, sing, whisper, shout
 here: say, tell, step, crash, rain, thunder, volume
+tools: speak, add_music, add_sound
 ---
 Three tools: speak for everything that is said, add_sound for what is heard, add_music for the music. They balance themselves: speech in
 front, then effects, music, surroundings. Change volume only when asked.

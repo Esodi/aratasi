@@ -669,10 +669,10 @@ def _wanted_movement(args, before):
 
 # Steps that are about the things they name and no others. The rest may rightly change whatever they like.
 _ABOUT_ONE = {"repeat", "add_object", "create_mesh", "create_surface", "update_object", "place", "add_modifier", "delete_objects", "set_material", "use_textures", "weather", "add_label", "bake_textures",
-              "add_light", "animate", "move_vertices", "sculpt", "follow_model", "name_part", "set_render"}
+              "add_light", "animate", "move_vertices", "edit_part", "sculpt", "follow_model", "name_part", "set_render"}
 MAKES = {"add_object", "create_mesh", "create_surface"}
 # Steps whose whole point is a change that can be measured.
-_MUST_CHANGE = {"move_vertices"}
+_MUST_CHANGE = {"move_vertices", "edit_part"}
 
 
 class Watch:

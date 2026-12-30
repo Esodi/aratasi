@@ -1,6 +1,7 @@
 title: People
 for: men, women, faces, skin, hair and everything that makes a person believable
 words: face, portrait, likeness, photo, selfie, look like, man, men, woman, women, person, people, human, boy, girl, skin, hair, beard, eyebrow, eyelash, pimple, freckle, wrinkle, warrior, soldier, king, queen, old man, character
+tools: add_person, add_skin
 ---
 Work like a team, one trade after the other. Finish each before the next, and look closely after each.
 

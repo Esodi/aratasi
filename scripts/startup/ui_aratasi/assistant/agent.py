@@ -21,7 +21,7 @@ import bpy
 
 from .. import desk, state
 from .. import stages
-from . import adapt, attach, checkpoints, feedback, plan, providers, tools, verify, views
+from . import adapt, attach, checkpoints, feedback, plan, providers, skills, tools, verify, views
 from .base import brushed, in_viewport
 
 MAX_STEPS = 300  # Model calls for one request: detailed modelling takes many.
@@ -70,8 +70,8 @@ calculate. Any number you give may be a formula written as text, such as "0.45/2
 - Exact shapes: create_surface from a profile or formulas. Exact positions: place. Exact sizes: size in metres.
 - A small request ("a bit wider", "slightly rounder", "a touch lower") means an exact change to only that part. \
 Measure it (for a material, read it with edit_nodes and adjust that one; set_material would replace it); change it \
-by a stated amount (a little is about 5 to 10 percent) with update_object's move_by, rotate_by or scale_by, or \
-select_mesh then move_vertices with a falloff; leave everything else exactly as it was; measure again; look closely \
+by a stated amount (a little is about 5 to 10 percent) with update_object's move_by, rotate_by or scale_by for a whole \
+thing, or edit_part for a region of one; leave everything else exactly as it was; measure again; look closely \
 with around and width; and tell the person the old and new numbers so they can ask for more or less. If they say \
 more, less or back, work from those numbers. If the words could mean different parts or directions, ask.
 
@@ -102,7 +102,8 @@ Names: @name in a request is something the person points at; a note after the re
 that. Use the names things have in the scene when you talk about them, and give what you make plain names, so that the \
 person can point at it.
 
-Skills are short guides on doing one kind of work well. The ones that fit are sent along with a request: follow them. \
+Skills are short guides on doing one kind of work well. The ones that fit are sent along with a request or with the answer of a tool: follow them. \
+So is the way experts go about that kind of request from beginning to end: keep to its order. \
 Others can be read with read_skill:
 {skills}
 
@@ -150,7 +151,9 @@ class Session:
         self.checkpoint = ""
         self.question = None  # Checked arguments of the call awaiting a yes or no.
         self.desk = desk.Desk()
-        self.skills = set()  # The guides this conversation has been given.
+        self.skills = set()  # The guides and ways this conversation has been given.
+        self._guides = 0  # How many of them came with a tool, for this request.
+        self.most_guides = skills.AT_HAND
         self._change = 0  # Which change of all assistants its own last one was.
         self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken, mark of the state after it).
         self.mark_before = ""  # The mark of the state before the request.
@@ -211,6 +214,7 @@ class Session:
         self._tries = {}
         self._warned = False
         self._request_text = text
+        self._guides = 0
         self.undo_steps, self.whole = [], True
         if self.taken:
             note += "\n(The person took back everything you changed for the request before this one. The scene is as it was before that.)"
@@ -590,11 +594,24 @@ class Session:
             self._tries = {}  # Something is different now, so what failed may work.
             self._succeeded += 1
             self.log += [("action", "Not as expected: " + text) for text in self.desk.last[:3]]
-        text = self._again(call, text, failed)
+        text = self._again(call, text, failed) + ("" if failed else self._guide(call.name, arguments))
         if image and not self.provider.sees_images:
             text, image = "rendered, but this model cannot look at pictures; rely on check_scene", None
         self.results.append(providers.Result(call, text, image_png=image, is_error=failed))
         return True
+
+    def _guide(self, tool, arguments):
+        """The guide for a tool that is taken up for the first time, to go with its answer: nobody has to think of looking it up."""
+        if tool == "read_skill":
+            self.skills.add(arguments.get("skill", ""))
+            return ""
+        skill = skills.at_hand(tool, arguments, self._request_text, self.skills) if self._guides < self.most_guides else None
+        if skill is None:
+            return ""
+        self._guides += 1
+        self.skills.add(skill.key)
+        self.log.append(("action", "Working by the guide for " + skill.title.lower()))
+        return "\n\n(How experts do this, for what you do next with it:)\n<skill name=\"{:s}\">\n{:s}\n</skill>".format(skill.key, skill.text)
 
     def _seen(self):
         """Remember what the person had done up to now."""

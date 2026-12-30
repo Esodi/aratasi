@@ -356,6 +356,8 @@ def send(text):
         current.start_over(make_provider())
     notes = [style.note(text)]
     fitting = skills.choose(text, _stage(), current.skills)
+    way, new_ways = ways.note(text, current.skills, there=any(obj.type not in {'CAMERA', 'LIGHT', 'EMPTY'} for obj in bpy.context.scene.objects))
+    current.most_guides = 2 if chosen() == 'ollama' else skills.AT_HAND
     if style.of(text) == 'REALISTIC':
         notes += [words for words in (library.note(text),) if words]
     pointing = files.note(text)
@@ -371,9 +373,11 @@ def send(text):
     others = skills.besides(text, _stage(), current.skills)
     if others:
         notes.append("(There are guides for other parts of this too: {:s}. Read each with read_skill before you begin that part.)".format(", ".join(others)))
+    if way:
+        notes.append(way)
     notes += ["<skill name=\"{:s}\">\n{:s}\n</skill>".format(skill.key, skill.text) for skill in fitting]
     if current.ask(text, note="\n".join(notes)):
-        current.skills.update(skill.key for skill in fitting)
+        current.skills.update([skill.key for skill in fitting] + new_ways)
         if fitting:
             current.log.append(("action", "Working by the guide for {:s}".format(
                 " and ".join(", ".join(skill.title.lower() for skill in fitting).rsplit(", ", 1)))))

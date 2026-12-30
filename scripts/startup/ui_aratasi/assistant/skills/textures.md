@@ -2,6 +2,7 @@ title: Textures, age and labels
 for: rust, dirt, moss, snow and wear on things, labels and writing, texture pictures from files, baking for games
 stage: PAINT
 words: texture, textures, rust, rusty, worn, worn out, old, dirty, dirt, dusty, dust, moss, mossy, scratched, scratch, scratches, cracked, cracks, stain, stains, stained, soot, wet, snowy, covered in snow, weathered, aged, abandoned, neglected, ruined, label, sticker, logo, sign, decal, lettering, bake, baking, normal map, game
+tools: weather, add_label, bake_textures
 ---
 The person's own pictures: use_textures with all pictures of the set, or their folder, and size, the width in reality of what the
 picture shows (a piece of brick wall 1 to 2 m, wood 0.5 to 1 m, cloth 0.2 to 0.5 m). Never build this from nodes by hand.

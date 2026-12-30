@@ -424,6 +424,7 @@ def every_tool():
         ("use_textures", {"names": ["Tube"], "files": ["wall_diff.png"], "size": 0.5}),
         ("weather", {"names": ["Tube"], "kind": "RUST"}),
         ("find_in_library", {"words": "oak planks", "kind": "SURFACE"}),
+        ("edit_part", {"name": "Tube", "do": "PUSH", "facing": "+X", "amount": 0.01}),
         ("add_label", {"name": "Tube", "text": "Hi", "width": 0.2}),
         ("bake_textures", {"names": ["Tube"], "size": 256}),
         ("add_sound", {"kind": "KNOCK", "first_frame": 5}),

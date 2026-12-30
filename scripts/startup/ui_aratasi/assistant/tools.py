@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -529,6 +529,19 @@ TOOLS = [
          "name": _OBJECT, "indices": _list(_INTEGER), "by": _THREE, "scale": _THREE,
          "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "along_normals": _NUMBER, "pivot": _THREE,
          "to": _POINTS, "falloff": _NUMBER, "expect": _EXPECT}, ["name"])},
+    {"name": "edit_part", "description": (
+        "One exact change to one region of a finished shape and to nothing else: the first choice when the person wants something altered. Say where: part, near with radius, box_min and box_max, "
+        "facing, piece (true, with near: the loose piece there), indices, selected or all; conditions combine. Then what to do. MOVE (by), RESIZE (size of the region in metres, 0 leaves a side, or "
+        "scale), TURN (rotate), PUSH (amount along the surface's own direction, below 0 inwards), STRETCH (longer without distortion: axis, amount or the wanted size, at = where it is drawn "
+        "apart, a place in a long even part; side MIN moves the lower end), FLATTEN, SMOOTH (strength, times), EXTRUDE (amount), INSET (amount, depth), ROUND (sharp edges there, amount, "
+        "segments), CREASE (strength), LINE (a new line of edges at axis, at), DELETE, FILL (closes openings), DETACH (new_name). soft (metres) lets the surface around go along, measured along the "
+        "surface; mirror does the same on the other side. What would tear or turn the shape over is refused, and it says that all else is where it was."),
+     "parameters": _object({
+         "name": _OBJECT, "do": _choice(*surgery.WHAT), "part": _TEXT, "near": _THREE, "radius": _NUMBER, "box_min": _THREE, "box_max": _THREE, "facing": _choice("+X", "-X", "+Y", "-Y", "+Z", "-Z"),
+         "angle": _NUMBER, "piece": {"type": "boolean"}, "indices": _list(_INTEGER), "selected": {"type": "boolean"}, "all": {"type": "boolean"}, "by": _THREE, "size": _THREE, "scale": _THREE,
+         "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "pivot": _THREE, "amount": _NUMBER, "axis": _choice('X', 'Y', 'Z'), "at": _NUMBER, "to": _NUMBER, "side": _choice('MIN', 'MAX'),
+         "soft": _NUMBER, "mirror": {"type": "boolean"}, "strength": _NUMBER, "times": _INTEGER, "segments": _INTEGER, "depth": _NUMBER, "sharper_than": _NUMBER, "new_name": _TEXT,
+         "all_copies": {"type": "boolean"}, "expect": _EXPECT}, ["name", "do"])},
     {"name": "sculpt", "description": (
         "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
         "travels through them. radius is in metres, strength 0 to 1, invert carves instead of building. Grab, Snake "
@@ -585,7 +598,7 @@ TOOLS = [
      "parameters": _object({"file": _TEXT}, ["file"])},
     {"name": "read_skill", "description": (
         "Read a short guide on doing one kind of work well. Do so before work of that kind if it was not sent to you."),
-     "parameters": _object({"skill": _choice(*skills.known())}, ["skill"])},
+     "parameters": _object({"skill": _choice(*skills.known(), *ways.keys())}, ["skill"])},
     {"name": "undo", "description": "Take back your own last changes in this request, one step per change.",
      "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
@@ -1482,13 +1495,13 @@ _RUN = {
         args["command"], args.get("arguments") or {}, args.get("object", ""), args.get("mode", "")),
     "get_settings": lambda args: commands.get_settings(args["path"]),
     "set_settings": lambda args: commands.set_settings(args["changes"]),
-    "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
+    "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices, "edit_part": surgery.edit_part,
     "combine": meshes.combine, "repeat": repeating.repeat, "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes, "paint": painting.paint, "draw": painting.draw,
     "measure": precision.measure, "calculate": precision.calculate, "place": alive.with_layers(_with_skeleton(precision.place)),
     "create_surface": precision.create_surface,
     "compare_model": originals.compare_model, "follow_model": originals.follow_model,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
-    "read_skill": lambda args: skills.read(args["skill"]),
+    "read_skill": lambda args: skills.read(args["skill"]) or ways.read(args["skill"]),
     # The conversation counts its own steps and takes them back: see agent.Session.
     "undo": lambda _args: "nothing to take back",
 }
@@ -1637,7 +1650,7 @@ def _instead(wanted, before):
 
 
 # Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
-_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part"}
+_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "edit_part", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part"}
 
 
 def execute(name, arguments):
@@ -1801,7 +1814,7 @@ def describe(name, arguments, exact=False):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Looking up a command: " + one_line(args.get("command", "")),
         "get_settings": "Reading " + (one_line(args.get("path", "")) if exact else _spoken_paths([one_line(args.get("path", ""))]) or "settings"), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "plan": "Planning the measures", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {
@@ -1811,7 +1824,7 @@ def describe(name, arguments, exact=False):
         "landscape": "Shaping the land", "grow": "Growing " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "plants"),
         "furnish": "Making " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "furniture"),
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
-        "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
+        "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", "")).removeprefix(ways.PREFIX).replace("_", " ")),
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
     if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect", "real_film"}:
         names = args.get("names", [])

@@ -2,6 +2,7 @@ title: Materials
 for: colour and surface, such as wood, metal, glass, stone and cloth
 stage: PAINT
 words: material, paint, looks like, look like, colour, color, texture, wood, metal, glass, gold, copper, silver, plastic, leather, fabric, shiny, matte, marble, brick, transparent, stripe, glow, glowing
+tools: set_material
 ---
 Start with set_material and one of its ready-made materials. Refine it with edit_nodes on the Principled BSDF.
 
