@@ -43,13 +43,24 @@ package() {
     bash "$here/package_mac.sh" "$work/install" "$work/out"
 }
 
-check() {  # Open the disk image and run what is in it, without a window.
+check() {  # Open the disk image and run what is in it, without a window and with one.
     mount=$(mktemp -d)
     copy=$(mktemp -d)
     hdiutil attach "$work"/out/*.dmg -mountpoint "$mount" -nobrowse -quiet
     cp -R "$mount/aratasi.app" "$copy/"
     hdiutil detach "$mount" -quiet
     "$copy/aratasi.app/Contents/MacOS/aratasi" --background --factory-startup --python-exit-code 1 --python "$here/smoke.py"
+    mkdir -p "$work/shots"
+    "$copy/aratasi.app/Contents/MacOS/aratasi" --window-geometry 0 0 1600 1000 --factory-startup --python-exit-code 1 \
+        --python "$here/window.py" -- "$work/shots/mac" > "$copy/window.log" 2>&1 &
+    program=$!
+    for _ in $(seq 60); do  # A Mac has no "timeout".
+        kill -0 $program 2> /dev/null || break
+        sleep 2
+    done
+    kill $program 2> /dev/null && echo "it did not end by itself"
+    cat "$copy/window.log"
+    grep -q "^window drawn" "$copy/window.log"
     rm -rf "$copy"
 }
 

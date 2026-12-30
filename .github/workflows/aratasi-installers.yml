@@ -253,6 +253,13 @@ jobs:
       - name: Open the disk image and run it
         run: bash src/aratasi/tools/installer/build_mac.sh check
 
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-macos
+          path: shots/*
+          retention-days: 14
+
   # Only from a tag, and only a draft: nobody sees it until a person publishes it on the Releases page. The Mac is not waited for.
   release:
     name: Draft of the release
