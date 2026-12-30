@@ -23,6 +23,7 @@ from mathutils.kdtree import KDTree
 
 from .. import stages
 from ..weave import Weave
+from . import human
 from .base import ToolError, one_line
 
 TAG = "aratasi_skeleton"  # On the skeleton: the name of its figure.
@@ -102,8 +103,8 @@ def _joints(marks, height):
         bone("hand." + side, there(wrist), there(knuckles), "forearm." + side)
         bone("fingers." + side, there(knuckles), there(tip), "hand." + side)
         ankle, toe = at["ankle"], at["tip of the big toe"]
-        hip = Vector((0.092 * k, 0.014 * k, 0.522 * height))
-        knee = Vector((at["knee"].x, -0.006 * k, at["knee"].z))
+        hip = at.get("hip") or Vector((0.092 * k, 0.014 * k, 0.522 * height))  # Figures of 1.1 and before do not tell it.
+        knee = Vector((at["knee"].x, at["knee"].y + 0.052 * k if "hip" in at else -0.006 * k, at["knee"].z))
         ball = Vector((ankle.x, ankle.y + (toe.y - ankle.y) * 0.62, 0.02 * k))
         bone("thigh." + side, there(hip), there(knee), "hips")
         bone("shin." + side, there(knee), there(ankle), "thigh." + side)
@@ -123,7 +124,9 @@ def _set_knees(rig):
         def off(angle, bend=bend, rest=rest):
             bend.pole_angle = math.remainder(angle, math.tau)
             bpy.context.view_layer.update()
-            return sum(bone.matrix.to_quaternion().rotation_difference(want).angle for bone, want in rest)
+            # The same turn can be told as 1 or as 359 degrees.
+            turned = [bone.matrix.to_quaternion().rotation_difference(want).angle % math.tau for bone, want in rest]
+            return sum(min(turn, math.tau - turn) for turn in turned)
         best = min((math.radians(a) for a in range(-180, 180, 30)), key=off)
         step = math.radians(15)
         while step > 1e-5:
@@ -206,6 +209,8 @@ def _weights(obj):
 
 def _coarse(figure, rig, height):
     """A coarse copy of the skin that knows which bone moves which point. The caller removes it."""
+    if figure.get(human.NET) == len(figure.data.vertices):
+        return _painted(figure)
     low = figure.copy()
     low.data = figure.data.copy()
     low.modifiers.clear()
@@ -260,6 +265,22 @@ def _coarse(figure, rig, height):
         for value in np.unique(rounded):
             if value > 0.002:
                 group.add(np.nonzero(rounded == value)[0].tolist(), float(value), 'REPLACE')
+    return low
+
+
+def _painted(figure):
+    """The same from the net the figure was made with: its points come first in the finer skin, and how bones hold them was painted by hand."""
+    net = human.pack()
+    data = bpy.data.meshes.new(figure.name + " net")
+    data.from_pydata(_points(figure.data)[:net.skin], [], net.faces)
+    low = bpy.data.objects.new(figure.name + " net", data)
+    low.matrix_world = figure.matrix_world.copy()
+    bpy.context.scene.collection.objects.link(low)
+    for name, shares in human.weights().items():
+        group = low.vertex_groups.new(name=name)
+        rounded = np.round(shares, 2)
+        for value in np.unique(rounded[rounded > 0.004]):
+            group.add(np.flatnonzero(rounded == value).tolist(), float(value), 'REPLACE')
     return low
 
 

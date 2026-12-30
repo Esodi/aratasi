@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -82,11 +82,14 @@ TOOLS = [
          "values": _EXPECT, "remove": _NAMES, "start_over": {"type": "boolean"}})},
     {"name": "add_person", "description": (
         "Make a human figure at anatomical measures to begin from: an adult with face, hands and feet, as one closed skin, and eyes. "
-        "Always use it for people instead of building a body from simple shapes. It is a neutral mannequin without hair or clothes and "
+        "Always use it for people instead of building a body from simple shapes. Say how old the person is and, if it matters, where their "
+        "family comes from: bones, features and skin folds follow from that, and every face is another one. It is a neutral mannequin without hair or clothes and "
         "answers with landmarks (eyes, tip of the nose, elbow and so on) as points to work at. Then sculpt what makes the person "
         "particular, dress it, and use add_skin and add_hair."),
      "parameters": _object({
          "name": _TEXT, "kind": _choice("MAN", "WOMAN"), "build": _choice("SLIM", "AVERAGE", "MUSCULAR", "HEAVY"), "height": _NUMBER,
+         "age": {"type": "integer", "description": "From 18 to 100 years; 30 if left out. Face and body age with it"},
+         "origin": _choice(*human.ORIGINS), "face": {"type": "integer", "description": "Any number: each is another face. Left out, it follows from the name"},
          "location": _VECTOR, "eye_color": _COLOR, "skin_color": _COLOR}, ["kind"])},
     {"name": "shape_face", "description": (
         "Change the face of a figure from add_person. FROM_PHOTO gives it the proportions of a face in a photograph the person attached: look at it with view REFERENCE and "

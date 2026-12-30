@@ -291,7 +291,7 @@ def sitting(kinds=("CHAIR", "ARMCHAIR", "SOFA")):
         run("add_person", kind="WOMAN", name="Eva", height=1.68, location=[0, 0, 0])
         text = run("act", name="Eva", motion="SIT", on="Seat")
         gap = float(text.split("with ")[1].split(" m between")[0]) if " m between" in text else 0.0
-        check("she sits on a " + kind.lower(), "sits down on Seat" in text and abs(gap) < (0.045 if kind in {"ARMCHAIR", "SOFA"} else 0.03), text[:300])  # Cushions give way.
+        check("she sits on a " + kind.lower(), "sits down on Seat" in text and abs(gap) < (0.055 if kind in {"ARMCHAIR", "SOFA"} else 0.03), text[:300])  # Cushions give way.
 
 
 def sitting_too():

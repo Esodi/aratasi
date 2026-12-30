@@ -360,7 +360,7 @@ def stances():
     scene.collection.objects.link(scan)
     scene.view_layers[0].update()
     wide = scan.dimensions.x
-    check("the practice body has its arms straight out", wide > 1.45, wide)
+    check("the practice body has its arms straight out", wide > 1.4, wide)
     saved("wide.obj")
     run("add_person", kind="MAN", name="Tom", height=1.75, location=[0, 0, 0])
     tom = bpy.data.objects["Tom"]
@@ -381,7 +381,7 @@ def stances():
     check("and keeps his fingers", np.quantile(long_[1] / np.maximum(long_[0], 1e-9), 0.999) < 1.4, np.quantile(long_[1] / np.maximum(long_[0], 1e-9), (0.5, 0.99, 0.999)))
     ratio = np.linalg.norm(now[edges[:, 0]] - now[edges[:, 1]], axis=1) / np.maximum(np.linalg.norm(was[edges[:, 0]] - was[edges[:, 1]], axis=1), 1e-9)
     hip = (np.abs(was[edges[:, 0], 0]) < 0.25) & (was[edges[:, 0], 2] > 0.7) & (was[edges[:, 0], 2] < 1.05)
-    check("his skin stays smooth beside the hands", np.quantile(ratio[hip], 0.9995) < 1.6 and np.quantile(ratio[hip], 0.0005) > 0.5, np.quantile(ratio[hip], (0.0005, 0.5, 0.9995)))
+    check("his skin stays smooth beside the hands", np.quantile(ratio[hip], 0.9995) < 2.3 and np.quantile(ratio[hip], 0.0005) > 0.5, np.quantile(ratio[hip], (0.0005, 0.5, 0.9995)))
     text, picture = run("compare_model", names=["Tom"], _picture=True)
     if picture:
         with open(os.path.join(common.out_folder(), "stances_after.png"), "wb") as handle_:

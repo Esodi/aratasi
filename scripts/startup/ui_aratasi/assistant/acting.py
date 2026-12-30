@@ -895,6 +895,8 @@ def _sit(figure, args):
     middle_ = dict(lap, spine=(20, 0, 0), chest=(10, 0, 0), head=(-22, 0, 0))
     joints = _bends(figure, frames, [(0, {}), (0.5 * seconds, middle_), (seconds, lap)])
 
+    trunk = _of_trunk(skeleton.body(figure.rig))
+
     def settle(height):
         hips = []
         for d in down:
@@ -905,7 +907,7 @@ def _sit(figure, args):
             hips.append(Matrix.Translation(at) @ turn_.to_matrix().to_4x4() @ Matrix.Translation(-figure.rest["hips"]))
         steps = {side: [figure.now["step." + side]] * len(frames) for side in SIDES}
         _keep(figure, frames, hips, steps, None, joints)
-        return _lowest_seat(figure.rig, int(frames[-1]), front, ahead, back)
+        return _lowest_seat(figure.rig, int(frames[-1]), front, ahead, back, trunk)
     # How thick the body is below its hip joints is measured, not assumed.
     for _ in range(3):
         gap = settle(sitting) - front.z
@@ -941,8 +943,16 @@ def _skin_at(rig, frame):
     return points.reshape(-1, 3) @ into[:3, :3].T + into[:3, 3]
 
 
-def _lowest_seat(rig, frame, front, ahead, back):
+def _of_trunk(figure):
+    """Which points of the skin belong to the trunk and the thighs: those that somebody sits on, not hands that hang beside a seat."""
+    groups = {group.index for group in figure.vertex_groups if group.name.partition(".")[0] in {"hips", "spine", "chest", "thigh"}}
+    return np.fromiter((sum(held.weight for held in vertex.groups if held.group in groups) > 0.5 for vertex in figure.data.vertices), bool, len(figure.data.vertices))
+
+
+def _lowest_seat(rig, frame, front, ahead, back, trunk):
     points = _skin_at(rig, frame)
+    if len(points) == len(trunk) and trunk.any():
+        points = points[trunk]
     along = (points[:, 0] - front.x) * ahead.x + (points[:, 1] - front.y) * ahead.y
     over = points[(along < -0.02) & (along > -back - 0.2) & (points[:, 2] > front.z - 0.25)]
     return float(over[:, 2].min()) if len(over) else front.z

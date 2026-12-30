@@ -7,15 +7,15 @@ Work like a team, one trade after the other. Finish each before the next, and lo
 
 1. Plan (planner). Who is it: age, build, height, hair, mark of life? Write it down with plan: size [0, 0, height], since only the
    height is chosen, and under details every small thing you will make: hairline, stubble, moles, a pimple, folds beside the mouth, nails, seams of the clothes.
-2. Figure (anatomist). add_person with kind, build and height. Never build a body from balls and boxes. Keep the landmarks it answers with.
+2. Figure (anatomist). add_person with kind, build, height, age and origin; another number for face is another person. Never build one
+   from balls and boxes. Keep the landmarks it answers with. Try two or three faces.
    With a 3D model of a body: follow_model right after add_person, before all else.
 3. Likeness (sculptor). shape_face changes the face, before hair and movement. With a photo: look, view REFERENCE, region close
-   round the face, again closer for eyes and for nose and mouth; read places off the rulers; FROM_PHOTO; correct what it calls off;
-   then a photo from the side. Without one: CHANGE with 3 to 6 parts, 2 to 6 mm each (JAW_WIDTH, NOSE_LENGTH, EYES_APART). Never the
-   plain face twice in a scene. It is alike, not a portrait: say so. Somebody real is always an adult, dressed, and never shown at
-   what they did not do as if it were true. Then sculpt at the landmarks: Draw 0.2 for folds, Crease Sharp for lines; radius for a
-   nose 0.015, a lid 0.004, a fold 0.003; symmetry off at the end, for no face is even.
-4. Skin (skin artist). add_skin with the skin's colour (light #E0B090, medium #B87A55, brown #8A5A3C, dark #4A2E20). Redness 0.3 to 0.5;
+   round the face, closer for eyes, nose and mouth; read places off the rulers; FROM_PHOTO; correct what it calls off;
+   then a photo from the side. Without one: CHANGE with 1 to 4 parts, 2 to 4 mm each (JAW_WIDTH, NOSE_LENGTH, EYES_APART). It is alike,
+   not a portrait: say so. Somebody real is always an adult, dressed, and never shown at what they did not do as if it were true. Then
+   sculpt at the landmarks what only this person has: a scar, a broken nose. Radius for a nose 0.015, a lid 0.004, a fold 0.003.
+4. Skin (skin artist). add_skin draws folds and lines as at the age; wrinkles changes how many. Give the skin's colour (light #E0B090, medium #B87A55, brown #8A5A3C, dark #4A2E20). Redness 0.3 to 0.5;
    oiliness 0.3, more on a forehead. Then single marks at points of the skin, all different in size: one or two pimples (0.002 to 0.004)
    on cheek, chin or forehead, a mole or two, freckles with count and spread if they suit. Not in rows, not mirrored.
 5. Hair (groomer). add_hair one kind after the other: SCALP, EYEBROWS, LASHES, then STUBBLE or BEARD, then BODY for bare arms and legs.

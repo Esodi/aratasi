@@ -89,8 +89,8 @@ class _Skin:
         return BVHTree.FromPolygons(self.points[known].tolist(), [part.tolist() for part in np.split(where, cuts)])
 
 
-def _seen(tree, centre, ball, across, angles):
-    """Which places of the ball are not covered: a table of places across and angles up."""
+def _seen(tree, centre, ball, across, angles, reach=0.7):
+    """Which places of the ball are not covered by skin nearer than ``reach`` balls: a table of places across and angles up."""
     found = np.zeros((len(across), len(angles)), bool)
     for i, x in enumerate(across):
         if abs(x) > ball * 0.985:
@@ -98,7 +98,7 @@ def _seen(tree, centre, ball, across, angles):
         out = math.sqrt(ball * ball - x * x)
         for j, angle in enumerate(angles):
             way = Vector((0.0, -math.cos(angle), math.sin(angle)))
-            found[i, j] = tree.ray_cast(centre + Vector((x, 0, 0)) + way * (out + ball * 0.004), way, ball * 0.7)[0] is None
+            found[i, j] = tree.ray_cast(centre + Vector((x, 0, 0)) + way * (out + ball * 0.004), way, ball * reach)[0] is None
     return found
 
 
@@ -108,15 +108,24 @@ def _opening(tree, centre, ball):
     angles = np.radians(np.arange(48, -49, -1.0))
     seen = _seen(tree, centre, ball, across, angles)
     top, low = np.full(len(across), np.nan), np.full(len(across), np.nan)
-    for i, row in enumerate(seen):
-        open_ = np.flatnonzero(row)
-        if not len(open_):
-            continue
-        runs = np.split(open_, np.flatnonzero(np.diff(open_) > 1) + 1)
-        run = min(runs, key=lambda r: abs(math.degrees(angles[r].mean())))
-        if abs(math.degrees(angles[run].mean())) > 14:  # Not between the lids, but in the hollow beside the nose.
-            continue
-        top[i], low[i] = math.degrees(angles[run[0]]) + 0.5, math.degrees(angles[run[-1]]) - 0.5
+    middle = len(across) // 2
+    for way in (1, -1):  # From the middle to each corner, as far as it hangs together: the hollow beside the nose is something else.
+        last = None
+        for i in range(middle, len(across) if way > 0 else -1, way):
+            open_ = np.flatnonzero(seen[i])
+            runs = np.split(open_, np.flatnonzero(np.diff(open_) > 1) + 1) if len(open_) else []
+            if last is None:
+                run = min(runs, key=lambda r: abs(angles[r].mean()), default=None)
+            else:
+                run = max(runs, key=lambda r: len(np.intersect1d(r, last)), default=None)
+                if run is not None and (not len(np.intersect1d(run, last)) or len(run) > len(last) + 12):
+                    run = None
+            if run is None:
+                if last is not None:
+                    break
+                continue
+            last = run
+            top[i], low[i] = math.degrees(angles[run[0]]) + 0.5, math.degrees(angles[run[-1]]) - 0.5
     known = ~np.isnan(top)
     if known.sum() < 12:
         return None
@@ -456,7 +465,8 @@ def uncovered(rig, frame):
     for sign in (1.0, -1.0):
         centre, ball = likeness.eye(figure, sign)
         places = np.linspace(-0.9, 0.9, 37) * ball, np.radians(np.arange(30, -31, -2.0))
-        open_, now = (_seen(one.near(centre, 0.034 * scale), centre, ball, *places) for one in (rest, skin))
+        # Seen from outside: skin further away covers the ball as well, such as the fold above a closed lid.
+        open_, now = (_seen(one.near(centre, 0.05 * scale), centre, ball, *places, 3.2) for one in (rest, skin))
         found.append(float((now & open_).sum()) / max(float(open_.sum()), 1.0))
     scene.frame_set(keep)
     return found

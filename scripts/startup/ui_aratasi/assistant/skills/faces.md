@@ -10,15 +10,16 @@ Measures of an adult head: 0.225 high, 0.155 wide, 0.195 deep. Eyes at half the 
 from nose to chin, its corners below the inner edge of the iris. Ears between brow and foot of the nose, behind the middle of the head, leaning
 back by 10 degrees.
 
-1. Say in one sentence what is special: long and narrow, heavy lids, wide nose, weak chin. Three things that differ clearly make a person; many
-   small ones make nobody. shape_face CHANGE with 3 to 8 mm for these three, 1 to 3 mm for others.
+1. Say in one sentence what is special: long and narrow, heavy lids, wide nose, weak chin. Look at a few numbers for face in add_person
+   first, one may have it already. Three things that differ clearly make a person; many small ones make nobody. shape_face CHANGE with 3 to
+   6 mm for these three.
 2. Planes: forehead turns to the temple, cheekbone to the side of the face, jaw to the neck below. A face without these turns is a balloon.
    Flatten/Contrast 0.3, radius 0.02.
 3. Eyes: the lid is a thick edge (0.002) that lies on the ball, the upper one covers the top of the iris, the lower one just touches it. Inner
    corner lower than the outer, with a pink spot. A wet line along the lower lid. The two look at the same point.
 4. Nose: bridge, wings with a groove, nostrils that go in. Lips: middle fuller, corners go in and make a small shadow; upper lip darker.
-5. Age: 30 slight line beside the nose; 50 bags, forehead lines, folds from nose to mouth, thinner lips; 70 temples and cheeks hollow, neck in
-   cords, nose and ears larger. Crease Sharp 0.2 to 0.3, radius 0.003, then Smooth lightly: folds are soft on one side.
+5. Age: age in add_person and add_skin give all this; check it. 30 slight line beside the nose; 50 bags, forehead lines, folds from nose to mouth, thinner lips; 70 temples and cheeks hollow, neck in
+   cords, nose and ears larger, hair thin and grey.
 6. Uneven: one brow higher by 0.002, mouth corner, nose off the middle by 0.001.
 7. add_skin: redder at nose, cheeks and ears, yellower on the forehead, bluish round beard and eyes; more shine on forehead and nose. Then
    lashes, brows, hairline with loose strands.

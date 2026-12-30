@@ -13,6 +13,7 @@ import bpy
 import numpy as np
 
 from ..materials import hex_color
+from . import folds, human
 from .base import ToolError, find_mesh, one_line
 
 _SKIN = "aratasi_skin"
@@ -515,6 +516,17 @@ def go_along(obj, there):
             nodes["Lips size"].inputs[1].default_value = [float(v) * scale * size for v in (_LIPS[0] * wide, _LIPS[1], _LIPS[2] * high)]
 
 
+def _lines(obj, known):
+    """The folds of a face, as many as its age has or as were asked for. Returns whether there are any."""
+    if not {"aratasi_landmarks", "aratasi_scale"} <= set(obj.keys()):
+        return False
+    if "wrinkles" not in known:
+        known["wrinkles"] = round(folds.usual(float(obj.get("aratasi_age", 30))), 2)
+    from . import likeness
+    shape, points = likeness.shape_of(obj), likeness._read(obj) / float(obj["aratasi_scale"])
+    return folds.lay(obj, min(max(known["wrinkles"], 0.0), 1.2), points if shape is None else shape.back(points)) > 1e-5
+
+
 def add_skin(args):
     """The tool ``add_skin``: give a mesh skin, or change the skin it has."""
     obj = find_mesh(args["name"])
@@ -523,6 +535,7 @@ def add_skin(args):
     for key in ("color", "pores", "wrinkles", "redness", "oiliness", "lips"):
         if key in args:
             known[key] = list(_color(args[key])) if key == "color" else float(args[key])
+    lines = _lines(obj, known)
     random = np.random.default_rng(int(args.get("seed", 1)))
     fresh = _placed(obj, args.get("marks") or (), random)
     known["marks"] = ([] if args.get("clear_marks") else known["marks"]) + fresh
@@ -579,15 +592,50 @@ def add_skin(args):
     link(bent.outputs[0], pores.inputs["Vector"])
     link(bent.outputs[0], net.inputs["Vector"])
     pit = new("MapRange", in_From_Min=0.0, in_From_Max=0.42, in_To_Min=-0.00009 * known.get("pores", 0.5) * 2, in_To_Max=0.0)
-    line = new("MapRange", in_From_Min=0.0, in_From_Max=0.16, in_To_Min=-0.00006 * known.get("wrinkles", 0.2) * 2, in_To_Max=0.0)
+    line = new("MapRange", in_From_Min=0.0, in_From_Max=0.16, in_To_Min=-0.00012 * min(known.get("wrinkles", 0.2), 0.3 + 0.12 * known.get("wrinkles", 0.2)), in_To_Max=0.0)
     link(pores.outputs["Distance"], pit.inputs["Value"])
     link(net.outputs["Distance"], line.inputs["Value"])
     both = new("Math", operation='ADD')
     link(pit.outputs[0], both.inputs[0])
     link(line.outputs[0], both.inputs[1])
     relief = both.outputs[0]
+    if lines:
+        height, crease = folds.relief(new, link, where)
+        deeper = new("Math", operation='ADD')
+        link(relief, deeper.inputs[0])
+        link(height, deeper.inputs[1])
+        relief = deeper.outputs[0]
+        # At the bottom of a fold less light arrives and the skin is redder.
+        dark, share = new("Mix", data_type='RGBA', blend_type='MULTIPLY'), new("Math", operation='MULTIPLY')
+        dark.inputs[7].default_value = (0.72, 0.56, 0.52, 1)
+        share.inputs[1].default_value = 0.6
+        link(crease, share.inputs[0])
+        link(share.outputs[0], dark.inputs[0])
+        link(tint, dark.inputs[6])
+        tint = dark.outputs[2]
     marks, scale = _marks(obj)
-    if marks is not None and known.get("lips", 0.55) > 0:
+    red_lips = min(known.get("lips", 0.55), 1.0)
+    if red_lips > 0 and human.LIPS in obj.data.attributes:
+        there, much = new("Attribute", attribute_name=human.LIPS), new("Math", operation='MULTIPLY')
+        much.inputs[1].default_value = red_lips
+        link(there.outputs["Fac"], much.inputs[0])
+        lips = new("Mix", data_type='RGBA')
+        lips.inputs[7].default_value = (min(color[0] * 0.92, 1), color[1] * 0.42, color[2] * 0.47, 1)
+        link(much.outputs[0], lips.inputs[0])
+        link(tint, lips.inputs[6])
+        tint = lips.outputs[2]
+        # Lips have no pores, but fine furrows from the inside to the outside.
+        across, furrows, deep = new("VectorMath", operation='MULTIPLY'), new("TexNoise", in_Detail=2.0, in_Scale=1.0), new("MapRange", in_From_Min=0.3, in_From_Max=0.6, in_To_Min=-0.00016, in_To_Max=0.0)
+        across.inputs[1].default_value = (1100.0, 260.0, 130.0)
+        link(where, across.inputs[0])
+        link(across.outputs[0], furrows.inputs["Vector"])
+        link(furrows.outputs[0], deep.inputs["Value"])
+        smooth = new("Mix", data_type='FLOAT')
+        link(there.outputs["Fac"], smooth.inputs[0])
+        link(relief, smooth.inputs[2])
+        link(deep.outputs[0], smooth.inputs[3])
+        relief = smooth.outputs[0]
+    elif red_lips > 0 and marks is not None:
         # A flattened ball round the mouth, whose edge follows the lips.
         middle = marks["mouth"] * size
         moved, shaped, away = new("VectorMath", operation='SUBTRACT'), new("VectorMath", operation='DIVIDE'), new("VectorMath", operation='LENGTH')
@@ -596,7 +644,7 @@ def add_skin(args):
         wide, high = likeness.lips(obj)
         moved.inputs[1].default_value = [float(v) for v in middle + np.array((0, 0.004, -0.0003)) * scale * size]
         shaped.inputs[1].default_value = [float(v) * scale * size for v in (_LIPS[0] * wide, _LIPS[1], _LIPS[2] * high)]
-        edge = new("MapRange", interpolation_type='SMOOTHSTEP', in_From_Min=1.04, in_From_Max=0.8, in_To_Min=0.0, in_To_Max=min(known.get("lips", 0.55), 1.0))
+        edge = new("MapRange", interpolation_type='SMOOTHSTEP', in_From_Min=1.04, in_From_Max=0.8, in_To_Min=0.0, in_To_Max=red_lips)
         lips = new("Mix", data_type='RGBA')
         lips.inputs[7].default_value = (min(color[0] * 0.92, 1), color[1] * 0.42, color[2] * 0.47, 1)
         link(where, moved.inputs[0])
@@ -638,6 +686,10 @@ def add_skin(args):
         from . import wet
         wet.again(obj)
     text = "{:s} has skin: pores about 1 mm apart, fine lines, redness in patches".format(one_line(obj.name))
+    if lines:
+        text += ", and the folds of a face at wrinkles {:.2g}".format(known["wrinkles"])
+        if "wrinkles" not in args and "aratasi_age" in obj:
+            text += ", as at the age of {:d}".format(int(obj["aratasi_age"]))
     if known["marks"]:
         text += ", and {:d} marks".format(len(known["marks"]))
     for kind, at, width in fresh[:12]:

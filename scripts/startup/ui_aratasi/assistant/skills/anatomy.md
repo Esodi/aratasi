@@ -3,7 +3,8 @@ for: making a figure's body believable: heads high, joints, muscles, hands and f
 words: anatomy, muscular, muscles, bodybuilder, athlete, athletic, hands, hand, fingers, feet, foot, torso, proportions, heavy build, slim, posture, body type, human body, full body, ultra realistic figure, realistic human
 tools: add_person, sculpt
 ---
-add_person gives the measures; a person is what differs from them. Work after a photo or model if there is one.
+add_person makes a whole body with muscles, hands and feet, by build and age. What differs from it is yours to add. Work after a photo or
+model if there is one.
 
 Proportions, H = height of the head (0.22 to 0.23): body 7.5 H, heroes 8, child of six 6, small child 5. From the top: chin 1, nipples 2,
 navel 3, crotch 4 (half the height), knee 5.5, sole 7.5. Shoulders 2 H wide for men, 1.7 for women; hips 1.5 to 1.6. Arm hanging: elbow at
