@@ -172,8 +172,46 @@ def finding():
     check("and nothing if nothing fits", not library.note("why is it so"), library.note("why is it so"))
 
 
+def coming_along():
+    """What is packed into the installers: 66 surfaces and 14 skies."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "library_pack.json"), encoding="utf-8") as handle:
+        pinned = json.load(handle)
+    known = library.things()
+    strange = [key for key in pinned if key not in known or known[key].kind == 'MODEL']
+    check("everything that is packed is in the index", len(pinned) >= 75 and not strange, strange)
+    odd = [name for key, files in pinned.items() for name, (url, size, md5) in files.items()
+           if not name.startswith(key + "_") or not url.startswith("https://dl.polyhaven.org/") or not 0 < size < 20_000_000 or len(md5) != 32]
+    check("with an address, a size and a checksum", not odd, odd[:5])
+    bare = [key for key, files in pinned.items() if known[key].kind == 'SURFACE' and not {"diff", "rough"} <= {short for name in files for short in ("diff", "nor_gl", "rough") if "_" + short + "_" in name}]
+    check("each surface has a colour and a roughness", not bare, bare)
+    there = [key for key in pinned if library.here(known[key])]
+    if not there:
+        print("     the pack is not in this copy")
+        return
+    check("all of it is there", len(there) == len(pinned), sorted(set(pinned) - set(there)))
+    state.data["assistant_library"] = False
+    check("it needs no yes", not library.asks({"id": "red_brick"}))
+    found = [thing.id for _fits, thing in library.search("red brick wall", 'SURFACE', 3)]
+    check("and is found first", any(key in there for key in found), found)
+    clear()
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    bpy.context.object.name = "Wall"
+    text, _image, failed = tools.run("use_from_library", {"id": "red_brick", "names": ["Wall"]})
+    check("a wall of bricks without the internet", not failed and "fetched" not in text, text)
+    text, _image, failed = tools.run("use_from_library", {"id": "studio_small_09"})
+    check("and the light of a studio", not failed and "fetched" not in text, text)
+
+
 def fetching():
     """Without the internet: a stand-in answers instead of the library."""
+    built_in, library._built_in = library._built_in, lambda thing: os.path.join(common.out_folder(), "nothing", thing.key)
+    try:
+        _fetching()
+    finally:
+        library._built_in = built_in
+
+
+def _fetching():
     state.data["assistant_library"] = False
     asked = {"id": "oak_veneer_01", "names": ["Board"]}
     check("the first time needs a yes", tools.needs_approval("use_from_library", False, asked) and tools.asks("use_from_library", asked)[0])
@@ -226,6 +264,11 @@ def fetching():
             check("a file that is not what the library says is refused ({:s})".format(words), words in text and not library.here(library.things()["oak_veneer_01"]), text)
         library._files.clear()
         answers["listing"] = listing()
+        plain, answers["listing"] = answers["listing"], {("col_1" if name == "Diffuse" else name): entry for name, entry in listing().items()}
+        _res, wanted = library._wanted(library.things()["fabric_pattern_07"], "1k")
+        check("cloth in several colours has one of them", "fabric_pattern_07_diff_1k.png" in wanted, list(wanted))
+        library._files.clear()
+        answers["listing"] = plain
         text = tools.run("use_from_library", asked)[0]
         check("a surface is laid on at its real width", "Oak Veneer 01 on Board" in text and "1.83" in text, text)
         check("it passes for real", not realism.evenness(board.active_material), realism.evenness(board.active_material))
@@ -238,6 +281,6 @@ def fetching():
         state.data["assistant_library"] = False
 
 
-for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, fetching):
+for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, coming_along, fetching):
     section(function)
 common.finish()

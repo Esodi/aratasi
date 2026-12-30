@@ -202,9 +202,14 @@ def _wanted(thing, res):
         res = nearest(known["hdri"])
         found[thing.key + "_" + res + ".hdr"] = one(known["hdri"][res]["hdr"])
     elif thing.kind == 'SURFACE':
-        res = nearest(known["Diffuse"])
+        # Cloth that comes in several colours has col_1, col_2 or coll1 instead. The first one is taken; color can dye it.
+        colors = sorted(name for name in known if re.fullmatch(r"(?i)col(l|or|our)?[_ ]?\d*", name))
+        first = "Diffuse" if "Diffuse" in known or not colors else colors[0]
+        if first not in known:
+            raise ToolError("the library has no colour for {:s}".format(thing.name))
+        res = nearest(known[first])
         for name, short in _MAPS:
-            entry = known.get(name, {}).get(res, {})
+            entry = known.get(first if name == "Diffuse" else name, {}).get(res, {})
             entry = entry.get("jpg") or entry.get("png")
             if entry:
                 found["{:s}_{:s}_{:s}{:s}".format(thing.key, short, res, os.path.splitext(entry["url"])[1])] = one(entry)

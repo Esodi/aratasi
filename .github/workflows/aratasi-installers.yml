@@ -69,6 +69,9 @@ jobs:
           $version = $Matches[1]
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "The tag says $env:GITHUB_REF_NAME, but this is version $version" }
           "aratasi $version", "Source code of this build:", "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:BUILD_SHA" | Set-Content build/SOURCE.txt
+          # Surfaces and skies that come along. They are not in the source code.
+          python aratasi\tools\library_pack.py fetch build\5.2\scripts\startup\ui_aratasi\assets\library\files
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $out = (New-Item -ItemType Directory -Force out).FullName
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DSource=$((Resolve-Path build).Path)" "/DRepo=$((Resolve-Path .).Path)" "/DOutput=$out" aratasi\tools\installer\windows.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
