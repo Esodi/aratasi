@@ -1,36 +1,43 @@
-# Installers for Windows, Linux and macOS, each installed and run before it is uploaded.
+# Installers for Windows, Linux and macOS, each installed and run. Give out only those of a run that succeeded.
 #
-# Windows is packaged from the newest build by aratasi-build.yml. Linux and macOS are built here: a first build takes
-# hours, later ones reuse the compiler cache.
+# Windows is packaged from the newest build by aratasi-build.yml, or on a tag from the build of the same commit. Linux and
+# macOS are built here: a first build takes hours, later ones reuse the compiler cache of the same branch.
 
 name: aratasi installers
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Which installers
+        type: choice
+        options: [all, windows, linux, mac]
+        default: all
+      mac_machine:
+        description: Which Mac, if there is none of the usual ones
+        type: choice
+        options: [macos-26, macos-15, macos-14]
+        default: macos-26
   push:
     tags: ["v*"]
-    branches: [installers]
 
 permissions:
   contents: read
   actions: read
 
-# A commit whose message has "[linux only]" or "[mac only]" builds just that one.
 env:
   OPTIX_COMMIT: f60c1e44f18426f426a2ed948f28515b3cf67b8a
 
 jobs:
   windows:
     name: Windows installer
-    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
+    if: ${{ github.event_name == 'push' || contains(fromJSON('["all", "windows"]'), inputs.only) }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: |
-            aratasi
-            source/blender/blenkernel
+          sparse-checkout: aratasi
           persist-credentials: false
 
       - name: Take the newest Windows build
@@ -38,22 +45,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runs = gh run list -R $env:GITHUB_REPOSITORY --workflow aratasi-build.yml --branch aratasi --status success --limit 20 --json databaseId,headSha | ConvertFrom-Json
-          if (-not $runs) { throw 'There is no successful Windows build to package' }
-          $run = $runs | Where-Object { $_.headSha -eq $env:GITHUB_SHA } | Select-Object -First 1
+          $list = 'run', 'list', '-R', $env:GITHUB_REPOSITORY, '--workflow', 'aratasi-build.yml', '--status', 'success', '--limit', '1', '--json', 'databaseId,headSha'
+          $run = gh @list --commit $env:GITHUB_SHA | ConvertFrom-Json | Select-Object -First 1
           if (-not $run) {
               # A release must be what its tag says.
-              if ($env:GITHUB_REF -like 'refs/tags/*') { throw 'Run "aratasi Windows build" on this tag first' }
-              $run = $runs[0]
+              if ($env:GITHUB_REF_TYPE -eq 'tag') { throw 'There is no successful "aratasi Windows build" of the commit with this tag. Start it on the branch, and this job again after it' }
+              $run = gh @list --branch aratasi | ConvertFrom-Json | Select-Object -First 1
           }
+          if (-not $run) { throw 'There is no successful Windows build to package' }
+          "packaging the build of $($run.headSha)"
           gh run download $run.databaseId -R $env:GITHUB_REPOSITORY --name aratasi-windows-x64 --dir build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "BUILD_SHA=$($run.headSha)" >> $env:GITHUB_ENV
 
       - name: Make the installer
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Select-String -Path source/blender/blenkernel/BKE_aratasi_version.h -Pattern 'ARATASI_VERSION_STRING "([^"]+)"').Matches[0].Groups[1].Value
+          # The number is that of the build, which may be older than this commit.
+          $header = gh api -H 'Accept: application/vnd.github.raw' "repos/$env:GITHUB_REPOSITORY/contents/source/blender/blenkernel/BKE_aratasi_version.h?ref=$env:BUILD_SHA" | Out-String
+          if ($header -notmatch 'ARATASI_VERSION_STRING "([^"]+)"') { throw 'The version of the build was not found' }
+          $version = $Matches[1]
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "The tag says $env:GITHUB_REF_NAME, but this is version $version" }
           "aratasi $version", "Source code of this build:", "https://github.com/$env:GITHUB_REPOSITORY/tree/$env:BUILD_SHA" | Set-Content build/SOURCE.txt
           $out = (New-Item -ItemType Directory -Force out).FullName
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DSource=$((Resolve-Path build).Path)" "/DRepo=$((Resolve-Path .).Path)" "/DOutput=$out" aratasi\tools\installer\windows.iss
@@ -64,8 +78,14 @@ jobs:
         run: |
           $setup = Get-ChildItem out\*.exe | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP 'installed'
-          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
-          if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
+          foreach ($time in 'new', 'again, as an update') {
+              $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$dir" -Wait -PassThru
+              if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
+              "installed $time"
+              if (Test-Path "$dir\5.2\scripts\startup\of_an_older_version.py") { throw 'An update leaves files of the older version' }
+              if ($time -eq 'new') { Set-Content "$dir\5.2\scripts\startup\of_an_older_version.py" '' }
+          }
+          Get-Content "$dir\SOURCE.txt"
           & "$dir\aratasi.exe" --background --factory-startup --python-exit-code 1 --python aratasi\tools\installer\smoke.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
@@ -82,7 +102,7 @@ jobs:
 
   linux:
     name: Linux packages
-    if: ${{ !contains(github.event.head_commit.message, '[mac only]') }}
+    if: ${{ github.event_name == 'push' || contains(fromJSON('["all", "linux"]'), inputs.only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     env:
@@ -151,20 +171,7 @@ jobs:
       - name: Package
         run: bash src/aratasi/tools/installer/package_linux.sh install out
 
-      - name: Install and run on Ubuntu 22.04 and Debian 12
-        run: |
-          for image in ubuntu:22.04 debian:12; do
-            echo "== $image"
-            docker run --rm -v "$GITHUB_WORKSPACE:/work" "$image" bash -c '
-              set -e
-              apt-get update -qq
-              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /work/out/*.deb > /dev/null
-              # Every library the program cannot find, all at once.
-              missing=$(ldd /opt/aratasi/aratasi | grep "not found" || true)
-              if [ -n "$missing" ]; then echo "$missing"; exit 1; fi
-              aratasi --background --factory-startup --python-exit-code 1 --python /work/src/aratasi/tools/installer/smoke.py'
-          done
-
+      # Whatever happens later: the packages of a build are worth having.
       - uses: actions/upload-artifact@v7
         with:
           name: installer-linux
@@ -172,10 +179,30 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+      - name: Install, open and remove the .deb on Ubuntu and Debian, and the .tar.xz on Fedora
+        run: |
+          mkdir -p shots
+          failed=""
+          for one in "deb ubuntu:22.04" "deb ubuntu:24.04" "deb debian:12" "tar fedora:latest"; do
+            read -r kind image <<< "$one"
+            echo "::group::$image"
+            docker run --rm -v "$GITHUB_WORKSPACE:/work" "$image" bash /work/src/aratasi/tools/installer/check_linux.sh "$kind" /work/out /work/shots || failed="$failed $image"
+            echo "::endgroup::"
+            docker image rm "$image" > /dev/null
+          done
+          if [ -n "$failed" ]; then echo "It failed on:$failed"; exit 1; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-linux
+          path: shots/*
+          retention-days: 14
+
   macos:
     name: macOS disk image
-    if: ${{ !contains(github.event.head_commit.message, '[linux only]') }}
-    runs-on: macos-26
+    if: ${{ github.event_name == 'push' || contains(fromJSON('["all", "mac"]'), inputs.only) }}
+    runs-on: ${{ inputs.mac_machine || 'macos-26' }}
     timeout-minutes: 355
     steps:
       - name: Make room
@@ -188,15 +215,10 @@ jobs:
       - name: Clone
         run: GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" src
 
-      - name: Fetch libraries and large files
-        working-directory: src
+      - name: Tools and libraries
         run: |
-          python3 build_files/utils/make_update.py --no-blender
-          git lfs pull lfs-fallback
-          df -h /
-
-      - name: Compiler cache
-        run: brew install ccache
+          brew install ccache ninja git-lfs
+          bash src/aratasi/tools/installer/build_mac.sh tools libraries
 
       - uses: actions/cache/restore@v6
         with:
@@ -205,13 +227,7 @@ jobs:
           restore-keys: ccache-macos-
 
       - name: Build
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/ccache
-          CCACHE_MAXSIZE: 3G
-        run: |
-          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$PWD/install" -DWITH_COMPILER_CCACHE=ON
-          cmake --build build --target install
-          ccache --show-stats
+        run: bash src/aratasi/tools/installer/build_mac.sh build
 
       - uses: actions/cache/save@v6
         if: always()
@@ -222,15 +238,7 @@ jobs:
       - name: Package
         run: |
           rm -rf build
-          bash src/aratasi/tools/installer/package_mac.sh install out
-
-      - name: Open the disk image and run it
-        run: |
-          mount=$(mktemp -d)
-          hdiutil attach out/*.dmg -mountpoint "$mount" -nobrowse -quiet
-          cp -R "$mount/aratasi.app" "$RUNNER_TEMP/"
-          hdiutil detach "$mount" -quiet
-          "$RUNNER_TEMP/aratasi.app/Contents/MacOS/aratasi" --background --factory-startup --python-exit-code 1 --python src/aratasi/tools/installer/smoke.py
+          bash src/aratasi/tools/installer/build_mac.sh package
 
       - uses: actions/upload-artifact@v7
         with:
@@ -238,3 +246,31 @@ jobs:
           path: out/*
           retention-days: 14
           compression-level: 0
+
+      - name: Open the disk image and run it
+        run: bash src/aratasi/tools/installer/build_mac.sh check
+
+  # Only from a tag, and only a draft: nobody sees it until a person publishes it on the Releases page. The Mac is not waited for.
+  release:
+    name: Draft of the release
+    if: ${{ github.ref_type == 'tag' }}
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: files
+      - name: Put the installers and their checksums in a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd files
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --verify-tag --title "aratasi ${GITHUB_REF_NAME#v}" --notes "See aratasi/CHANGELOG.md."
+          gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber -- *

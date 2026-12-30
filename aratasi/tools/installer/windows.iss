@@ -32,6 +32,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 ; Off unless asked for: the person may have Blender and want .blend files to stay with it.
 Name: "blend"; Description: "Open .blend files with aratasi"; Flags: unchecked
 
+[InstallDelete]
+; When updating: nothing of the older version may stay between the new files. Settings and add-ons of the person are elsewhere.
+Type: filesandordirs; Name: "{app}\5.2"
+
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 

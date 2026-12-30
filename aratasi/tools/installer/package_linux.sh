@@ -9,7 +9,11 @@ out=$(realpath "$2")
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 version=$(sed -n 's/.*ARATASI_VERSION_STRING "\([^"]*\)".*/\1/p' "$repo/source/blender/blenkernel/BKE_aratasi_version.h")
-commit=${GITHUB_SHA:-$(git -C "$repo" rev-parse HEAD)}
+commit=$(git -C "$repo" rev-parse HEAD)
+if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+    echo "The tag says $GITHUB_REF_NAME, but this is version $version"
+    exit 1
+fi
 name="aratasi-$version-linux-x64"
 stage=$(mktemp -d)
 app="$stage/$name"
