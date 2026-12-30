@@ -363,7 +363,7 @@ asset folder, which is `Documents\aratasi\Assets` for new setups.
 
 ## Versions
 
-aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The next one is **1.1.0**.
+aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.1.0**.
 
 | It goes from 1.1.0 to | When |
 |---|---|
@@ -385,7 +385,7 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
   `out/aratasi-1.1.0-macos-arm64.dmg`, which can be added to the draft by hand.
 - **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
   That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
-- Nothing has been published so far. The tag `v1.0.0` is on your PC only.
+- 1.1.0 is the first version that is given out, on the Releases page of the project. The tag `v1.0.0` is on your PC only.
 
 ## Where things stand
 
@@ -419,7 +419,7 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
   real mouse went from the first page into the studio. That was without a graphics card, so a Linux PC with one is still to be tried.
 - Windows: the setup was installed on your PC, opened and removed again, and an update over an older version was tried on GitHub. Nothing stays
   behind, and the settings are kept.
-- Mac: GitHub built the disk image, opened it and made a test render. Its window has not been seen yet.
+- Mac: GitHub built the disk image, opened it, made a test render and showed the first page in its window, on macOS 26.
 - The trial installers of 1.1.0 for all three systems are on your PC, in the folder `aratasi-installers` beside the project. None
   is signed, so Windows and macOS warn at the first start.
 - The website has a page about aratasi with six videos, and guides with six more. Its download buttons say "coming soon" until 1.1.0 is out.

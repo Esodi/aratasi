@@ -1,6 +1,6 @@
 # aratasi changes
 
-## Unreleased
+## 1.1.0 (2026-12-30)
 
 - A new screen, the studio. Your things stand on a grid floor that fills the window. There are no bars, tabs,
   tiled editors or object tree. Stages are on the left, tools on a bench at the bottom, and the settings of a thing
