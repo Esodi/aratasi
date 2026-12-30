@@ -2,7 +2,8 @@ title: Furniture by design
 for: chairs, tables, sofas and cabinets with joints, cushions and grain of their own
 words: designer chair, armchair, sofa, couch, furniture design, rocking chair, throne, bench, bookcase, cabinet, drawer, upholstered, cushion, antique, wooden table, dining table, wardrobe, dresser, crib
 ---
-A plain piece: furnish has it. By hand when it has a design of its own, or refine what furnish made.
+A plain piece: furnish has it; a real one with photographed cloth: find_in_library MODEL. By hand when it has a design of its own or the person
+wants it made.
 
 Sizes that fit a body: seat 0.45 high, 0.42 to 0.48 deep, 0.45 wide, front edge rounded, 3 degrees lower at the back; back leaning 8 to
 12 degrees, to 0.85 high; arms 0.20 to 0.25 above the seat. Table 0.74, desk 0.73, worktop 0.90, coffee table 0.42. Sofa seat 0.42 high,

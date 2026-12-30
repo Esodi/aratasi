@@ -750,7 +750,7 @@ def _draw_settings(context, layout, width):
     box.label(text="How things should look")
     box.row(align=True).prop(context.window_manager, "aratasi_style", expand=True)
     box.prop(context.window_manager, "aratasi_check", text="Check its own work")
-    box.prop(context.window_manager, "aratasi_library", text="Fetch from Poly Haven and ambientCG")
+    box.prop(context.window_manager, "aratasi_library", text="Fetch from the free libraries")
     box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
     _paragraph(box, width - 2, privacy_note())
 

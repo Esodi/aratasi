@@ -3,7 +3,9 @@ for: indoor scenes, furniture, buildings, streets and towns
 words: room, indoor, inside, interior, kitchen, bedroom, living room, bathroom, office, classroom, studio flat, apartment, house, home, cottage, cabin, building, tower, skyscraper, city, town, street, village, furniture, chair, table, desk, sofa, couch, bed, shelf, bookshelf, cabinet, wardrobe, lamp, curtain, rug, carpet, window, door, stairs, fence, wall, shop, cafe, restaurant
 tools: furnish
 ---
-furnish makes these ready, at real size and with rounded edges, wood grain and cloth. Use it first; build by hand only what it does not have.
+furnish makes the room and all that belongs to it, at real size. For a picture that has to look real take the furniture that is seen well from
+the library: find_in_library MODEL knows thousands of real sofas, chairs, tables, beds, lamps, rugs, mirrors and pots with photographed cloth and
+wood, at their true size, front towards -Y like furnish. Say style, material and colour: "navy velvet sofa". furnish for the rest and offline.
 
 1. ROOM first: size [width, depth, height], 4 x 4 x 2.6 m is small, 6 x 5 large. Leave open as it is, or give open ["FRONT"] when a
    ceiling belongs in the picture. openings: at least one window; light comes through it. Its floor is at the z of the room.

@@ -6,6 +6,6 @@ words: room, kitchen, bathroom, bedroom, living room, office, classroom, shop, b
 3. Large things: furniture where people use it, against walls or as a group on a rug, not in rows. look TOP and through the camera.
 4. Fixed things: lamps, switches, sockets, handles, curtains, pipes, tiles with joints.
 5. Life (set dresser) [set_dressing]: groups of three, different heights, things half used, a chair pulled out, books that lean. Nothing exactly parallel.
-6. Surfaces [materials, look_development]: photographed floor, wall and cloth from the library at their real width; edges and door handles worn.
+6. Real furniture from the library (find_in_library MODEL) where it is seen well. Surfaces [materials, look_development]: photographed floor, wall and cloth from the library at their real width; edges and door handles worn.
 7. Light [lighting, film_look]: the window is the main lamp, the lamps in the room answer warmly. Corners may be dark.
 8. Judge (interior photographer): upright lines upright, something near in the picture, style FINAL.

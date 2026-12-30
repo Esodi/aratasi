@@ -7,7 +7,10 @@ Real surfaces, skies and things from free libraries, found by the words of a req
 
 What there is stands in an index that comes with aratasi, so that searching needs no internet and tells nobody what is looked for. Some of the files
 come with aratasi too. The others are fetched when they are used, after the person has said yes to that once, and are kept. Each file is compared
-with the checksum the library names, or its size where it names none, before it is opened. All of it is in the public domain (CC0).
+with the checksum the library names, or its size where it names none, before it is opened.
+
+What Poly Haven and ambientCG give is in the public domain (CC0). The things of Amazon Berkeley Objects are under CC BY 4.0: for any use, but their maker
+wants to be named beside the work. Such things carry their credit with them, and ``credits`` says what a scene has to name.
 """
 
 import concurrent.futures
@@ -27,15 +30,18 @@ import bpy
 from .. import hardware, sky, state
 from .base import ToolError, find, one_line
 
-SOURCES = {'polyhaven': "Poly Haven", 'ambientcg': "ambientCG"}
-ABOUT = "Photographed surfaces, skies and things from Poly Haven and ambientCG, given to everybody for any use. Off: it asks the first time. They learn your internet address " \
-    "and what is fetched, nothing about your scene"
+SOURCES = {'polyhaven': "Poly Haven", 'ambientcg': "ambientCG", 'amazon': "Amazon Berkeley Objects"}
+ABOUT = "Photographed surfaces, skies and things from Poly Haven and ambientCG, and furniture from Amazon Berkeley Objects, free for any use. aratasi tells you where a maker wants to be named. " \
+    "Off: it asks the first time. They learn your internet address and what is fetched, nothing about your scene"
+CREDITS = {'amazon': "3D models: Amazon.com, Amazon Berkeley Objects, CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed"}
+CREDIT = "aratasi_credit"  # On a thing: what has to be named.
 _API = "https://api.polyhaven.com/files/"
 _AMBIENT = "https://ambientcg.com/api/v3/assets?include=downloads&limit=1&id="
-_FROM = {"api.polyhaven.com", "dl.polyhaven.org", "dl.polyhaven.com", "ambientcg.com", "acg-download.struffelproductions.com"}
+_AMAZON = "https://amazon-berkeley-objects.s3.amazonaws.com/3dmodels/original/"
+_FROM = {"api.polyhaven.com", "dl.polyhaven.org", "dl.polyhaven.com", "ambientcg.com", "acg-download.struffelproductions.com", "amazon-berkeley-objects.s3.amazonaws.com"}
 _AGENT = {"User-Agent": "aratasi"}  # They ask for the name of the program, and nothing else is told.
 _MOST = 160_000_000  # Bytes of one thing.
-_ENDINGS = {".jpg", ".jpeg", ".png", ".exr", ".hdr", ".gltf", ".bin"}  # No .blend: such a file can bring scripts along.
+_ENDINGS = {".jpg", ".jpeg", ".png", ".exr", ".hdr", ".gltf", ".glb", ".bin"}  # No .blend: such a file can bring scripts along.
 _MAPS = (("Diffuse", "diff"), ("nor_gl", "nor_gl"), ("Rough", "rough"), ("Metal", "metal"))
 _PARTS = {"Color": "diff", "NormalGL": "nor_gl", "Roughness": "rough", "Metalness": "metal", "Opacity": "opacity"}  # What is taken out of a package of ambientCG.
 _KINDS = {'SURFACE': "surface", 'SKY': "sky", 'MODEL': "thing"}
@@ -55,14 +61,14 @@ _GROUPS.update({word: [word, *others.split()] for word, others in {  # What come
 _COLORS = frozenset("black blue brown gray green grey orange pink purple red white yellow beige dark light bright".split())  # Can be dyed, so they say less.
 _EMPTY = frozenset("a an and are as at be by can do for from give have i in into is it its like look looks make made me my new of on one or put real realistic really some that the their them there this to "
                    "up use want with would you your please create add build scene picture nice good beautiful big small large little".split())
-_things, _files = {}, {}
+_things, _files, _where = {}, {}, {}
 
 
 class Thing:
-    __slots__ = ("source", "key", "kind", "name", "named", "strong", "tags", "weak", "size", "liked")
+    __slots__ = ("source", "key", "kind", "name", "named", "strong", "tags", "weak", "size", "liked", "file")
 
     def __init__(self, row):
-        self.source, self.key, self.kind, self.name, strong, tags, weak, self.size, self.liked = row
+        self.source, self.key, self.kind, self.name, strong, tags, weak, self.size, self.liked, *self.file = row  # file: bytes and checksum, where they are known.
         self.strong, self.tags, self.weak = (frozenset(map(_stem, text.split())) for text in (strong, tags, weak))
         self.named = frozenset(map(_stem, re.findall(r"[a-z]+", self.name.lower())))
 
@@ -94,39 +100,52 @@ def things():
     return _things
 
 
-def _rare(word, _known={}):
-    """How much a word says: one that is in every line says nothing."""
-    if not _known:
+def _places():
+    """Where each word stands: ``{word: {thing: how much it says there}}``."""
+    if not _where:
         for thing in things().values():
-            for one in thing.strong | thing.tags:
-                _known[one] = _known.get(one, 0) + 1
-    return math.log(1 + len(things()) / (1 + _known.get(word, 0))) * (0.4 if word in _COLORS else 1.0)
+            for words, much in ((thing.weak, 0.3), (thing.tags, 0.7), (thing.strong, 0.85), (thing.named, 1.0)):
+                for word in words:
+                    _where.setdefault(word, {})[thing] = much
+    return _where
+
+
+def _known(word, _often={}):
+    """How many things are known by a word."""
+    if word not in _often:
+        _often[word] = sum(much > 0.5 for much in _places().get(word, {}).values())
+    return _often[word]
+
+
+def _rare(word):
+    """How much a word says: one that is in every line says nothing."""
+    return math.log(1 + len(things()) / (1 + _known(word))) * (0.4 if word in _COLORS else 1.0)
 
 
 def search(query, kind=None, count=8):
     """The things that fit some words best: ``[(share of the words that fit, thing)]``."""
     asked = [word for word in dict.fromkeys(re.findall(r"[a-z]{2,}", query.lower())) if word not in _EMPTY]
     asked = [(_stem(word), [_stem(other) for other in _GROUPS.get(word, _GROUPS.get(_stem(word), ())) if _stem(other) != _stem(word)]) for word in asked]
-    known = set().union(*(thing.strong | thing.tags for thing in things().values())) if asked else set()
-    strange = [word for word, others in asked if word not in known and not any(other in known for other in others)]
+    strange = [word for word, others in asked if not _known(word) and not any(map(_known, others))]
     asked = [(word, others) for word, others in asked if word not in strange]
-    whole = sum(_rare(word) if word in known else max(_rare(o) for o in others if o in known) for word, others in asked)
+    whole = sum(_rare(word) if _known(word) else max(_rare(o) for o in others if _known(o)) for word, others in asked)
     if not whole:
         return []
     whole += 3.0 * len(strange)  # What it has never heard of, it does not have.
+    scores = {}
+    for word, others in asked:
+        best = {}
+        for one, much in ((word, 1.0), *((other, 0.8) for other in others)):
+            for thing, place in _places().get(one, {}).items():
+                if (not kind or thing.kind == kind) and place * much > best.get(thing, 0.0):
+                    best[thing] = place * much
+        worth = _rare(word if _known(word) else next(o for o in others if _known(o)))
+        for thing, much in best.items():
+            scores[thing] = scores.get(thing, 0.0) + much * worth
     found = []
-    for thing in things().values():
-        if kind and thing.kind != kind:
-            continue
-        points = 0.0
-        for word, others in asked:
-            best = 0.0
-            for one, much in ((word, 1.0), *((other, 0.8) for other in others)):
-                place = 1.0 if one in thing.named else 0.85 if one in thing.strong else 0.7 if one in thing.tags else 0.3 if one in thing.weak else 0.0
-                best = max(best, place * much)
-            points += best * _rare(word if word in known else next(o for o in others if o in known))
-        if points > 0.25 * whole:
-            found.append((points / whole + 0.012 * math.log10(1 + thing.liked) + (0.05 if here(thing) else 0.0), points / whole, thing))
+    for thing, points in scores.items():
+        if points > 0.25 * whole:  # Of two that fit as well, rather the one that is here, or that wants nobody named.
+            found.append((points / whole + 0.012 * math.log10(1 + thing.liked) + (0.05 if here(thing) else 0.0) - (0.04 if thing.source in CREDITS else 0.0), points / whole, thing))
     found.sort(key=lambda row: (-row[0], row[2].name))
     return [(fits, thing) for _order, fits, thing in found[:count]]
 
@@ -185,8 +204,23 @@ def _listed(thing):
     return _files[thing.key]
 
 
+def _sum(data, like):
+    """The checksum of some data in the way ``like`` was made: the MD5 of it all, or, with a dash, that of the MD5s of its parts of 8 MB each, as Amazon's storage does."""
+    def md5(part):
+        return hashlib.md5(part, usedforsecurity=False)
+    if "-" not in like:
+        return md5(data).hexdigest()
+    part = 8 * 2 ** 20
+    starts = range(0, len(data), part)
+    return "{:s}-{:d}".format(md5(b"".join(md5(data[at:at + part]).digest() for at in starts)).hexdigest(), len(starts))
+
+
 def _wanted(thing, res):
     """What has to be fetched: ``(resolution, {name in the folder: (address, bytes, md5)})``."""
+    if thing.source == 'amazon':  # One file, as fine as it is.
+        if not re.fullmatch(r"[A-Z0-9]{10}", thing.key):
+            raise ToolError("the library named a file that aratasi does not take")
+        return "4k", {thing.key + ".glb": ("{:s}{:s}/{:s}.glb".format(_AMAZON, thing.key[-1], thing.key), *thing.file)}
     known, order = _listed(thing), {"1k": 1, "2k": 2, "4k": 4, "8k": 8}
 
     def nearest(there):
@@ -268,7 +302,7 @@ def _fetch(thing, res):
     def get(row):
         name, (url, size, md5) = row
         data = unpacked[name] if name in unpacked else _ask(url, size)
-        if name not in unpacked and (len(data) != size or hashlib.md5(data, usedforsecurity=False).hexdigest() != md5):
+        if name not in unpacked and (len(data) != size or _sum(data, md5) != md5):
             raise ToolError("{:s} did not arrive whole".format(name))
         target = os.path.join(folder, *name.split("/"))
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -300,8 +334,14 @@ def asks(args):
 
 def question(args):
     thing = things()[str(args["id"])]
-    return "Fetch {:s} from the free library {:s}. After this yes it may fetch what it needs from {:s} without asking again, a few megabytes for each thing. " \
-        "They learn your internet address and what is fetched, nothing about your scene".format(one_line(thing.name), SOURCES[thing.source], " and ".join(SOURCES.values()))
+    *first, last = SOURCES.values()
+    return "Fetch {:s} from the free library {:s}. After this yes it may fetch what it needs from {:s} and {:s} without asking again, mostly a few megabytes for each thing. " \
+        "They learn your internet address and what is fetched, nothing about your scene".format(one_line(thing.name), SOURCES[thing.source], ", ".join(first), last)
+
+
+def credits():
+    """What has to be named beside a picture or film of this scene, one line for each maker."""
+    return sorted({str(obj[CREDIT]) for obj in bpy.context.scene.objects if CREDIT in obj and not obj.hide_render})
 
 
 def _files_of(thing, res):
@@ -379,8 +419,8 @@ def _model(thing, args):
     from .. import project
     need = "2k" if thing.size and max(thing.size) > 0.5 and hardware.profile_name() != "LIGHT" else "1k"
     res, paths, said = _files_of(thing, need)
-    path = next(p for p in paths if p.lower().endswith(".gltf"))
-    before = set(bpy.data.objects)
+    path = next(p for p in paths if p.lower().endswith((".gltf", ".glb")))
+    before, pictures = set(bpy.data.objects), set(bpy.data.images)
     try:
         project.bring(path)
     except RuntimeError as ex:
@@ -400,12 +440,38 @@ def _model(thing, args):
         obj.matrix_world = move @ obj.matrix_world
     title = str(args.get("name") or thing.name)
     meshes = [obj for obj in new if obj.type == 'MESH']
+    _smaller([image for image in bpy.data.images if image not in pictures], {"1k": 1024, "2k": 2048}[need], title)
+    if thing.source in CREDITS:
+        for obj in meshes:
+            obj[CREDIT] = CREDITS[thing.source]
+        said += ". Tell the person that wherever they show the work they have to name: \u201c{:s}\u201d. aratasi reminds them when a picture or film is ready".format(CREDITS[thing.source])
     for obj in meshes:
         obj.name = title if len(meshes) == 1 else "{:s} {:s}".format(title, re.sub(r"[_.]+", " ", obj.name).strip()[:30])
     bpy.context.view_layer.update()
     size = (high - low) * float(args.get("scale", 1.0))
-    return "brought in {:s}{:s}: {:s}; {:.3g} by {:.3g} by {:.3g} m, its foot at {!s}. Tell the person that it comes from the free library {:s}".format(
-        one_line(thing.name), said, ", ".join(one_line(obj.name) for obj in meshes[:12]), *size, [round(float(v), 4) for v in args.get("location", (0, 0, 0))], SOURCES[thing.source])
+    return "brought in {:s}: {:s}; {:.3g} by {:.3g} by {:.3g} m, its foot at {!s}, its front towards -Y before turning. Tell the person that it comes from the free library {:s}{:s}".format(
+        one_line(thing.name), ", ".join(one_line(obj.name) for obj in meshes[:12]), *size, [round(float(v), 4) for v in args.get("location", (0, 0, 0))], SOURCES[thing.source], said)
+
+
+def _furniture(_words=set()):
+    """The words for things of which there are many to choose from."""
+    if not _words:
+        _words.update(map(_stem, ("chair", "armchair", "sofa", "couch", "stool", "ottoman", "bench", "table", "desk", "nightstand", "bed", "headboard", "cabinet", "shelf", "bookcase", "dresser",
+                                  "lamp", "chandelier", "pendant", "rug", "carpet", "pillow", "cushion", "mirror", "planter", "vase", "fan", "ladder", "clock", "mattress", "cart", "tray", "heater")))
+    return _words
+
+
+def _smaller(images, most, title):
+    """Pictures no finer than they are needed: three of 4096 dots for a lamp fill the memory of a small graphics card soon."""
+    for image in images:
+        if image.size[0] < 2 or image.size[1] < 2:
+            continue
+        much = most / max(image.size)
+        if much < 1:
+            image.scale(max(round(image.size[0] * much), 1), max(round(image.size[1] * much), 1))
+            image.pack()
+        if re.fullmatch(r"(Image|Normal|texture)_.*", image.name):
+            image.name = "{:s} picture".format(title[:50])
 
 
 def note(request):
@@ -418,10 +484,24 @@ def note(request):
                 same = {_stem(word), *(_stem(other) for other in _GROUPS.get(word, _GROUPS.get(_stem(word), ())))}
                 found += [thing for _fits, thing in search(word, kind, 3) if same & thing.named and thing not in found]
             found = found[:9]
+        elif kind == 'MODEL':  # Each thing that is spoken of, with the words before it: a leather sofa, a round coffee table.
+            spoken, found = re.findall(r"[a-z]+|[.,;:]", request.lower()), []
+            for place, word in enumerate(spoken):
+                same = {_stem(word), *(_stem(other) for other in _GROUPS.get(word, _GROUPS.get(_stem(word), ())))}
+                if not word.isalpha() or not same & _furniture():
+                    continue
+                before = []
+                for other in reversed(spoken[max(place - 3, 0):place]):
+                    if other in _EMPTY or not other.isalpha():
+                        break
+                    before.insert(0, other)
+                found += [thing for _fits, thing in search(" ".join((*before, word)), kind, 2) if same & (thing.named | thing.strong) and thing not in found]
+            found = (found or [thing for fits, thing in search(request, kind, 5) if fits >= 0.45])[:8]
         else:
             found = [thing for fits, thing in search(request, kind, 5) if fits >= 0.45]
         if found:
-            lines.append("{:s}: {:s}".format(words, ", ".join("{:s}{:s}".format(thing.id, " (here)" if here(thing) else "") for thing in found)))
+            lines.append("{:s}: {:s}".format(words, ", ".join("{:s}{:s}{:s}".format(
+                thing.id, " = " + one_line(thing.name) if thing.source == 'amazon' else "", " (here)" if here(thing) else "") for thing in found)))
     if not lines:
         return ""
     return "(The free library may help with this. {:s}. Look for more with find_in_library, by the material or thing you need; use one with use_from_library. A photographed surface looks more " \

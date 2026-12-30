@@ -7,6 +7,7 @@ What is made looks real by default: the style of a request, who looks at the wor
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 
@@ -165,10 +166,13 @@ def finding():
     for words, kind, wanted in (("oak wood", 'SURFACE', "oak"), ("couch", 'MODEL', "sofa"), ("old rusty metal", 'SURFACE', "rust"), ("sunset at the beach", 'SKY', "sunset"), ("brown leather", 'SURFACE', "leather")):
         began = time.monotonic()
         rows = library.search(words, kind, 5)
-        check("{:s} finds {:s}, quickly".format(words, wanted), rows and wanted in rows[0][1].id.lower() and time.monotonic() - began < 0.5, [(x.id, f) for f, x in rows])
+        check("{:s} finds {:s}, quickly".format(words, wanted), rows and any(word.startswith(wanted) for word in rows[0][1].strong | rows[0][1].named) and time.monotonic() - began < 0.5, [(x.id, f) for f, x in rows])
     rows = library.search("a blue unicorn", None, 1)
     check("what it does not have does not fit", not rows or rows[0][0] < 0.7, rows and rows[0][0])
     check("a request brings along what may help", "leather" in library.note("make a leather armchair in a living room"))
+    said = library.note("make a cozy living room with a leather sofa, a wooden coffee table and a floor lamp")
+    ready = said.lower().replace("_", " ").partition("ready things: ")[2]
+    check("each thing that is spoken of is looked for", all(word in ready for word in ("leather", "sofa", "coffee table", "lamp")), ready)
     check("and nothing if nothing fits", not library.note("why is it so"), library.note("why is it so"))
 
 
@@ -215,7 +219,7 @@ def _fetching():
     state.data["assistant_library"] = False
     asked = {"id": "oak_veneer_01", "names": ["Board"]}
     check("the first time needs a yes", tools.needs_approval("use_from_library", False, asked) and tools.asks("use_from_library", asked)[0])
-    check("the question says where from and what is told", all(word in tools.approval_text("use_from_library", asked)[0] for word in ("Poly Haven", "nothing about your scene")))
+    check("the question says where from and what is told", all(word in tools.approval_text("use_from_library", asked)[0] for word in ("Poly Haven", "ambientCG", "Amazon Berkeley Objects", "nothing about your scene")))
     state.data["assistant_auto"] = True
     check("also in auto mode", tools.asks("use_from_library", asked)[0])
     state.data["assistant_auto"] = False
@@ -281,6 +285,68 @@ def _fetching():
         state.data["assistant_library"] = False
 
 
-for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, coming_along, fetching):
+def with_a_credit():
+    """Things whose maker wants to be named: a stand-in for a file of Amazon Berkeley Objects."""
+    whole = [thing for thing in library.things().values() if thing.source == 'amazon']
+    check("thousands of real things are in the index", len(whole) > 5000, len(whole))
+    odd = [thing.key for thing in whole if len(thing.file) != 2 or not 1000 < thing.file[0] < library._MOST or not re.fullmatch(r"[0-9a-f]{32}(-\d+)?", thing.file[1]) or len(thing.size) != 3]
+    check("each with its size, its bytes and its checksum", not odd, odd[:5])
+    brands = [thing.name for thing in whole if re.search(r"(?i)amazon ?(brand|basics)|\brivet\b|stone & beam", thing.name)]
+    check("their names say what they are", not brands, brands[:5])
+    for words, wanted in (("a navy velvet sofa", {"sofa", "couch"}), ("persian area rug", {"rug"}), ("wooden dining chair", {"chair"}), ("brass floor lamp", {"lamp"})):
+        names = [thing.strong | thing.tags for _fits, thing in library.search(words, 'MODEL', 5)]
+        check("found: " + words, len(names) == 5 and sum(bool(wanted & name) for name in names) >= 4, names)
+    data = bytes(range(256)) * 70_000  # 17.9 MB, three parts.
+    check("a checksum in parts", library._sum(data, "x-3").endswith("-3") and library._sum(data, "x-3") != library._sum(data[:-1] + b"x", "x-3") and library._sum(b"abc", "") == "900150983cd24fb0d6963f7d28e17f72")
+
+    clear()
+    bpy.ops.mesh.primitive_cube_add(size=1)
+    pot = bpy.context.object
+    pot.dimensions = 0.3, 0.2, 0.4
+    bpy.context.view_layer.update()
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    image = bpy.data.images.new("fine", 1600, 1600)
+    image.generated_type = 'UV_GRID'
+    path = os.path.join(common.out_folder(), "stand_in.png")
+    image.filepath_raw, image.file_format = path, 'PNG'
+    image.save()
+    material = bpy.data.materials.new("pot")
+    material.use_nodes = True
+    node = material.node_tree.nodes.new('ShaderNodeTexImage')
+    node.image = image
+    material.node_tree.links.new(node.outputs["Color"], next(n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs["Base Color"])
+    pot.data.materials.append(material)
+    path = os.path.join(common.out_folder(), "stand_in.glb")
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB')
+    with open(path, "rb") as handle:
+        data = handle.read()
+    clear()
+    for picture in list(bpy.data.images):
+        bpy.data.images.remove(picture)
+    thing = library.things()["B07QD6ZDDH"]
+    ask, kept, file = library._ask, library._kept, thing.file
+    folder = os.path.join(common.out_folder(), "library of things {:d}".format(os.getpid()))
+    asked_for = []
+    library._ask, library._kept = lambda url, most: asked_for.append(url) or data, lambda thing: os.path.join(folder, thing.key)
+    files_of = library._files_of
+    library._files_of = lambda thing, res: library._fetch(thing, res) and ("4k", library.here(thing)["4k"], "")
+    try:
+        text, _image, failed = tools.run("use_from_library", {"id": thing.key})
+        check("a file with another checksum is refused", failed and "did not arrive whole" in text and not library.here(thing), text)
+        thing.file = [len(data), hashlib.md5(data).hexdigest()]
+        text, _image, failed = tools.run("use_from_library", {"id": thing.key, "location": [1, 2, 0], "name": "Pot"})
+        made = bpy.data.objects.get("Pot")
+        check("a thing is brought in at its real size", not failed and made is not None and abs(made.dimensions[2] - 0.4) < 0.01, text)
+        check("from the address of the library", asked_for[-1] == library._AMAZON + "H/B07QD6ZDDH.glb", asked_for)
+        check("its maker is named", "Amazon.com" in text and "CC BY 4.0" in text and library.credits() == [library.CREDITS['amazon']], library.credits())
+        sizes = [max(picture.size) for picture in bpy.data.images if picture.size[0] > 1]
+        check("its pictures are as fine as it needs", 1024 in sizes and 1600 not in sizes, sizes)
+        made.hide_render = True
+        check("what is not seen needs no name", not library.credits())
+    finally:
+        library._ask, library._kept, library._files_of, thing.file = ask, kept, files_of, file
+
+
+for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, coming_along, fetching, with_a_credit):
     section(function)
 common.finish()

@@ -16,7 +16,8 @@ from studio_driver import center, click, close, drag, has, io, point, region, ru
 
 def steps():
     from ui_aratasi import motion
-    from ui_aratasi.studio import finish, work
+    from ui_aratasi.assistant import library
+    from ui_aratasi.studio import canvas, finish, work
 
     yield from click("home.empty")
     yield 0.4
@@ -166,6 +167,15 @@ def steps():
     yield 0.6
     check("the picture is done", finish._job["result"] is not None and os.path.isfile(finish._job["path"]), finish._job["ended"])
     shot("stage_print")
+    finish._job["credits"] = [library.CREDITS['amazon']]
+    copied, copy = [], finish._copy_credits  # The clipboard belongs to the person at this computer, so it is left alone.
+    finish._copy_credits = lambda context: copied.extend(finish._job["credits"])
+    canvas.redraw()
+    yield 0.4
+    shot("stage_print_credits")
+    yield from click("picture.credits")
+    check("what has to be named can be copied", copied == [library.CREDITS['amazon']], copied)
+    finish._copy_credits, finish._job["credits"] = copy, []
     yield from click("picture.close")
     check("and can be put away", not has("picture.close"))
     check("the program's own picture window setting is as before",
