@@ -12,6 +12,8 @@
 - The first start asks once which layout you want: **With AI Studio**, where one scene fills the window and the assistant
   sits beside it, or **Classic** with many panes. Change it later in the menu under Set up aratasi, or at the top of the
   Preferences.
+- Installers: a setup program for Windows, which needs no administrator, a `.deb` package and a `.tar.xz` archive for Linux, and a disk
+  image for Macs with Apple silicon. An update replaces the older version and keeps your settings.
 - The studio stays on screen. The corner of the window and several shortcuts used to bring the classic layout back by
   accident.
 - The assistant shows what it is doing while it works (Thinking, Modeling, Sculpting, Animating and so on), and says

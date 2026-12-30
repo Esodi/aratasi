@@ -377,7 +377,12 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 - **A release:** when all tests pass, `python aratasi/tools/version.py --release` turns "Unreleased" into that version with the date. Then this
   state is committed and uploaded, and "aratasi Windows build" is started on it by hand on GitHub, because a changed changelog alone does not
   start it. When that has succeeded, the same commit gets a tag, such as `v1.1.0`, and the installers are made from the tag. The command
-  itself never tags or publishes.
+  itself never tags or publishes. When the Windows and Linux installers have passed, GitHub puts them with their checksums into a draft on the
+  Releases page. Only you see a draft. It goes public when you press *Publish release* there, and the download buttons of the website lead to it.
+- **Trial installers**, without a tag: on GitHub under Actions, "aratasi installers", *Run workflow*, choose all, windows, linux or mac. They are
+  at the bottom of the page of that run for two weeks, for people who are signed in to GitHub. Windows takes the newest finished Windows build.
+- **The Mac version on a Mac**, if GitHub has no Mac free: the two commands at the top of `aratasi/tools/installer/build_mac.sh`. They end with
+  `out/aratasi-1.1.0-macos-arm64.dmg`, which can be added to the draft by hand.
 - **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
   That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
 - Nothing has been published so far. The tag `v1.0.0` is on your PC only.
@@ -408,9 +413,11 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 - Small renders ran on the RTX 3060, with CUDA and with OptiX.
 - **One thing my tests did to your PC:** early runs overwrote `%TEMP%\quit.blend`, the file behind *Recover Last
   Session*, which Blender and aratasi share. It held a test scene afterwards. Tests now use a folder of their own.
-- GitHub has everything up to 29 December, 11 o'clock (commit feb01ede). What came after it is committed on your PC only, on branch
-  `aratasi`, until you say that I may push again. The branch has a rule that asks for a pull request with an approval. My upload went
-  directly, which GitHub allows for you as the owner.
+- GitHub has everything up to 30 December (commit 86307fff). Later changes wait on your PC until you say that I may upload them. The branch
+  has a rule that asks for a pull request with an approval. My uploads go directly, which GitHub allows for you as the owner.
+- Linux: both packages were installed, opened and removed again on Ubuntu 22.04 and 24.04, Debian 12 and Fedora 45, on GitHub's computers. A
+  real mouse went from the first page into the studio. That was without a graphics card, so a Linux PC with one is still to be tried.
+- The website has a page about aratasi with six videos, and guides with six more. Its download buttons say "coming soon" until 1.1.0 is out.
 - That upload showed that the tests on GitHub's computers failed: four files had faults that only show when each file runs in one piece or
   without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults were put right, and the tests now
   run in four groups side by side. With the next upload, the same day, all passed there: 28 files with 2,950 checks, in 18 minutes.

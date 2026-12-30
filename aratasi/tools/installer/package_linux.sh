@@ -56,5 +56,6 @@ Homepage: https://github.com/Esodi/aratasi
 Description: free 3D creation suite with a built-in AI assistant
  Model, sculpt, paint, animate and render. Based on Blender.
 EOF
+install -m 755 "$here/linux_prerm.sh" "$root/DEBIAN/prerm"
 dpkg-deb --root-owner-group -Zxz --build "$root" "$out/$name.deb"
 ls -l "$out"

@@ -16,7 +16,7 @@ on:
       mac_machine:
         description: Which Mac, if there is none of the usual ones
         type: choice
-        options: [macos-26, macos-15, macos-14]
+        options: [macos-26, macos-15]
         default: macos-26
   push:
     tags: ["v*"]

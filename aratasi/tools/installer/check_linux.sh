@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: check_linux.sh <deb|tar> <folder with the packages> <folder for a picture>
+# Usage: check_linux.sh <deb|tar> <folder with the packages> <folder for pictures>
 # Run in an empty container as root: installs aratasi the way a person would, runs it with and without a window, and takes it away again.
 set -euo pipefail
 
@@ -22,7 +22,7 @@ try() {
     run "$1" --background --factory-startup --python-exit-code 1 --python "$here/smoke.py"
     mkdir -p "$shots"
     run timeout 300 xvfb-run -a -s "-screen 0 1600x1000x24" "$1" --window-geometry 0 0 1600 1000 --factory-startup \
-        --python-exit-code 1 --python "$here/window.py" -- "$shots/$system.png" 2>&1 | tee /tmp/window.log
+        --python-exit-code 1 --python "$here/window.py" -- "$shots/$system" 2>&1 | tee /tmp/window.log
     grep -q "^window drawn" /tmp/window.log
 }
 
@@ -31,18 +31,18 @@ if [ "$kind" = deb ]; then
     apt-get update -qq
     apt-get install -y -qq "$out"/*.deb > /dev/null
     # Only for looking at it. A desktop has a screen and a graphics driver of its own.
-    apt-get install -y -qq xvfb xauth x11-utils libgl1-mesa-dri desktop-file-utils > /dev/null
+    apt-get install -y -qq xvfb xauth x11-utils x11-apps xdotool libgl1-mesa-dri desktop-file-utils > /dev/null
     desktop-file-validate /usr/share/applications/aratasi.desktop
     cat /opt/aratasi/SOURCE.txt
     try aratasi
     apt-get remove -y -qq aratasi > /dev/null
     if [ -e /opt/aratasi ] || [ -e /usr/bin/aratasi ] || [ -e /usr/share/applications/aratasi.desktop ]; then
         echo "something is left after removing it"
-        ls -R /opt/aratasi | head
+        find /opt/aratasi | tail -20
         exit 1
     fi
 else
-    dnf -y -q install tar xz findutils which desktop-file-utils xorg-x11-server-Xvfb xwininfo mesa-dri-drivers mesa-libGL mesa-libEGL \
+    dnf -y -q install tar xz findutils which desktop-file-utils xorg-x11-server-Xvfb xwininfo xwd xdotool mesa-dri-drivers mesa-libGL mesa-libEGL \
         libX11 libXi libXxf86vm libXfixes libXrender libXext libxkbcommon libSM libICE > /dev/null
     place="/home/somebody/My Programs"  # With a space, as folders have.
     mkdir -p "$place"
