@@ -76,6 +76,20 @@ def figures():
     check("adults only", failed and "adult" in text, text)
 
 
+def mannequin():
+    """The body is that of a dress maker's dummy, for every build and age."""
+    kept = human.pack()
+    bust, most = kept.of(("breast",))[:, 0], []
+    for kind, build, age in (('WOMAN', 'AVERAGE', 20), ('WOMAN', 'AVERAGE', 45), ('WOMAN', list(human.BUILDS)[-1], 30), ('MAN', 'AVERAGE', 30), ('MAN', list(human.BUILDS)[-1], 50)):
+        points = human.person(kind, build, age, 'MIXED', 1)[0]
+        for side in (1, -1):
+            mine = np.flatnonzero((bust > 0.4) & (points[:, 0] * side > 0.02))
+            _near, flat, high, _up = human._beside(points, points[mine[points[mine, 1].argmin()]])
+            far = np.linalg.norm(flat, axis=1)
+            most.append(float(np.abs(high - human._curve(flat, high, far > 0.02))[far < 0.018].max()))
+    check("nothing stands out at the chest", max(most) < 0.003 and np.median(most) < 0.001, [round(v * 1000, 2) for v in most])
+
+
 def hair():
     empty()
     run("add_person", kind='MAN', name="Omar", location=[1, 0, 0])
@@ -298,6 +312,6 @@ def persons():
     check("once is enough", failed and "as it was made" in text, text)
 
 
-for part in (figures, hair, skin, trades, persons):
+for part in (figures, mannequin, hair, skin, trades, persons):
     common.section(part)
 common.finish()

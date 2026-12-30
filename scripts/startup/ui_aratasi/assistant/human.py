@@ -402,6 +402,32 @@ def _bald(points):
         low = crotch[crotch[:, 2].argmin()]
         some = np.maximum(some, 1 - _smooth((np.linalg.norm((skin - low - (0, -0.02, 0.02)) * (1.4, 1, 1), axis=1) - 0.03) / 0.03))
     kept.even(points, some, 14)
+    for side in (1, -1, 1, -1):  # What is left of a point there goes into the curve of what is around it.
+        mine = np.flatnonzero((bust > 0.4) & (skin[:, 0] * side > 0.02))
+        _capped(skin, skin[mine[skin[mine, 1].argmin()]].copy())
+
+
+def _beside(skin, peak, wide=0.046):
+    """The places around ``peak`` as seen from straight above it: which points, their two coordinates, and their heights."""
+    near = np.flatnonzero(np.linalg.norm(skin - peak, axis=1) < wide)
+    middle = skin[near].mean(axis=0)
+    _u, _s, axes = np.linalg.svd(skin[near] - middle, full_matrices=False)
+    flat = (skin[near] - peak) @ axes.T
+    return near, flat[:, :2], flat[:, 2], axes[2]
+
+
+def _curve(flat, high, ring):
+    """The heights of the smooth curve through the points of ``ring``."""
+    x, y = flat[:, 0] / 0.04, flat[:, 1] / 0.04
+    terms = np.stack([np.ones(len(x)), x, y, x * x, x * y, y * y], axis=1)
+    return terms @ np.linalg.lstsq(terms[ring], high[ring], rcond=None)[0]
+
+
+def _capped(skin, peak):
+    near, flat, high, up = _beside(skin, peak)
+    far = np.linalg.norm(flat, axis=1)
+    off = _curve(flat, high, far > 0.02) - high
+    skin[near] += (off * (1 - _smooth((far - 0.018) / 0.018)))[:, None] * up
 
 
 def person(kind='MAN', build='AVERAGE', age=30, origin='MIXED', face=1):
