@@ -213,6 +213,17 @@ def steps():
     yield 0.3
     check("set up is one click away", has("talk.where.ollama"))
     shot("place_setup")
+    from ui_aratasi import state as kept
+    from ui_aratasi.studio.ui import io as pointer
+    before = kept.data["assistant_library"]
+    pointer.scrolls["talk.setup"] = 1e5
+    yield 0.3
+    check("its last switches are within reach", has("talk.library") and has("talk.start"))
+    shot("place_setup_end")
+    yield from click("talk.library")
+    yield 0.2
+    check("the free libraries can be switched", kept.data["assistant_library"] != before)
+    kept.put("assistant_library", before)
     yield from close()
 
     # What it is doing shows while it works, and that it has finished.

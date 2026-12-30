@@ -750,6 +750,7 @@ def _draw_settings(context, layout, width):
     box.label(text="How things should look")
     box.row(align=True).prop(context.window_manager, "aratasi_style", expand=True)
     box.prop(context.window_manager, "aratasi_check", text="Check its own work")
+    box.prop(context.window_manager, "aratasi_library", text="Fetch from Poly Haven and ambientCG")
     box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
     _paragraph(box, width - 2, privacy_note())
 
@@ -999,6 +1000,14 @@ def _set_check(_self, value):
     state.put("assistant_check", value)
 
 
+def _get_library(_self):
+    return state.data["assistant_library"]
+
+
+def _set_library(_self, value):
+    state.put("assistant_library", value)
+
+
 def _get_style(_self):
     return [key for key, _name, _tip in style.CHOICES].index(style.chosen())
 
@@ -1068,6 +1077,7 @@ def register():
     bpy.types.WindowManager.aratasi_check = BoolProperty(
         name="Check its own work", get=_get_check, set=_set_check,
         description="Tests what it made and lets it put right what is wrong. Uses a few more requests")
+    bpy.types.WindowManager.aratasi_library = BoolProperty(name="Fetch from free libraries", get=_get_library, set=_set_library, description=library.ABOUT)
     bpy.types.WindowManager.aratasi_style = EnumProperty(name="How things should look", items=style.CHOICES, get=_get_style, set=_set_style)
     bpy.types.WindowManager.aratasi_at_start = BoolProperty(
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
@@ -1087,6 +1097,7 @@ def unregister():
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
     del bpy.types.WindowManager.aratasi_auto
+    del bpy.types.WindowManager.aratasi_library
     del bpy.types.WindowManager.aratasi_style
     del bpy.types.WindowManager.aratasi_at_start
     del bpy.types.WindowManager.aratasi_accept

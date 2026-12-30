@@ -28,6 +28,8 @@ from .. import hardware, sky, state
 from .base import ToolError, find, one_line
 
 SOURCES = {'polyhaven': "Poly Haven", 'ambientcg': "ambientCG"}
+ABOUT = "Photographed surfaces, skies and things from Poly Haven and ambientCG, given to everybody for any use. Off: it asks the first time. They learn your internet address " \
+    "and what is fetched, nothing about your scene"
 _API = "https://api.polyhaven.com/files/"
 _AMBIENT = "https://ambientcg.com/api/v3/assets?include=downloads&limit=1&id="
 _FROM = {"api.polyhaven.com", "dl.polyhaven.org", "dl.polyhaven.com", "ambientcg.com", "acg-download.struffelproductions.com"}
