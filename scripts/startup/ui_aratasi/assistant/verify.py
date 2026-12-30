@@ -12,7 +12,8 @@ find goes back to the model to put right, and the tests run again. When they fin
 nothing, the model compares what is really there with the request once more.
 
 It ends: after :data:`ROUNDS` tries, or as soon as a try changes nothing about what
-was found. What is left over is told to the person, not hidden.
+was found. What was left as it is, is not said to the model again. What is left over
+is told to the person, not hidden.
 """
 
 import contextlib
@@ -871,7 +872,7 @@ class Check:
         self.changes = 0
         self._reviewed_at = -1
         self._issues = set()  # Health problems the scene had already.
-        self._sent = None  # What the tests found last time.
+        self._told = {}  # What the tests found before, as it was said. Said again only if it is not the same any more.
         self._ever = set()
         self._pushed = False
         self._script = False
@@ -1245,15 +1246,18 @@ class Check:
         self._ever.update(faults)
         failures = self._failures()
         self.failed.clear()  # Said once: whether it was done another way only the model knows.
-        if (faults or failures) and faults != self._sent and self.rounds < ROUNDS:
+        fresh = {key: text for key, text in faults.items() if self._told.get(key) != text}
+        if (fresh or failures) and self.rounds < ROUNDS:
             self.rounds += 1
-            self._sent = faults
-            count = len(faults) + failures.count("\n- ") + failures.startswith("- ")
+            self._told.update(fresh)
+            count = len(fresh) + failures.count("\n- ") + failures.startswith("- ")
             message = _HEAD + "You said the work is finished."
-            if faults:
-                message += "\nMeasuring the scene found this:\n" + "\n".join("- " + f for f in faults.values())
+            if fresh:
+                message += "\nMeasuring the scene found this:\n" + "\n".join("- " + f for f in fresh.values())
             if failures:
                 message += "\nThese steps failed, and nothing shows that they were done another way since:\n" + failures
+            if len(fresh) < len(faults):
+                message += "\nWhat was found before and you left as it is, is not said again."
             message += "\nPut right what is wrong, with the tools and the numbers above, and leave everything else as it is. If " \
                 "something is meant to be that way, leave it. Then give the account of the whole work for the person."
             return message, "Checking the work: {:d} {:s} to look at again".format(count, "thing" if count == 1 else "things")

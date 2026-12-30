@@ -280,6 +280,8 @@ def lights():
     around = {key: value[:, :6].mean() for key, value in shown.items()}
     check("every mood shows something", all(value.max() > 0.12 for value in shown.values()), {k: float(v.max()) for k, v in shown.items()})
     check("a silhouette is dark before a bright background", ball['SILHOUETTE'] < 0.35 * around['SILHOUETTE'], (ball, around))
+    run("set_lighting", preset='SILHOUETTE', subject="Head")
+    run("set_lighting", preset='BRIGHT', subject="Head", backdrop="NONE")
     check("its background is ordinary again afterwards", not any(n.name.startswith(lighting.BACKDROP) for n in scene.world.node_tree.nodes))
     neon = shown['NEON'][36:60]
     check("neon has a red side and a blue side", abs((neon[:, 53:58, 0] - neon[:, 53:58, 2]).mean() - (neon[:, 38:43, 0] - neon[:, 38:43, 2]).mean()) > 0.15)

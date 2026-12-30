@@ -75,6 +75,17 @@ def measured():
     bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.01, depth=0.008)
     check("a nut may have six sides", "corners" not in found(surfaces=False))
     clear()
+    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.012, depth=0.006, location=(0, 0, 0.003))
+    bpy.ops.object.shade_smooth()
+    check("by itself a small thing is looked at from near", {"corners"} <= found(surfaces=False), found(surfaces=False))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=128, ring_count=64, radius=0.45, location=(0, 0, 0.456))
+    bpy.ops.object.shade_smooth()
+    check("under a chair nobody sees that it is not quite round", not found(surfaces=False), found(surfaces=False))
+    check("nor that its colour is even", not any("Glide" in text for text in realism.faults([o.name for o in bpy.context.scene.objects]).values()))
+    bpy.ops.object.camera_add(location=(0, -0.12, 0.01), rotation=(1.5708, 0, 0))
+    bpy.context.scene.camera = bpy.context.object
+    check("but it is seen if the camera is near", "corners" in found(surfaces=False), found(surfaces=False))
+    clear()
     bpy.ops.mesh.primitive_plane_add(size=0.3)
     check("paper needs no round edge", not found(surfaces=False), found(surfaces=False))
     clear()
@@ -109,6 +120,27 @@ def in_the_check():
     check("a new thing is measured, an old one left alone", said("make a stool") == {("real", "edges", "New")}, said("make a stool"))
     check("a box that was asked for stays a box", not said("add a box"), said("add a box"))
     check("a cartoon may have hard edges", not said("make a cartoon stool"), said("make a cartoon stool"))
+
+
+def not_twice():
+    """What the assistant left as it is on purpose is not brought up again, but the person hears of it."""
+    clear()
+    one = verify.Check("make a stool")
+    one.starts()
+    given = {"shape": "CUBE", "name": "Stool", "size": [0.3, 0.3, 0.3], "location": [0, 0, 0.15]}
+    tools.run("add_object", given)
+    one.saw("add_object", given, "", False, changes=True)
+    first, _line = one.next("It is done.")
+    check("said once", "razor" in first, first[:200])
+    given = {"names": ["Stool"], "color": "#803010"}
+    tools.run("set_material", given)
+    one.saw("set_material", given, "", False, changes=True)
+    again, line = one.next("It is done. The edges are meant to be sharp.")
+    check("and not again", "razor" not in again, again[:300])
+    one.trades, one.reviews = [], verify.REVIEWS
+    one._told.update(one.faults())
+    message, line = one.next("It is done.")
+    check("the person is told", not message and "razor" in line, (message[:100], line))
 
 
 def in_course():
@@ -355,6 +387,6 @@ def with_a_credit():
         library._ask, library._kept, library._files_of, thing.file = ask, kept, files_of, file
 
 
-for function in (styles, who_looks, measured, in_the_check, in_course, finished_picture, finding, told, coming_along, fetching, with_a_credit):
+for function in (styles, who_looks, measured, in_the_check, not_twice, in_course, finished_picture, finding, told, coming_along, fetching, with_a_credit):
     section(function)
 common.finish()

@@ -14,6 +14,7 @@ import math
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 from . import labels
 from .base import one_line
@@ -134,8 +135,8 @@ def _edges(name, form):
                 one_line(name), length, math.degrees(float(np.median(form.turn[sharp]))), width)), length / size
 
 
-def _corners(name, form):
-    """Round things on which the single faces are seen."""
+def _corners(name, form, frame=0.0):
+    """Round things on which the single faces are seen, in a picture that shows ``frame`` metres."""
     size = float(form.size.max())
     if not 0.005 <= size <= 25.0:
         return None
@@ -145,7 +146,8 @@ def _corners(name, form):
         return None
     off = form.wide / 2 * np.tan(form.turn / 4)  # How far the flat face lies from the round surface it stands for.
     # Shaded flat, a face shows as soon as it is a few pixels wide; else only where the outline has a corner.
-    seen = bent & ((off > 0.8 * size / _ACROSS) | form.flat & (form.wide > 6 * size / _ACROSS))
+    frame = max(size, frame)
+    seen = bent & ((off > 0.8 * frame / _ACROSS) | form.flat & (form.wide > 6 * frame / _ACROSS))
     share = float(form.length[seen].sum()) / total
     if share < 0.3 or float(form.length[seen].sum()) < 0.5 * size:
         return None
@@ -213,10 +215,23 @@ def dots_in_a_metre(obj, size):
     camera = scene.camera
     if camera is None or camera.data.type != 'PERSP':
         return usual
-    from mathutils import Vector
     away = min((camera.matrix_world.translation - obj.matrix_world @ Vector(corner)).length for corner in obj.bound_box)
     away = max(away, camera.data.clip_start, 0.02)
     return scene.render.resolution_x * camera.data.lens / (camera.data.sensor_width * away)
+
+
+def _frames(objects):
+    """
+    How many metres the closest picture shows that somebody takes of each thing: ``{name: metres}``. Of the foot of a chair nobody takes one by itself, but one of
+    a quarter of the chair; and what stands before a camera is seen as that sees it.
+    """
+    corners = np.array([obj.matrix_world @ Vector(corner) for obj in objects for corner in obj.bound_box]) if objects else np.zeros((1, 3))
+    whole = min(float((corners.max(axis=0) - corners.min(axis=0)).max()), 4.0)
+    frames = {}
+    for obj in objects:
+        size = max(max(obj.dimensions), 1e-6)
+        frames[obj.name] = max(size, min(whole / 4, _ACROSS / dots_in_a_metre(obj, whole / 4)))
+    return frames
 
 
 def faults(names, *, surfaces=True):
@@ -224,6 +239,7 @@ def faults(names, *, surfaces=True):
     objects = [bpy.context.scene.objects[name] for name in names[:_MOST_THINGS] if name in bpy.context.scene.objects]
     found, even = [], {}
     seen = set()
+    frames = _frames([obj for obj in objects if obj.type == 'MESH'])
     for obj in objects:
         if obj.type != 'MESH':
             continue
@@ -234,13 +250,15 @@ def faults(names, *, surfaces=True):
         form = _Form(obj)
         if not form.good:
             continue
+        frame = frames[obj.name]
+        tiny = float(form.size.max()) < frame / 8  # A screw, a glide under a foot.
         figure = "aratasi_kind" in obj or obj.parent is not None and "aratasi_kind" in obj.parent  # The body, and the eyes in it.
-        if not figure:
+        if not figure and not tiny:
             if not all(_rounds_by_itself(slot.material) for slot in obj.material_slots) or not obj.material_slots:
                 sharp = _edges(obj.name, form)
                 if sharp:
                     found.append((2.0 + min(sharp[1] / 10, 1.0), ("real", "edges", obj.name), sharp[0]))
-            corners = _corners(obj.name, form)
+            corners = _corners(obj.name, form, frame)
             if corners:
                 found.append((2.5 + corners[1], ("real", "corners", obj.name), corners[0]))
         if not surfaces:
@@ -254,12 +272,13 @@ def faults(names, *, surfaces=True):
             same = evenness(slot.material)
             if same and ('SHINE' in same and ('COLOR' in same or 'RELIEF' in same)):
                 share = float(form.area[np.minimum(form.slots, len(obj.material_slots) - 1) == index].sum())
-                row = even.setdefault(slot.material.name, [0.0, same, []])
+                row = even.setdefault(slot.material.name, [0.0, same, [], True])
                 row[0] += share
+                row[3] = row[3] and tiny
                 row[2].append(obj.name)
     whole = sum(row[0] for row in even.values()) or 1.0
-    for name, (area, same, things) in even.items():
-        if area < 0.02 * whole and area < 0.01:
+    for name, (area, same, things, tiny) in even.items():
+        if tiny or area < 0.02 * whole and area < 0.01:
             continue  # Screws and the like.
         words = [word for key, word in (('COLOR', "one colour"), ('SHINE', "one shine"), ('RELIEF', "no relief")) if key in same]
         found.append((3.0 + area / whole, ("real", "even", name), (
