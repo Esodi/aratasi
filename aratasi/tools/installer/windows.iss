@@ -36,6 +36,10 @@ Name: "blend"; Description: "Open .blend files with aratasi"; Flags: unchecked
 ; When updating: nothing of the older version may stay between the new files. Settings and add-ons of the person are elsewhere.
 Type: filesandordirs; Name: "{app}\5.2"
 
+[UninstallDelete]
+; What Python wrote beside its scripts is in no list of the setup.
+Type: filesandordirs; Name: "{app}\5.2"
+
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 

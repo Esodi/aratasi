@@ -89,8 +89,11 @@ jobs:
           & "$dir\aratasi.exe" --background --factory-startup --python-exit-code 1 --python aratasi\tools\installer\smoke.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
-          foreach ($try in 1..30) { if (-not (Test-Path "$dir\aratasi.exe")) { break }; Start-Sleep 2 }
-          if (Test-Path "$dir\aratasi.exe") { throw 'The program is still there after uninstalling' }
+          foreach ($try in 1..30) { if (-not (Test-Path $dir)) { break }; Start-Sleep 2 }
+          if (Test-Path $dir) {
+              Get-ChildItem $dir -Recurse -File | Select-Object -First 20 -ExpandProperty FullName
+              throw 'Something is still there after uninstalling'
+          }
           "installed, ran and uninstalled"
 
       - uses: actions/upload-artifact@v7
