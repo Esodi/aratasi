@@ -417,6 +417,11 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
   has a rule that asks for a pull request with an approval. My uploads go directly, which GitHub allows for you as the owner.
 - Linux: both packages were installed, opened and removed again on Ubuntu 22.04 and 24.04, Debian 12 and Fedora 45, on GitHub's computers. A
   real mouse went from the first page into the studio. That was without a graphics card, so a Linux PC with one is still to be tried.
+- Windows: the setup was installed on your PC, opened and removed again, and an update over an older version was tried on GitHub. Nothing stays
+  behind, and the settings are kept.
+- Mac: GitHub built the disk image, opened it and made a test render. Its window has not been seen yet.
+- The trial installers of 1.1.0 for all three systems are in `C:\Users\HP VICTUS\Documents\Projects\aratasi-installers`. None is signed, so
+  Windows and macOS warn at the first start.
 - The website has a page about aratasi with six videos, and guides with six more. Its download buttons say "coming soon" until 1.1.0 is out.
 - That upload showed that the tests on GitHub's computers failed: four files had faults that only show when each file runs in one piece or
   without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults were put right, and the tests now
