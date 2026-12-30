@@ -76,6 +76,30 @@ def looks():
     check("and nothing is black or white", 0.15 < values.min() and values.max() < 0.95, (float(values.min()), float(values.max())))
 
 
+def like_a_studio():
+    """The strongest lamp throws the shadow, weaker ones stay off the paper, and it reaches as far as the thing goes."""
+    empty()
+    ball(1.0)
+    thing = bpy.data.objects["Ball"]
+    run("set_lighting", preset='SOFT')
+    lamps = {o.name: o.light_linking.receiver_collection for o in bpy.data.objects if o.type == 'LIGHT'}
+    check("the main lamp shines on the paper", lamps.get("Key light", 1) is None, lamps)
+    group = lamps.get("Rim light")
+    check("a lamp from behind does not", group is not None and group.collection_objects[0].light_linking.link_state == 'EXCLUDE' and sheet().name in group.objects, lamps)
+    near = sheet().dimensions.x
+    thing.keyframe_insert("location", frame=1)
+    thing.location.y -= 3
+    thing.keyframe_insert("location", frame=60)
+    bpy.context.scene.frame_end = 60
+    bpy.context.scene.frame_set(1)
+    run("set_lighting", preset='SOFT')
+    check("it reaches as far as the thing goes", sheet() is not None and abs(sheet().dimensions.x - near - 3) < 0.1 and abs(sheet().location.y - (thing.location.y - 1.5)) < 0.05,
+          (near, sheet() and sheet().dimensions[:], sheet() and sheet().location[:]))
+    run("set_lighting", preset='SOFT', backdrop="NONE")
+    check("nothing of it is left behind", not [c for c in bpy.data.collections if c.name.startswith("Not on the paper")]
+          and not any(o.light_linking.receiver_collection for o in bpy.data.objects if o.type == 'LIGHT'))
+
+
 def stays_away():
     empty()
     ball()
@@ -125,6 +149,6 @@ def goes():
     check("the button Backdrop takes it away as well", sheet() is None and finish.backdrop_of(bpy.context.scene) is None)
 
 
-for section in (comes, looks, stays_away, goes):
+for section in (comes, looks, like_a_studio, stays_away, goes):
     common.section(section)
 common.finish()
