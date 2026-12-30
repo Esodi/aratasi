@@ -28,7 +28,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, lighting, motion, project, state
-from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, repeating, skeleton, timeline, tools
+from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, realism, repeating, skeleton, style, timeline, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -999,6 +999,15 @@ class Check:
             found["bare", name] = "{:.0f} % of the surface of {:s} has no material and is plain grey, while the rest has one. Give those faces one too.".format(max(100 * open_, 1), one_line(name))
         return found
 
+    def _unreal(self, new):
+        """What gives new things away as made by a computer, if they are to look real."""
+        if style.of(self.request) != 'REALISTIC' or experts._PLAIN.search(self.request) or experts._COPIED.search(self.request):
+            return {}
+        objects = bpy.context.scene.objects
+        names = [n for n in new if _shows(objects[n]) and not objects[n].hide_render and not objects[n].is_holdout and not objects[n].is_shadow_catcher
+                 and n not in self.cutters and not _NOT_SHOWN.search(n)]
+        return realism.faults(names, surfaces=not _ONLY_FORM.search(self.request))
+
     def _heard(self):
         """What is wrong with what is heard, and what was asked for but is not heard."""
         known, others = mixing.ours(), mixing.others()
@@ -1124,6 +1133,7 @@ class Check:
         found.update(_too_far(now, changed))
         found.update(_doubled({n: now[n] for n in names}, changed))
         found.update(_hidden(names, now, changed))
+        found.update(self._unreal(new))
         found.update(_lying(new, now))
         for name in sorted(self.cutters & set(names)):
             planned = desk.now().plan is not None and name in desk.now().plan.parts and not re.search(r"cut|hole|tool|bool", name, re.I)
@@ -1254,7 +1264,8 @@ class Check:
         if self.trades is None:
             _now, new, _altered, _gone = self._compare()
             planned = desk.now().plan is not None and any(part.details for part in desk.now().plan.parts.values())
-            self.trades = experts.for_request(self.request, made=bool(new), sees=sees, planned=planned) \
+            built = any(_shows(bpy.context.scene.objects[name]) for name in new)
+            self.trades = experts.for_request(self.request, made=bool(new), sees=sees, planned=planned, built=built, style=style.of(self.request)) \
                 if state.data.get("assistant_experts", True) else []
         if self.trades and not self.refused:
             _key, name, task = self.trades.pop(0)

@@ -70,6 +70,38 @@ def tint(scene):
             reach.outputs[0].default_value = max(wide, 100) * {'OVERCAST': 0.35}.get(preset, 0.75)
 
 
+def from_picture(scene, path, name, *, turn=0.0, strength=1.0, seen=True):
+    """Light a scene by a photograph of everything around a place. ``turn`` is in degrees; without ``seen`` the background stays plain."""
+    clear(scene)
+    world = bpy.data.worlds.new(name)
+    world.use_nodes = True
+    world[TAG] = "PICTURE"
+    tree = world.node_tree
+    end = next(n for n in tree.nodes if n.type == 'OUTPUT_WORLD')
+    light = next(n for n in tree.nodes if n.type == 'BACKGROUND')
+    place, way, picture = (tree.nodes.new(kind) for kind in ('ShaderNodeTexCoord', 'ShaderNodeMapping', 'ShaderNodeTexEnvironment'))
+    picture.image = bpy.data.images.load(path, check_existing=True)
+    way.inputs["Rotation"].default_value = (0.0, 0.0, math.radians(turn))
+    tree.links.new(place.outputs["Generated"], way.inputs["Vector"])
+    tree.links.new(way.outputs["Vector"], picture.inputs["Vector"])
+    tree.links.new(picture.outputs["Color"], light.inputs["Color"])
+    light.inputs["Strength"].default_value = strength
+    if not seen:
+        plain, ray, both = (tree.nodes.new(kind) for kind in ('ShaderNodeBackground', 'ShaderNodeLightPath', 'ShaderNodeMixShader'))
+        plain.inputs["Color"].default_value = (0.62, 0.62, 0.62, 1.0)
+        tree.links.new(ray.outputs["Is Camera Ray"], both.inputs[0])
+        tree.links.new(light.outputs[0], both.inputs[1])
+        tree.links.new(plain.outputs[0], both.inputs[2])
+        tree.links.new(both.outputs[0], end.inputs["Surface"])
+    for index, node in enumerate((place, way, picture)):
+        node.location = (-900 + 220 * index, 0)
+    if world.users and scene.world is not None and not scene.world.users:
+        bpy.data.worlds.remove(scene.world)
+    scene.world = world
+    tint(scene)
+    return world
+
+
 def _toward(height, turn):
     """The way to the sun: ``height`` over the horizon, ``turn`` from -Y, the front, towards +X, both in degrees."""
     h, t = math.radians(height), math.radians(turn)

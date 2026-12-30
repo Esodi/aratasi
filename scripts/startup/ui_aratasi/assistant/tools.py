@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -222,6 +222,17 @@ TOOLS = [
         "texture set, or the name of their folder; which one is the colour, roughness, metal, normal map or height is found out by itself. size is "
         "how wide the picture is in reality in metres, such as 2 for a piece of wall. Nothing has to be unwrapped. turn is in degrees, relief in percent."),
      "parameters": _object({"names": _NAMES, "files": _NAMES, "size": _NUMBER, "turn": _NUMBER, "relief": _NUMBER, "color": _COLOR}, ["names", "files"])},
+    {"name": "find_in_library", "description": (
+        "Search free libraries for photographed surfaces (kind SURFACE), skies and rooms that give real light and reflections (SKY), and ready things such as furniture, plants, "
+        "rocks and tools (MODEL). words are plain: the material, place or thing, its colour, age and state, such as old oak planks. It answers with ids, real sizes and what fits best. Nothing is fetched yet."),
+     "parameters": _object({"words": _TEXT, "kind": _choice('SURFACE', 'SKY', 'MODEL'), "count": _INTEGER}, ["words"])},
+    {"name": "use_from_library", "description": (
+        "Use something found with find_in_library, by its id. A SURFACE is laid on the things in names at its real size (size changes how wide it is in metres, turn its direction in degrees, color dyes it and "
+        "keeps its light and dark, relief is in percent). A SKY lights the scene and is its background (turn, strength 1 as it was, seen false for light and reflections only). A MODEL is put with its foot at location "
+        "(turn, scale 1 is its real size, name)."),
+     "parameters": _object({
+         "id": _TEXT, "names": _NAMES, "size": _NUMBER, "turn": _NUMBER, "relief": _NUMBER, "color": _COLOR, "strength": _NUMBER, "seen": {"type": "boolean"},
+         "location": _VECTOR, "scale": _NUMBER, "name": _TEXT}, ["id"])},
     {"name": "weather", "description": (
         "Let age and weather leave their traces, over whatever material a thing has. They follow its shape: WORN (rubbed off at the edges; under says what "
         "comes to light), RUST, DIRT (in corners and below), STAINS (ran down), MOSS, SOOT, SCRATCHES, CRACKS, WET, and DUST and SNOW on what looks up. "
@@ -589,7 +600,7 @@ for _tool in TOOLS:
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
-READ_ONLY = {"timeline", "plan", "compare_picture", "compare_model", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
+READ_ONLY = {"find_in_library", "timeline", "plan", "compare_picture", "compare_model", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
              "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill"}
 
 
@@ -611,7 +622,7 @@ def needs_approval(name, ask_first, arguments=None):
         return True
     if name in {"speak", "add_sound", "add_music"} and sounds.asks(arguments) or name == "real_film" and footage.asks(arguments):
         return True
-    if name == "bake_textures" and baking.asks(arguments):
+    if name == "bake_textures" and baking.asks(arguments) or name == "use_from_library" and library.asks(arguments):
         return True
     return ask_first and name not in READ_ONLY
 
@@ -619,7 +630,7 @@ def needs_approval(name, ask_first, arguments=None):
 def asks(name, arguments=None):
     """Whether this call needs a yes, as the person has set it, and why it does although auto mode is on."""
     if state.data["assistant_auto"]:
-        why = auto.stops(name, arguments)
+        why = "it goes online to a free library for the first time" if name == "use_from_library" and library.asks(arguments) else auto.stops(name, arguments)
         return bool(why), why
     return needs_approval(name, state.data["assistant_ask_first"], arguments), ""
 
@@ -631,6 +642,8 @@ def approval_text(name, arguments):
     """
     if name == "run_python":
         return "Run a script. It says: " + one_line(arguments.get("why", ""))[:300], arguments.get("code", "")
+    if name == "use_from_library" and library.asks(arguments):
+        return library.question(arguments), ""
     if name == "run_command" and commands.reaches_outside(arguments.get("command", ""), arguments.get("arguments")):
         inner = "".join("\n    {:s}={!r},".format(key, value)
                         for key, value in (arguments.get("arguments") or {}).items())
@@ -1459,7 +1472,7 @@ _RUN = {
     "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
-    "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
+    "set_material": _set_material, "use_textures": dressing.use_textures, "find_in_library": library.find_in_library, "use_from_library": library.use_from_library, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
     "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "effect": alive.with_layers(effects.effect), "picture_effect": picture.picture_effect, "real_film": footage.real_film, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
@@ -1480,7 +1493,7 @@ _RUN = {
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt", "follow_model"}
+_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "use_from_library", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt", "follow_model"}
 
 
 def _which(arguments, given):
@@ -1775,7 +1788,7 @@ def describe(name, arguments, exact=False):
     words = {
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
-        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on",
+        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on", "find_in_library": "Searching the library for", "use_from_library": "Taking from the library",
         "weather": "Taking the traces of time off" if args.get("remove") or args.get("amount") == 0 else "Letting time pass on", "add_label": "Taking a label off" if args.get("remove") else "Putting a label on",
         "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "timeline": "Looking at what happens when", "speak": "Taking speech out of" if args.get("remove") else "Speaking", "add_sound": "Taking out a sound" if args.get("remove") else "Adding a sound",

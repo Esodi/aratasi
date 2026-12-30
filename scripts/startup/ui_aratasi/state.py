@@ -40,6 +40,8 @@ DEFAULTS = {
     "assistant_auto": False,  # Go ahead without a yes, except for what cannot be taken back, see assistant/auto.py.
     "assistant_check": True,  # Test the work and let the assistant put right what is found, before it is finished.
     "assistant_look": True,  # Show models that can see a picture after each turn that changed something.
+    "assistant_style": "REALISTIC",  # How real what it makes is to look: REALISTIC, STYLISED or QUICK, see assistant/style.py.
+    "assistant_library": False,  # Whether the person said yes to fetching things from free libraries, see assistant/library.py.
     "assistant_experts": True,  # Let detailed work be looked at again as one trade after the other would.
     "assistant_key": "",  # Encrypted on Windows, see assistant/keystore.py.
     "assistant_key_openrouter": "",

@@ -10,6 +10,8 @@ from ui_aratasi.assistant import adapt
 
 # Stand-in models have prepared answers and none for a question about their work. test_verify switches it on.
 state.data["assistant_check"] = False
+# Tests make plain shapes in plain colours. test_realism is about how real things look.
+state.data["assistant_style"] = 'STYLISED'
 adapt.WAITS[:] = [0.01] * 3  # A busy service is waited for, but not here.
 
 failures = []

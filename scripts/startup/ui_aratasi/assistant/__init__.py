@@ -16,8 +16,8 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 
 from .. import column, desk, hooks, progress, state
-from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, keystore, physics, programs, providers, skills,
-               tools, views)
+from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, keystore, library, physics, programs, providers, skills,
+               tools, views, style)
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
@@ -354,8 +354,10 @@ def send(text):
         current.gate = _gate(choice)
         current.runs_on = (choice, chosen_model())
         current.start_over(make_provider())
-    notes = []
+    notes = [style.note(text)]
     fitting = skills.choose(text, _stage(), current.skills)
+    if style.of(text) == 'REALISTIC':
+        notes += [words for words in (library.note(text),) if words]
     pointing = files.note(text)
     if pointing:
         notes.append(pointing)
@@ -741,6 +743,8 @@ def _draw_settings(context, layout, width):
     row = box.row()
     row.enabled = asking() != 'AUTO'
     row.prop(context.window_manager, "aratasi_ask_first", text="Ask before every change")
+    box.label(text="How things should look")
+    box.row(align=True).prop(context.window_manager, "aratasi_style", expand=True)
     box.prop(context.window_manager, "aratasi_check", text="Check its own work")
     box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
     _paragraph(box, width - 2, privacy_note())
@@ -991,6 +995,14 @@ def _set_check(_self, value):
     state.put("assistant_check", value)
 
 
+def _get_style(_self):
+    return [key for key, _name, _tip in style.CHOICES].index(style.chosen())
+
+
+def _set_style(_self, value):
+    style.choose(style.CHOICES[value][0])
+
+
 def _get_at_start(_self):
     return state.data["assistant_at_start"]
 
@@ -1052,6 +1064,7 @@ def register():
     bpy.types.WindowManager.aratasi_check = BoolProperty(
         name="Check its own work", get=_get_check, set=_set_check,
         description="Tests what it made and lets it put right what is wrong. Uses a few more requests")
+    bpy.types.WindowManager.aratasi_style = EnumProperty(name="How things should look", items=style.CHOICES, get=_get_style, set=_set_style)
     bpy.types.WindowManager.aratasi_at_start = BoolProperty(
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
     bpy.types.WindowManager.aratasi_accept = BoolProperty(name="I accept this risk", get=_get_accept, set=_set_accept)
@@ -1070,6 +1083,7 @@ def unregister():
     del bpy.types.WindowManager.aratasi_prompt
     del bpy.types.WindowManager.aratasi_ask_first
     del bpy.types.WindowManager.aratasi_auto
+    del bpy.types.WindowManager.aratasi_style
     del bpy.types.WindowManager.aratasi_at_start
     del bpy.types.WindowManager.aratasi_accept
     del bpy.types.WindowManager.aratasi_check

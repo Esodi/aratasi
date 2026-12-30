@@ -163,6 +163,7 @@ def work(request, *turns, sees=False):
 
 
 def trades():
+    state.data["assistant_style"] = 'REALISTIC'
     names = [key for key, _name, _task in experts.for_request("make a realistic portrait of an old man", made=True)]
     check("a portrait calls for several trades", names == ["anatomist", "skin", "hair", "maker"], names)
     check("a box for none", not experts.for_request("add a box", made=True))
