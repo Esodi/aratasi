@@ -1,0 +1,17 @@
+The library in this folder
+==========================
+
+index.json says what three free libraries hold: 10,673 surfaces, skies and things. It is made by aratasi/tools/library_index.py. The files themselves
+are fetched when they are used; the folder "files" holds those that come with aratasi, as listed in aratasi/tools/library_pack.json.
+
+Poly Haven (https://polyhaven.com), with thanks. Surfaces, skies and things under CC0 1.0 (public domain dedication): for any use, nobody has to be
+named. Everything in "files" is from there.
+
+ambientCG (https://ambientcg.com), with thanks to Lennart Demes. Surfaces and skies under CC0 1.0.
+
+Amazon Berkeley Objects (https://amazon-berkeley-objects.s3.amazonaws.com/index.html), with thanks. Furniture, lamps, rugs and pots under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/): for any use, but they have to be named wherever the work is shown. aratasi says so when a picture or
+film is ready that has one in it.
+    The models and their descriptions: Amazon.com.
+    The collection: Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng and Himanshu Arora (Amazon.com), Jasmine Collins and Jitendra Malik (UC Berkeley).
+    Changed here: the names in index.json are shorter, without brands and measures; the pictures on a model are made smaller when it is brought in.
