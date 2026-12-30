@@ -13,7 +13,7 @@ import bpy
 import numpy as np
 
 from ..materials import hex_color
-from . import folds, human
+from . import folds, haircuts, human
 from .base import ToolError, find_mesh, one_line
 
 _SKIN, COAT = "aratasi_skin", "aratasi_coat"
@@ -23,7 +23,7 @@ MOST_FUR = 400000  # On a body from form_body, which has far more skin than a he
 # kind: strands, length, thickness at the root, how far it lies down (0 stands up), curl, clumps, spread of length, points
 _HAIR = {
     'SCALP': (60000, 0.05, 0.00008, 0.75, 0.15, 0.35, 0.25, 8),
-    'EYEBROWS': (650, 0.009, 0.00008, 0.93, 0.1, 0.1, 0.3, 6),
+    'EYEBROWS': (850, 0.009, 0.0001, 0.93, 0.1, 0.1, 0.3, 6),
     'LASHES': (260, 0.0078, 0.00006, 0.0, 0.0, 0.25, 0.3, 7),
     'BEARD': (9000, 0.012, 0.0001, 0.6, 0.35, 0.2, 0.35, 6),
     'STUBBLE': (9000, 0.0012, 0.00009, 0.45, 0.0, 0.0, 0.4, 3),
@@ -98,15 +98,11 @@ def _where(obj, kind, args, middles, facing):
     def soft(value, width):
         return np.clip(value / width, 0, 1)
     if kind == 'SCALP':
-        # Above a line from the forehead over the temples, round the ears and down to the neck.
-        line = np.interp(p[:, 1], [-0.078, -0.055, -0.03, -0.012, -0.004, 0.028, 0.05, 0.09], [1.708, 1.7, 1.672, 1.64, 1.672, 1.668, 1.6, 1.575])
-        line = line - np.where(p[:, 1] < -0.045, soft(side - 0.02, 0.03) * -0.004, 0)
-        ear = (side > 0.0735) & (np.abs(p[:, 1] - 0.012) < 0.024) & (p[:, 2] < 1.672)
-        return soft(p[:, 2] - line, 0.006) * ~ear
+        return soft(haircuts.hairline(p, args.get("style", ""), haircuts.top_of_ears(p)), 0.009) * (1 + np.exp(-(((p - haircuts.CROWN) / 0.024) ** 2).sum(axis=1)))  # Closest where it parts to all sides.
     if kind == 'EYEBROWS':
         along = (side - 0.0095) / 0.041
         height = 1.6645 + 0.0052 * np.sin(np.clip(along, 0, 1) * 2.3) - 0.001 * along
-        thick = 0.0042 * (1 - 0.62 * np.clip(along, 0, 1) ** 1.5)
+        thick = 0.005 * (1 - 0.6 * np.clip(along, 0, 1) ** 1.5)
         return ((along > 0) & (along < 1) & (p[:, 1] < -0.04)) * soft(thick - np.abs(p[:, 2] - height), 0.0015)
     if kind in {'BEARD', 'STUBBLE'}:
         upper = np.interp(side, [0.0, 0.02, 0.03, 0.05, 0.062, 0.08], [1.553, 1.558, 1.565, 1.58, 1.615, 1.64])
@@ -178,6 +174,11 @@ def _grown(obj, kind, args, random, known):
     """The points of all strands, ``(strands, points, 3)``, in the object's own space."""
     from . import forms
     count, length, _thick, lie, curl, clump, spread, steps = _HAIR[kind]
+    style = args.get("style")
+    if style and (kind != 'SCALP' or _marks(obj)[0] is None):
+        raise ToolError("style is a haircut, for SCALP on a figure from add_person")
+    if style:
+        count = haircuts._CUTS[style][0]
     coat = {} if kind == 'FUR' and forms.KEPT in obj and "around" not in args and "above" not in args else None
     if coat is not None:
         count, lie = 220000, 0.8
@@ -230,6 +231,14 @@ def _grown(obj, kind, args, random, known):
         askew = random.normal(0, 0.16, (len(leaders), 3))[nearest]
         lie = np.clip(lie + random.normal(0, 0.035, len(leaders))[nearest][:, None], 0, 0.97)
     marks, scale = _marks(obj)
+    if style:
+        most = haircuts.MOST_POINTS // haircuts._CUTS[style][2]
+        if count > most:
+            root, normal, count = root[:most], normal[:most], most
+        strands, known["fine"] = haircuts.grow(
+            style, root / scale, normal, corners / scale, random, length=args["length"] / size / scale if "length" in args else None, parting=args.get("parting"),
+            fringe=bool(args.get("fringe")), curl=args.get("curl"), clump=args.get("clump"), frizz=args.get("frizz", 0.1))
+        return strands * scale
 
     down = np.array(obj.matrix_world.to_3x3().inverted() @ _vector((0, 0, -1)), dtype=np.float32)
     down /= max(np.linalg.norm(down), 1e-9)
@@ -423,6 +432,20 @@ def _hair_material(name, color, kind, attribute=""):
         shader.inputs["Specular IOR Level"].default_value = 0.3
     shader.inputs["Anisotropic"].default_value = 0.6
     shader.inputs["Specular IOR Level"].default_value = 0.35
+    if kind != 'GRASS' and not attribute:
+        # In the finished picture light goes through hair and shines twice, once white and once in its colour. The quick view cannot do that.
+        seen = next(node for node in tree.nodes if node.type == 'OUTPUT_MATERIAL')
+        seen.target = 'EEVEE'
+        real, end = tree.nodes.new("ShaderNodeBsdfHairPrincipled"), tree.nodes.new("ShaderNodeOutputMaterial")
+        real.parametrization, end.target = 'COLOR', 'CYCLES'
+        for name, value in (("Roughness", 0.32), ("Radial Roughness", 0.38), ("Coat", 0.0), ("Random Roughness", 0.2), ("IOR", 1.45)):
+            if name in real.inputs:
+                real.inputs[name].default_value = value
+        deeper = tree.nodes.new("ShaderNodeHueSaturation")  # Light that wanders through many strands makes them paler than their colour.
+        deeper.inputs["Saturation"].default_value, deeper.inputs["Value"].default_value = 0.9, 0.68
+        tree.links.new(ramp.outputs["Color"], deeper.inputs["Color"])
+        tree.links.new(deeper.outputs[0], real.inputs["Color"])
+        tree.links.new(real.outputs[0], end.inputs["Surface"])
     material.diffuse_color = (*color[:3], 1.0)
     return material
 
@@ -467,7 +490,7 @@ def _hair_added(args, body, kind, name, old, random):
         note = ""
     thick = given / max(body.matrix_world.median_scale, 1e-9) / 2
     taper = np.linspace(1, 0.25 if kind != 'STUBBLE' else 0.8, steps, dtype=np.float32) ** 0.8
-    each = random.uniform(0.8, 1.2, count).astype(np.float32)
+    each = random.uniform(0.8, 1.2, count).astype(np.float32) * np.asarray(known.get("fine", 1.0), np.float32)
     radius = data.attributes.new("radius", 'FLOAT', 'POINT')
     radius.data.foreach_set("value", (each[:, None] * taper[None] * thick).ravel())
     color = _color(args["color"]) if "color" in args else (0.045, 0.024, 0.012) if kind != 'GRASS' else (0.08, 0.2, 0.03)

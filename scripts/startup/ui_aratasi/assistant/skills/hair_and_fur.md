@@ -9,11 +9,11 @@ Real numbers: 80000 to 140000 strands on a head, each 0.00007 thick, 0.00005 on 
 and curled up, lower 60, 0.006. Grey hair is thicker and more wiry.
 
 1. The shape of the whole from the side and the back: where does it stand away from the head? It lies 0.01 to 0.03 above the skull, never on it.
-2. SCALP: count 90000 for close pictures, 40000 from further away. length, then direction: it grows out of a whorl at the back of the crown, forward and
-   to the sides; combed with direction. parting where it is wanted.
-3. Locks: clump 0.3 for clean straight hair, 0.6 for wet or greasy, 0.5 with curl for waves. Locks of three different widths: all alike looks like
-   a brush.
-4. frizz 0.1 to 0.2. A few single strands stand off the outline: without them it is a helmet.
+2. On a person take a haircut: SCALP with style, the nearest of BUZZ, CROP, SIDE_PART, SWEPT_BACK, BALDING, PIXIE, SHORT_WAVES, BOB, SHOULDER, LONG, PONYTAIL,
+   BUN, BRAID, CURLS, AFRO. It knows hairline, whorl, parting, layers and how hair lies round ears and shoulders. Change it with length, parting, fringe, curl
+   and color; leave out count, clump and direction. Do not write a script for hair.
+3. Without style, for a cut that is not there: length, direction, parting; clump 0.3 for clean hair, 0.6 for wet, 0.5 with curl for waves.
+4. frizz 0.1 to 0.2: without a few strands off the outline it is a helmet.
 5. Hairline: thin and short at the edge, uneven, small hairs at the temples and the neck. Never a line drawn with a ruler.
 6. Brows: from the nose upwards, then outwards; thinner at the tail; two that are not mirrored. Lashes in small groups.
 7. Beard: STUBBLE 0.002 to 0.004 over the whole region first, then BEARD; thinner on the cheeks, darkest at chin and lip, coarser than hair on the head.
@@ -22,8 +22,7 @@ and curled up, lower 60, 0.006. Grey hair is thicker and more wiry.
 9. Fur: from nose to tail and down the legs, short at face and legs. On a body from form_body FUR knows all that: give only count, 250000 or more. Elsewhere
    lie_down 0.6 to 0.8 and direction.
 
-Long hair falls over the shoulders: sculpt nothing with it, use length and direction, and let small_motion move it. Braids: three CURVE tubes wound round
-each other, then hair on them.
+Old people: SHORT_WAVES, BOB or BUN, thinner; men often BALDING or CROP. Long hair moves with small_motion.
 
 Light: a lamp from behind makes the edge glow, and only then hair looks like hair. look RENDERED with width 0.3. Faults: scalp shines through at the
 parting, all tips at one length, thick as wire, one colour.

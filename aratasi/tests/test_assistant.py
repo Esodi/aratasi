@@ -561,6 +561,43 @@ def approval_shows_what_will_run():
     check("having read one script does not count for the next", session.script_opened == "")
 
 
+def scripts_that_take_too_long():
+    common.new_file()
+    usual, tools.SCRIPT_SECONDS = tools.SCRIPT_SECONDS, 1
+    try:
+        began = time.monotonic()
+        text, _image, failed = tools.run("run_python", {"why": "x", "code": "print('so far')\nn = 0\nwhile True:\n    n += 1"})
+        check("a script without an end is broken off", failed and "stopped after 1 seconds" in text and time.monotonic() - began < 10, text)
+        check("with what to do about it, and what it printed", "simulate" in text and "so far" in text, text)
+        text, _image, failed = tools.run("run_python", {"why": "x", "code": "while True:\n    try:\n        for i in range(10 ** 9): pass\n    except Exception:\n        pass"})
+        check("also one that carries on after faults", failed and "stopped after" in text, text)
+        text, _image, failed = tools.run("run_python", {"why": "x", "code": "print(sum(range(1000)))"})
+        check("one that is quick enough is not", not failed and "499500" in text, text)
+        until = time.monotonic() + 1.5
+        while time.monotonic() < until:  # A late one would arrive here.
+            pass
+        check("and nothing arrives afterwards", True)
+    finally:
+        tools.SCRIPT_SECONDS = usual
+
+
+def broken_off_while_walking_about():
+    """Whoever stops the work, or runs out of steps, still has the picture the assistant meant."""
+    common.new_file()
+    replies[:] = [claude(use("a", "set_camera", location=[7, -7, 3], look_at=[0, 0, 0], lens=35)), claude(say("It is finished."), stop="end_turn"),
+                  claude(use("b", "set_camera", location=[0, 9, 1], look_at=[0, 0, 0], lens=80)),
+                  claude(use("c", "delete_objects", names=["Cube"])), DONE]
+    session = new_session()
+    state.put("assistant_check", True)
+    session.ask("go")
+    wait_for(session, lambda: bpy.context.scene.camera is not None and bpy.context.scene.camera.data.lens > 79)
+    session.stop()
+    camera = bpy.context.scene.camera
+    check("the camera goes back to where it stood when the work was finished", abs(camera.data.lens - 35) < 1e-3 and (camera.location - Vector((7, -7, 3))).length < 1e-4,
+          (camera.data.lens, camera.location[:]))
+    check("and the person reads it", any("camera is back" in text for _kind, text in session.log), session.log[-3:])
+
+
 def long_scripts_are_whole():
     code = "x = 1" + " " * 200 + "; import shutil"
     rows, complete = assistant.code_rows(code, 300)
@@ -1077,7 +1114,7 @@ def open_by_default():
 
 for function in (open_by_default, key_storage, conversation, refusing_a_script, ask_before_every_change, auto_mode,
                  bad_replies, local_model, honest_about_failure, every_tool, every_tool_in_a_conversation, bad_arguments,
-                 approval_shows_what_will_run, long_scripts_are_whole, going_back, no_copy_no_change,
+                 approval_shows_what_will_run, scripts_that_take_too_long, broken_off_while_walking_about, long_scripts_are_whole, going_back, no_copy_no_change,
                  waits_for_the_person, script_that_opens_a_file, preview_leaves_the_scene,
                  heavy_or_destructive, the_network, every_command, what_asks_first, every_setting, precise_modelling,
                  nodes_and_views, asked_in_the_conversation, mathematical_precision, subtle_changes):

@@ -11,17 +11,19 @@ deleting files, so the caller must ask the person first: see :func:`needs_approv
 """
 
 import contextlib
+import ctypes
 import io
 import json
 import math
 import re
+import threading
 import traceback
 
 import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, haircuts, human, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -124,12 +126,13 @@ TOOLS = [
         "Grow single strands of hair on a mesh, at real thickness. On a figure from add_person SCALP, EYEBROWS, LASHES, BEARD, STUBBLE and "
         "BODY know their places. On other things use FUR or GRASS, or say where: around (a point) and radius, or above (a height). Again "
         "with the same kind replaces it. length and thickness in metres; count up to 150000; curl, clump, frizz and lie_down from 0 to 1; "
-        "direction combs it; parting is for SCALP. For FUR on a body from form_body give only name, kind and count: length, thickness, colour and direction come from its parts, and are better so."),
+        "direction combs it; parting is for SCALP. style gives SCALP a haircut that sits right at once, in layers, with hairline and ends as cut: then leave "
+        "the numbers out; length only makes it longer or shorter, measured from the crown for BOB, SHOULDER and LONG, and fringe is hair over the forehead. For FUR on a body from form_body give only name, kind and count: length, thickness, colour and direction come from its parts, and are better so."),
      "parameters": _object({
          "name": _OBJECT, "kind": _choice("SCALP", "EYEBROWS", "LASHES", "BEARD", "STUBBLE", "BODY", "FUR", "GRASS"), "count": _INTEGER,
          "length": _NUMBER, "thickness": _NUMBER, "color": _COLOR, "curl": _NUMBER, "curls": _NUMBER, "clump": _NUMBER, "frizz": _NUMBER,
          "lie_down": _NUMBER, "direction": _VECTOR, "parting": _choice("NONE", "LEFT", "MIDDLE", "RIGHT"), "around": _VECTOR,
-         "radius": _NUMBER, "above": _NUMBER, "seed": _INTEGER}, ["name", "kind"])},
+         "radius": _NUMBER, "above": _NUMBER, "style": _choice(*haircuts.STYLES), "fringe": {"type": "boolean"}, "seed": _INTEGER}, ["name", "kind"])},
     {"name": "add_skin", "description": (
         "Give a mesh real skin, or change the skin it has: pores about a millimetre apart, fine lines, patches of redness, oiliness, colour of the "
         "lips, each from 0 to 1, and single marks at a point (at) with their size across in metres. count and spread scatter several around the point. "
@@ -331,7 +334,7 @@ TOOLS = [
          "kind": _choice(*lamps.LIVES), "name": _TEXT, "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER, "power": _NUMBER, "colors": _list(_COLOR),
          "every": _NUMBER, "times": _INTEGER, "thing": _TEXT, "path": _POINTS, "from_hour": _NUMBER, "to_hour": _NUMBER, "seed": _INTEGER}, ["kind"])},
     {"name": "set_camera", "description": (
-        "Place the camera. Without location it frames the whole scene from the front right. For a camera that moves, for cuts and for a blurred background: film."),
+        "Place the camera. It takes the person's picture, so it is not for inspecting: look with from does that. Without location it frames the whole scene from the front right. For a camera that moves, for cuts and for a blurred background: film."),
      "parameters": _object({"location": _VECTOR, "look_at": _VECTOR, "lens": _NUMBER})},
     {"name": "film", "description": (
         "One shot of a film, with a camera of its own; call it once for each, and the film cuts from one to the next. It begins where the last one ended, or at "
@@ -474,12 +477,12 @@ TOOLS = [
         "are straight-on views without perspective; REFERENCE is a picture, film, page or 3D model the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
         "region [left, top, right, bottom] in shares from 0 to 1 shows a part of it large, with rulers). style SOLID shows only the "
         "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh, FINAL works the picture out like the finished one, beside the photo the person attached: slower, for the last judgement. focus frames one object; around (a "
-        "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
+        "point) and width (metres across the picture) zoom in on a detail; from (a point) looks at them from there, as a person who stands there, round corners and under roofs. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
          "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
          "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME', 'FINAL'), "focus": _TEXT,
-         "around": _THREE, "width": _NUMBER, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
+         "around": _THREE, "width": _NUMBER, "from": _THREE, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
     {"name": "compare_picture", "description": (
         "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
         "wide or too narrow, in metres. For a picture with a plain or transparent background that shows the thing straight from one side. "
@@ -628,7 +631,7 @@ TOOLS = [
      "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
         "Run Python with the bpy module for anything the other tools cannot do (modifiers, nodes, rigs, "
-        "batch changes). The person may have to approve each script, so explain what it does in `why`. "
+        "batch changes). It is stopped after two minutes. The person may have to approve each script, so explain what it does in `why`. "
         "Printed output is returned."),
      "parameters": _object({"code": _TEXT, "why": _TEXT, "expect": _EXPECT}, ["code", "why"])},
 ]
@@ -1463,13 +1466,48 @@ def _check_scene(args):
     return "\n".join(lines) or "nothing to fix"
 
 
+SCRIPT_SECONDS = 120  # The window stands still while a script runs, so none runs for longer.
+
+
+class _TookTooLong(BaseException):
+    """Raised inside a script from outside. No Exception, so that a script that carries on after faults does not carry on after this."""
+
+
+@contextlib.contextmanager
+def _at_most(seconds):
+    """Break off what runs in here after so many seconds, as soon as it comes back to Python."""
+    raise_in, here = ctypes.pythonapi.PyThreadState_SetAsyncExc, ctypes.c_ulong(threading.get_ident())
+    over, lock = threading.Event(), threading.Lock()
+
+    def watch():
+        wait = seconds
+        while not over.wait(wait):
+            with lock:
+                if not over.is_set():
+                    raise_in(here, ctypes.py_object(_TookTooLong))
+            wait = 5.0  # Once more, for a script that catches everything.
+
+    threading.Thread(target=watch, name="aratasi script", daemon=True).start()
+    try:
+        yield
+    finally:
+        with lock:
+            over.set()
+            raise_in(here, None)  # One that is on its way must not arrive outside.
+
+
 def _run_python(args):
     output = io.StringIO()
     namespace = {"bpy": bpy, "__name__": "assistant_script"}
     brushed[0] = brushed[0] or re.search(r"\b(sculpt|paint)\.", args["code"]) is not None
     with contextlib.redirect_stdout(output):
         try:
-            exec(compile(args["code"], "<assistant script>", "exec"), namespace)
+            with _at_most(SCRIPT_SECONDS):
+                exec(compile(args["code"], "<assistant script>", "exec"), namespace)
+        except _TookTooLong:
+            raise ToolError(
+                "the script was stopped after {:d} seconds, because the person's window stands still while it runs. What it did until then is still there: look at the scene or call undo. "
+                "Do it another way: in several shorter scripts, with numpy in place of loops over points, with fewer points or frames; for cloth and falling things use simulate{:s}".format(SCRIPT_SECONDS, ". It printed: " + output.getvalue()[-600:] if output.getvalue() else "")) from None
         except BaseException:  # A script must not take the program down, not even with sys.exit.
             lines = traceback.format_exc().splitlines()
             raise ToolError("\n".join(lines[-6:])) from None

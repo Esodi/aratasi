@@ -19,7 +19,7 @@ import time
 
 import bpy
 
-from ui_aratasi import assistant, lighting, quality, state
+from ui_aratasi import assistant, hardware, lighting, quality, state
 from ui_aratasi.assistant import tools, verify
 
 REQUESTS = (
@@ -69,6 +69,8 @@ def listen():
 
 
 def work():
+    if state.data["use_gpu"]:  # As the program does when a person opens it.
+        say("graphics card:", hardware.gpu_label() if hardware.enable_gpu() else "none")
     state.data.update(assistant_provider="claude_code", assistant_model_claude_code=MODEL, assistant_enabled=True, assistant_ask_first=False, assistant_auto=True)
     if "assistant_library" in state.data:
         state.data["assistant_library"] = True  # As if the person had switched the free library on. Everything else that is asked gets a no.

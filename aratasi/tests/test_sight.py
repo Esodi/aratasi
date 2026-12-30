@@ -262,6 +262,28 @@ def seen_while_working():
     print("     one picture from four sides: {:.0f} ms".format((time.perf_counter() - began) * 1000))
 
 
+def from_any_place():
+    common.new_file()
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    tools.run("add_object", {"shape": "CUBE", "name": "Wall", "size": [4, 0.2, 3], "location": [0, 0, 1.5]})
+    tools.run("add_object", {"shape": "SPHERE", "name": "Behind", "size": [1, 1, 1], "location": [0, 3, 0.5]})
+    tools.run("set_camera", {"location": [0, -8, 1.6], "look_at": [0, 0, 1.5], "lens": 35})
+    camera = bpy.context.scene.camera
+    before = camera.matrix_world.copy(), camera.data.lens
+    cameras = sorted(c.name for c in bpy.data.cameras)
+    text, image, failed = tools.run("look", {"from": [0, 8, 1.6], "around": [0, 3, 0.5], "width": 2, "style": "SOLID"})
+    check("it can look from behind a wall", not failed and image and "picture from [0" in text, text[:300])
+    text, image, failed = tools.run("look", {"from": [2, 6, 1.6], "focus": "Behind"})
+    check("at a thing by its name", not failed and image, text[:300])
+    check("the camera of the picture stays where it is", bpy.context.scene.camera == camera and (camera.matrix_world.copy(), camera.data.lens) == before)
+    check("and nothing is left over", sorted(c.name for c in bpy.data.cameras) == cameras, [c.name for c in bpy.data.cameras])
+    text, _image, failed = tools.run("look", {"from": [2, 6, 1.6]})
+    check("it has to say what to look at", failed and "around" in text, text)
+    text, _image, failed = tools.run("look", {"from": [2, 6, 1.6], "around": [2, 6, 1.6]})
+    check("which is not where it stands", failed and "cannot be the same" in text, text)
+
+
 def pictures_with_the_request():
     paths = [drawing("side {:d}.png".format(i), bottle) for i in range(5)]
     note = os.path.join(FOLDER, "wish.txt")
@@ -310,6 +332,6 @@ def pictures_with_the_request():
     check("a local model without eyes is not sent any", not blind.sees_images)
 
 
-for part in (attached, papers_read, measured, nothing_attached, seen_while_working, pictures_with_the_request):
+for part in (attached, papers_read, measured, nothing_attached, seen_while_working, from_any_place, pictures_with_the_request):
     common.section(part)
 common.finish()

@@ -20,7 +20,7 @@ from mathutils import Euler, Vector
 
 from .. import copies, hardware, lighting, materials, motion, project, quality, stages
 from . import picture
-from .base import ToolError, find, one_line, vector
+from .base import ToolError, find, one_line, rounded, vector
 
 _DIRECTIONS = {
     "FRONT": (0, -1, 0), "BACK": (0, 1, 0), "LEFT": (-1, 0, 0), "RIGHT": (1, 0, 0), "TOP": (0, 0, 1),
@@ -318,6 +318,19 @@ def _aim(camera, direction, centre, span, size):
     bpy.context.scene.camera = camera
 
 
+def _stand(camera, eye, centre, span):
+    """See ``centre`` as somebody does who stands at ``eye``, about ``span`` metres of it, or as through a usual lens."""
+    away = centre - eye
+    if away.length < 1e-4:
+        raise ToolError("from is the place to look from; it cannot be the same as what is looked at")
+    data = camera.data
+    data.type = 'PERSP'
+    data.lens = min(max(data.sensor_width * away.length / span, 10.0), 600.0) if span else 35.0
+    data.clip_start = min(0.05, away.length / 200)
+    camera.location = eye
+    camera.rotation_euler = away.to_track_quat('-Z', 'Y').to_euler()
+
+
 def _is_dark(scene):
     """Whether nothing gives light."""
     tree = scene.world.node_tree if scene.world else None
@@ -407,9 +420,12 @@ def _final(path, width, height):
     if not hasattr(scene, "cycles"):
         return _taken(path, 'BLENDER_EEVEE', width, height)
     cycles = scene.cycles
-    cycles.samples, cycles.use_adaptive_sampling, cycles.adaptive_threshold = 64, True, 0.05
-    cycles.use_denoising, cycles.time_limit = True, 40.0
     hardware.use_gpu_in_scene(scene)
+    slow = cycles.device != 'GPU'  # On the processor half as much is worked out, else looking takes longer than working.
+    cycles.samples, cycles.use_adaptive_sampling, cycles.adaptive_threshold = 32 if slow else 64, True, 0.1 if slow else 0.05
+    cycles.use_denoising, cycles.time_limit = True, 20.0 if slow else 40.0
+    if slow:
+        width, height = max(4, width * 4 // 5), max(4, height * 4 // 5)
     return _taken(path, 'CYCLES', width, height)
 
 
@@ -541,7 +557,10 @@ def look(args):
         return _finished(args, view, focus)
     # In the quick style rust and labels would be missing, and whoever looks would think that they are.
     surfaces = not args.get("style") and view != "CAMERA" and _textured([focus] if focus else _seen())
-    style = args.get("style") or ("RENDERED" if view == "CAMERA" or surfaces else "SOLID")
+    eye = vector(args["from"], "from") if "from" in args else None
+    if eye is not None and "around" not in args and focus is None:
+        raise ToolError("from says where to stand; say also what to look at: around, a point, or focus, a name")
+    style = args.get("style") or ("RENDERED" if view == "CAMERA" or surfaces or eye is not None else "SOLID")
     # A close look: around a point, or so many metres across.
     around = vector(args["around"], "around") if "around" in args else None
     width = args.get("width")
@@ -568,6 +587,8 @@ def look(args):
             lighting.see_all(scene, bpy.context.view_layer)
         else:
             _aim(camera, direction, centre, span, size)
+            if eye is not None:
+                _stand(camera, eye, centre, width or (span if focus else None))
         if style == "WIREFRAME":
             scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = _WIDTH, _HEIGHT, 100
             scene.render.filepath = path
@@ -577,7 +598,7 @@ def look(args):
             scene.render.use_compositing = view == "CAMERA" and style == "RENDERED" and focus is None and not close and picture.may_be_seen()
             with _lit(style == "RENDERED") as dark:
                 _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide, high)
-    words = "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
+    words = "picture from {!s}".format(rounded(eye)) if eye is not None else "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
     if surfaces:
         words += ", with its textures (style SOLID shows the form alone)"
     if style != "WIREFRAME" and dark:
@@ -591,7 +612,7 @@ def _finished(args, view, focus):
     path = os.path.join(bpy.app.tempdir, "assistant_look.png")
     around = vector(args["around"], "around") if "around" in args else None
     width = args.get("width")
-    own = view == "CAMERA" and scene.camera is not None and focus is None and around is None and width is None
+    own = view == "CAMERA" and scene.camera is not None and focus is None and around is None and width is None and "from" not in args
     with _kept() as camera:
         wide, high = 800, 600
         if own:
@@ -609,6 +630,10 @@ def _finished(args, view, focus):
             away = span * data.lens / data.sensor_width * 1.08
             camera.location = centre + direction * away
             data.clip_start = away / 500
+            if "from" in args:
+                if around is None and focus is None:
+                    raise ToolError("from says where to stand; say also what to look at: around, a point, or focus, a name")
+                _stand(camera, vector(args["from"], "from"), centre, width or (span if focus else None))
         # A room or a landscape has a ground of its own.
         size = _bounds(None)
         with _photographed(not own and size[1] < 6 and view not in {"BOTTOM"}) as studio:

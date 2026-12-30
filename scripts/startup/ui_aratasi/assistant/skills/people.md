@@ -18,8 +18,8 @@ Work like a team, one trade after the other. Finish each before the next, and lo
 4. Skin (skin artist). add_skin draws folds and lines as at the age; wrinkles changes how many. Give the skin's colour (light #E0B090, medium #B87A55, brown #8A5A3C, dark #4A2E20). Redness 0.3 to 0.5;
    oiliness 0.3, more on a forehead. Then single marks at points of the skin, all different in size: one or two pimples (0.002 to 0.004)
    on cheek, chin or forehead, a mole or two, freckles with count and spread if they suit. Not in rows, not mirrored.
-5. Hair (groomer). add_hair one kind after the other: SCALP, EYEBROWS, LASHES, then STUBBLE or BEARD, then BODY for bare arms and legs.
-   Length: cropped 0.01, short 0.04, chin 0.18, shoulder 0.3. Real strands are 0.00006 to 0.0001 thick. Curl 0 straight, 0.5 wavy, 1 tight.
+5. Hair (groomer). add_hair one kind after the other: SCALP with a haircut as style, EYEBROWS, LASHES, then STUBBLE or BEARD, then BODY for bare arms and legs.
+   A haircut has its own length, layers and curl; change them only when asked.
    Brows, lashes and beard are a little darker than the hair. Frizz 0.1 to 0.2, so that some strands go their own way.
 6. Clothes (tailor). Dress every figure unless the person asks for an artist's mannequin. Duplicate the skin where cloth lies, move it out
    by 0.003 to 0.01, give it thickness with SOLIDIFY 0.0015, folds at elbow, armpit, knee and waist, then hems and seams.

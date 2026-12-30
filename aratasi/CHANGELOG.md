@@ -14,6 +14,8 @@
 - Some makers want to be named: aratasi says so when the picture or film is ready, with the words to copy.
 - **People that look like people.** A new body with real proportions, of any age from 18 to 100, build and origin, with a face that no other one has,
   wrinkles and folds that follow age and expression, and hands with joints, nails and tendons.
+- **Fifteen haircuts**, strand by strand, from a buzz cut and a side parting to a bob, waves, curls, an afro, a ponytail, a bun and a plait, in any length
+  and colour. They follow the hairline, lie round ears and shoulders, and light shines through them in the finished picture.
 - **Animals, creatures and anything grown**: the assistant forms them from many soft forms that melt into one skin, checks legs, joints and height
   against the real animal, and gives them a coat of hair that lies as it grows, with stripes, spots or patches. A dog, wolf, cat, tiger, lion
   and horse are there to begin with.
@@ -24,6 +26,8 @@
 - A photographer's paper under a thing that stands alone, instead of grey nothing. It goes away as soon as there is a floor, a room or a sky.
 - The assistant works as experts do: 13 ways of working and 48 guides, from joinery and hard surfaces to camera, light, editing, sound and delivery.
   Those that fit your request are given to every assistant by themselves, and others when a step needs them.
+- The assistant can look at its work from any place, as somebody who stands there, and leaves your camera where it was.
+- A script of the assistant that runs for more than two minutes is stopped, and the assistant finds another way. Until now it could hold the window for good.
 - Nothing becomes finer than the memory holds. Smoothing a large thing too often used to end aratasi.
 - The check of the assistant's work weighs small parts by how well they can be seen, and does not bring up again what was left as it is on purpose.
 - Settings of the assistant that are longer than the screen can be scrolled.

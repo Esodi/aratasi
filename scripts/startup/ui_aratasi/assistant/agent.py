@@ -143,6 +143,7 @@ class Session:
         self.log = []  # (kind, text): kind is "you", "assistant", "action", "error".
         self.status = "idle"  # idle, thinking, approval, ready (tools waiting to run), checking (is the work right?)
         self.check = None  # The tests the work of this request has to pass, unless they are switched off.
+        self._picture = None
         self._said = ""  # The model's last words, while they are being checked.
         self.held = False  # Waiting for the person to finish what they are doing.
         self.restart = False  # The model's memory of the conversation is unusable.
@@ -227,6 +228,7 @@ class Session:
         shown = attach.pictures(self.desk) if self.provider.sees_images and getattr(self.provider, "takes_pictures", False) else ()
         note += "\n" + attach.note(self.desk) if self.desk.references else ""
         self.check = verify.Check(text) if state.data["assistant_check"] else None
+        self._picture = None  # Where the camera stood when the work was last said to be finished.
         words = text + "\n" + note if note else text
         if shown:
             self.provider.add_user(words, shown)
@@ -278,7 +280,21 @@ class Session:
             with in_viewport():
                 stages.set_mode('OBJECT')
 
+    def _camera_back(self):
+        """Work that is broken off while the assistant walks about with the camera still ends with the picture that was meant."""
+        kept, self._picture = self._picture, None
+        try:
+            camera = bpy.context.scene.camera
+            if kept is None or camera is None or camera.name != kept[0] or camera.matrix_world == kept[1] and camera.data.lens == kept[2]:
+                return
+            camera.matrix_world, camera.data.lens = kept[1], kept[2]
+        except (AttributeError, ReferenceError, RuntimeError):
+            return
+        self.log.append(("action", "The camera is back where it stood when the work was finished"))
+
     def _finish(self, kind="", text=""):
+        if kind == "error":
+            self._camera_back()
         if text:
             self.log.append((kind, text))
         if kind == "error":
@@ -371,6 +387,9 @@ class Session:
         self.held = person_is_busy()
         if self.held:
             return
+        camera = bpy.context.scene.camera
+        if camera is not None and camera.type == 'CAMERA' and camera.animation_data is None:
+            self._picture = camera.name, camera.matrix_world.copy(), camera.data.lens
         try:
             # Small local models may see, but judge a right form as badly as a wrong one, so they go by the numbers.
             message, line = self.check.next(self._said, sees=self.provider.sees_images and not getattr(self.provider, "local", False))
