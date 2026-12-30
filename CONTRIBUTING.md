@@ -3,6 +3,12 @@
 aratasi is a free 3D creation suite, forked from Blender 5.2 LTS. Help is welcome: code, guides for the built-in
 assistant, testing, and reports of anything that feels wrong. A first change can be a single text file.
 
+- **Looking for a task?** See the [good first issues](https://github.com/Esodi/aratasi/contribute). Say in the issue that
+  you are taking it, so that two people do not do the same work.
+- **A question or an idea?** Ask in [Discussions](https://github.com/Esodi/aratasi/discussions). For a large change, ask
+  before you write it.
+- Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Get the code
 
 The repository carries Blender's whole history, so ask Git for only what you need. In PowerShell:
@@ -83,13 +89,15 @@ what you changed yourself. New behaviour needs a check in a test.
    `aratasi/CHANGELOG.md`.
 3. Open the pull request against the `aratasi` branch of `Esodi/aratasi`. Check this before you send it: GitHub may
    offer Blender's repository, because aratasi is a fork.
-4. The tests run, and a maintainer reads it.
+4. The tests run. On your first pull request a maintainer has to allow them to start.
+5. A maintainer reads it and may ask for changes. It is merged when the tests pass.
 
 Write code like the code around it. New Python files start with the same `SPDX` lines as the others.
 
 ## Report a fault
 
 Open an [issue](https://github.com/Esodi/aratasi/issues). Never paste an API key or a sign-in code.
+A security problem is reported privately instead: see [SECURITY.md](SECURITY.md).
 
 ## Licence
 

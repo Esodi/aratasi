@@ -1,0 +1,35 @@
+# Greets people on their first issue and their first pull request.
+# pull_request_target lets it comment on a pull request from a fork. That trigger can write to this repository,
+# so nothing from the pull request may ever be checked out or run here.
+name: aratasi welcome
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+    branches: [aratasi]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  greet:
+    if: github.repository == 'Esodi/aratasi' && github.actor != 'Esodi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/first-interaction@v3
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          issue_message: |
+            Thank you for your first issue. A maintainer will read it.
+
+            For a fault, it helps to know which version of aratasi and which system you used. Questions and ideas are
+            also welcome in [Discussions](https://github.com/Esodi/aratasi/discussions).
+          pr_message: |
+            Thank you for your first pull request.
+
+            The first time, a maintainer has to allow the tests to run. Then they will read your change.
+            [CONTRIBUTING.md](https://github.com/Esodi/aratasi/blob/aratasi/CONTRIBUTING.md) says how a change goes in.

@@ -17,6 +17,8 @@ Contributing
 
 Help is welcome, and a first change need not be code. See [CONTRIBUTING.md](CONTRIBUTING.md): most of aratasi runs on
 an ordinary Blender 5.2, without compiling anything.
+Start with a [good first issue](https://github.com/Esodi/aratasi/contribute), or ask in
+[Discussions](https://github.com/Esodi/aratasi/discussions).
 
 Cloning
 -------
