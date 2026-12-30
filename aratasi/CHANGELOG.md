@@ -24,7 +24,7 @@
 - **Exact changes.** "Make the left armrest 2 cm wider" changes that and nothing else: the assistant chooses a region by place, direction,
   part or name, then moves, stretches, turns, rounds, smooths or deletes it, and measures that all else is where it was.
 - A photographer's paper under a thing that stands alone, instead of grey nothing. It goes away as soon as there is a floor, a room or a sky.
-- The assistant works as experts do: 13 ways of working and 48 guides, from joinery and hard surfaces to camera, light, editing, sound and delivery.
+- The assistant works as experts do: 13 ways of working and 49 guides, from joinery and hard surfaces to camera, light, editing, sound and delivery.
   Those that fit your request are given to every assistant by themselves, and others when a step needs them.
 - The assistant can look at its work from any place, as somebody who stands there, and leaves your camera where it was.
 - A script of the assistant that runs for more than two minutes is stopped, and the assistant finds another way. Until now it could hold the window for good.

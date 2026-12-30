@@ -225,6 +225,8 @@ def grow(style, root, normal, corners, random, *, length=None, count=None, parti
         strands = _led(style, root, normal, skin, random, given, steps, hold, volume, rise, side, line, big, small, hangs, fringe)
     if wave is not None and curl != 0:
         strands = _waved(strands, skin, wave, 1.0 if curl is None else curl / 0.3 if style not in {'CURLS', 'AFRO'} else 0.5 + curl, small, big, random, style)
+    if style == 'CURLS' and not fringe:  # Ringlets swing about, so only now.
+        strands = _off_the_forehead(strands, root, side, None)
     t = np.linspace(0, 1, strands.shape[1])[None, :, None]
     # Strands stand together in locks, more so towards the ends.
     lead = strands[small.leaders[small.of]]
@@ -337,8 +339,31 @@ def _led(style, root, normal, skin, random, longest, steps, hold, volume, rise, 
         p = p + now * step[:, None]
         points.append(p)
     strands = np.stack(points, axis=1)
+    if hangs:
+        strands = _off_the_forehead(strands, root, side, before)
     if hangs or before is not None:
         strands = _cut(strands, root, longest, small, random, before, hangs, style)
+    return strands
+
+
+def _off_the_forehead(strands, root, side, before):
+    """The few strands that lost their way across the forehead go as their nearest neighbour does that went round it."""
+    from mathutils.kdtree import KDTree
+    lost = ((np.abs(strands[..., 0]) < 0.045) & (strands[..., 1] < -0.055) & (strands[..., 2] > 1.6) & (strands[..., 2] < 1.695)).any(axis=1)
+    if before is not None:
+        lost &= ~before
+    if not lost.any() or lost.mean() > 0.2:
+        return strands
+    apart = root + side[:, None] * np.array((0.2, 0, 0))  # Never one from beyond the parting.
+    good = np.flatnonzero(~lost if before is None else ~lost & ~before)
+    tree = KDTree(len(good))
+    for i, place in enumerate(apart[good]):
+        tree.insert(place, i)
+    tree.balance()
+    of = good[[tree.find(place)[1] for place in apart[lost]]]
+    t = np.linspace(0, 1, strands.shape[1])[None, :, None]
+    strands = strands.copy()
+    strands[lost] = strands[of] + (root[lost] - root[of])[:, None] * (1 - t) ** 2
     return strands
 
 

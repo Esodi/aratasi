@@ -83,6 +83,11 @@ def every_cut():
         points = hair.reshape(-1, 3)
         face = (np.abs(points[:, 0]) < 0.03) & (points[:, 1] < eye[1] + 0.01) & (points[:, 2] > eye[2] - 0.1) & (points[:, 2] < eye[2] + 0.012)
         check("{:s}: the face is free".format(style), np.mean(face.reshape(hair.shape[:2]).any(axis=1)) < 0.002, float(np.mean(face.reshape(hair.shape[:2]).any(axis=1))))
+        if style in {'BOB', 'SHOULDER', 'LONG', 'CURLS'}:  # Long hair goes round the forehead.
+            points = points / float(bpy.data.objects["P"].get("aratasi_scale", 1.0))
+            across = (np.abs(points[:, 0]) < 0.045) & (points[:, 1] < -0.055) & (points[:, 2] > 1.6) & (points[:, 2] < 1.695)
+            share = float(np.mean(across.reshape(hair.shape[:2]).any(axis=1)))
+            check("{:s}: no loose strands cross the forehead".format(style), share < (0.006 if style == 'CURLS' else 0.003), share)  # A ringlet may touch its edge.
     check("a buzz cut is short, long hair is long", longest['BUZZ'] < 0.012 and longest['CROP'] < 0.08 and longest['LONG'] > 0.45, longest)
     check("in the order one expects", longest['CROP'] < longest['BOB'] < longest['SHOULDER'] < longest['LONG'], longest)
 

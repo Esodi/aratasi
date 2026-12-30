@@ -51,7 +51,8 @@ _TRADES = (
      "and a little wear where hands and floors touch it? Nothing real has one even colour."),
     ("light", _PICTURE, "a photographer",
      "Look through the camera. Is the subject clear and well placed, is there one main light with soft shadows, does it stand out from the "
-     "background, is nothing cut off or burnt out?"),
+     "background, is nothing cut off? Only lamps, lit windows, signs and the sun may be white. At night do not dim those: see that ground and walls can "
+     "still be read between them, else raise the exposure."),
 )
 _JUDGE = ("judge", "somebody who has never seen it", (
     "Take the finished picture: look with style FINAL, from CORNER or through the camera if there is one, and once closely at what matters most (around and width). If the person attached "
