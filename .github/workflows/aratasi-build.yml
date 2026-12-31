@@ -62,7 +62,7 @@ jobs:
         working-directory: ${{ env.WORK }}/src
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cmake -S . -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_WINDOWS_RELEASE_PDB=OFF -DWITH_WINDOWS_RELEASE_STRIPPED_PDB=OFF "-DCMAKE_INSTALL_PREFIX=%WORK%/install" "-DOPTIX_ROOT_DIR=%WORK%/optix" || exit /b 1
+          cmake -S . -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_WINDOWS_RELEASE_PDB=ON -DWITH_WINDOWS_RELEASE_STRIPPED_PDB=ON "-DCMAKE_INSTALL_PREFIX=%WORK%/install" "-DOPTIX_ROOT_DIR=%WORK%/optix" || exit /b 1
           rem Stop now, not an hour and a half later, if the headers were not picked up.
           findstr /R /C:"^OPTIX_INCLUDE_DIR:PATH=.*optix" ..\build\CMakeCache.txt || exit /b 1
           cmake --build ../build --target install || exit /b 1
