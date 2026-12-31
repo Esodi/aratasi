@@ -475,7 +475,7 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 - Mac: GitHub built the disk image, opened it, made a test render and showed the first page in its window, on macOS 26.
 - The installers of 1.1.1 for all three systems are on your PC, in the folder `aratasi-installers` beside the project. None
   is signed, so Windows and macOS warn at the first start.
-- The website has a page about aratasi with six videos, and guides with six more. Its download buttons still lead to 1.1.0.
+- The website has a page about aratasi with six videos, and guides with six more. Since 31 December its download buttons lead to 1.1.1, for Macs too.
 - That upload showed that the tests on GitHub's computers failed: four files had faults that only show when each file runs in one piece or
   without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults were put right, and the tests now
   run in four groups side by side. With the next upload, the same day, all passed there: 28 files with 2,950 checks, in 18 minutes.
@@ -593,12 +593,11 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 
 ## Waiting for you
 
-1. The website still offers 1.1.0. The session that looks after the website asks you there whether it may change it to 1.1.1.
-2. Say whether 1.2.0 may be uploaded and built. That takes about two hours on GitHub's computers and changes nothing for others yet.
-3. Then try it and tell me what feels wrong, before it is published.
-4. Ask Anthropic whether a program that you give to others may put its own screen over Claude Code, signed in with a person's own plan.
-5. Try the installers on a Linux PC with a graphics card and on a Mac.
-6. Photos and a 3D model for the realistic human, when you have them.
+1. Say whether 1.2.0 may be uploaded and built. That takes about two hours on GitHub's computers and changes nothing for others yet.
+2. Then try it and tell me what feels wrong, before it is published.
+3. Ask Anthropic whether a program that you give to others may put its own screen over Claude Code, signed in with a person's own plan.
+4. Try the installers on a Linux PC with a graphics card and on a Mac.
+5. Photos and a 3D model for the realistic human, when you have them.
 
 Decided on 29 December: the logo and branding are approved. 1.1.0 comes out for Windows and Linux first.
 
