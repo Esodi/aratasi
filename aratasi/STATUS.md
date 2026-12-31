@@ -1,4 +1,4 @@
-# aratasi 1.1.1 status, 2026-12-30
+# aratasi 1.1.2 status, 2026-12-31
 
 ## Try it
 
@@ -363,7 +363,7 @@ asset folder, which is `Documents\aratasi\Assets` for new setups.
 
 ## Versions
 
-aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.1.1**.
+aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.1.2**.
 
 | It goes from 1.1.1 to | When |
 |---|---|
@@ -385,7 +385,8 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
   `out/aratasi-1.1.0-macos-arm64.dmg`, which can be added to the draft by hand.
 - **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
   That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
-- 1.1.0 is the first version that is given out, on the Releases page of the project. 1.1.1 puts right a crash while sculpting. The tag `v1.0.0` is on your PC only.
+- 1.1.0 is the first version that is given out, on the Releases page of the project. 1.1.1 puts right a crash while sculpting; 1.1.2 makes films in the background,
+  where they can be taken up again, keeps the assistant's conversations and takes out long freezes. The tag `v1.0.0` is on your PC only.
 
 ## Where things stand
 

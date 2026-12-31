@@ -1,5 +1,25 @@
 # aratasi changes
 
+## 1.1.2 (2026-12-31)
+
+- Making a film no longer leaves the window "Not Responding". The film is made in the background from a copy of your scene, so
+  you can go on working; what you change afterwards is not in that film. Each picture takes somewhat longer for it.
+- A film that was stopped, or cut off because aratasi or the computer went off, goes on from the pictures already made: press
+  **Unfinished film**. Until the film is done they are kept in a folder beside it, marked *(being made)*, which needs room on the disk.
+  A film from a file that only lies in the temporary folder is saved to your Videos.
+- The assistant no longer holds the window for minutes while it works out sound, reads what happens over time or checks its work
+  on a large scene. Adding a sound or music still holds it for some seconds.
+- The assistant keeps its conversations on your computer. The book at the top of its column opens an earlier one, **Go on where it
+  stopped** takes up a request that was cut off, and it can look things up in them and keep short notes on how you like your work.
+  All of this can be switched off or deleted there. What is taken up again is sent to the model you use.
+- With a Claude API key, the assistant's instructions stay cached for an hour, which makes a request after a pause cheaper.
+- After a picture, aratasi gives back the memory it was holding for the next one.
+- The assistant now refuses to make a shape too heavy for your computer, instead of running it out of memory.
+- It no longer changes a thing's editing mode or takes a picture while you are in the middle of something.
+- A Mac, and Linux with an AMD card, are no longer taken for weak computers.
+- On a Mac and Linux, the assistant's programs are found when aratasi is started from the desktop. A file or folder can be renamed
+  to change only its capital letters, and the Linux installer copes with any folder name.
+
 ## 1.1.1 (2026-12-30)
 
 - aratasi no longer closes by itself while something is sculpted that has skin, rust, dirt, laid-on pictures or another
