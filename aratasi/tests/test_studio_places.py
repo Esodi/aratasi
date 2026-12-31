@@ -27,6 +27,7 @@ class Question:
     held = False
     steps = 2
     script_opened = ""
+    cut_off = False
     pending = [Call()]
     question = {}
     log = [("you", "Make forty boxes"), ("assistant", "I will write a small script for that."), ("action", "Looked at the scene")]

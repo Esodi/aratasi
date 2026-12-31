@@ -308,14 +308,15 @@ def what_shows(obj):
         frames = pose_frames(rig)
         faults = acting.check(rig, (frames[0], frames[-1])) if len(frames) > 1 else ()
         return "WARNING: {:s}.".format("; ".join(faults)) if faults else ""
-    scene = bpy.context.scene
+    from .assistant import filming
     seen = []
     family = _family(obj)
-    for frame in pose_frames(obj)[:24]:
-        scene.frame_set(frame)
-        low, high = _whole(obj)
-        low.z = min(_lowest(one) for one in family)
-        seen.append((frame, obj.matrix_world.translation.copy(), obj.matrix_world.to_euler(), low, high))
+    with filming.only(family):
+        for frame in pose_frames(obj)[:24]:
+            bpy.context.scene.frame_set(frame)
+            low, high = _whole(obj)
+            low.z = min(_lowest(one) for one in family)
+            seen.append((frame, obj.matrix_world.translation.copy(), obj.matrix_world.to_euler(), low, high))
     if len(seen) < 2:
         return "WARNING: it has fewer than two poses, so it stands still."
     size = max(max(high - low) for _frame, _at, _turn, low, high in seen) or 1.0

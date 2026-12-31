@@ -192,6 +192,41 @@ def shots():
 
 
 @contextlib.contextmanager
+def only(objects):
+    """
+    Going through many frames with nothing but ``objects``, and what they hang on or follow, which comes along by itself.
+    They are exactly where they are in the film, and a frame costs a thousandth of what it does with everything in it.
+    Step and read inside, through ``bpy.context``. The frame the film was at is restored afterwards.
+    A rigid body simulation runs only in its own scene, so where there is one, everything comes along.
+    """
+    real = bpy.context.scene
+    keep = real.frame_current
+    world = real.rigidbody_world
+    if world is not None and world.collection is not None and len(world.collection.objects):
+        try:
+            with _light_scene():
+                yield
+        finally:
+            real.frame_set(keep)
+        return
+    scene = real.copy()
+    try:
+        for child in list(scene.collection.children):
+            scene.collection.children.unlink(child)
+        for obj in list(scene.collection.objects):
+            scene.collection.objects.unlink(obj)
+        for obj in dict.fromkeys(objects):
+            scene.collection.objects.link(obj)
+        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+            # Asked for, the graph of the new scene writes what it works out back to the objects. Without that, they stay as they were.
+            bpy.context.evaluated_depsgraph_get()
+            yield
+    finally:
+        bpy.data.scenes.remove(scene)
+        real.frame_set(keep)  # What the objects were given inside belongs to another frame.
+
+
+@contextlib.contextmanager
 def _light_scene():
     """
     Going through many frames without skins and hair, whose half a million points would be worked out anew at each of them.

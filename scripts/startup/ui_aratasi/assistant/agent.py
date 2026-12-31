@@ -21,7 +21,7 @@ import bpy
 
 from .. import desk, state
 from .. import stages
-from . import adapt, attach, checkpoints, feedback, providers, tools, verify, views
+from . import adapt, attach, checkpoints, feedback, journal, providers, tools, verify, views
 from .base import brushed, in_viewport
 
 MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
@@ -35,6 +35,7 @@ SCRIPT_HEADER = "# A copy to read. What runs is the script as the assistant sent
 _EDITING_OPERATORS = (
     "TRANSFORM_OT_", "SCULPT_OT_", "PAINT_OT_", "MESH_OT_", "OBJECT_OT_", "CURVE_OT_", "CURVES_OT_",
     "GREASE_PENCIL_OT_", "UV_OT_", "ARMATURE_OT_", "POSE_OT_", "GIZMOGROUP_OT_",  # The last: a handle or slider is held.
+    "FLUID_OT_", "PTCACHE_OT_", "NODE_OT_", "SEQUENCER_OT_",  # A simulation being worked out, nodes or strips being dragged.
 )
 
 SYSTEM = """You are the assistant inside aratasi, a 3D creation program made by Xplosion Studio. Its commands, settings and bpy module are \
@@ -100,6 +101,10 @@ Names: @name in a request is something the person points at; a note after the re
 that. Use the names things have in the scene when you talk about them, and give what you make plain names, so that the \
 person can point at it.
 
+Memory: earlier conversations are kept, and history reads them when the person speaks of work done before. Keep with \
+remember only what will matter another day, briefly: how the person likes things, a decision about this project. A long \
+conversation may be shortened: when you need a number again, read it again rather than recall it.
+
 Skills are short guides on doing one kind of work well. The ones that fit are sent along with a request: follow them. \
 Others can be read with read_skill:
 {skills}
@@ -157,6 +162,16 @@ class Session:
         self._undone = 0  # How often anything had been taken back by then.
         self.whole = True  # Whether every change of this request can still be taken back.
         self.taken = []  # What the person took back at once, for bringing it back.
+        self.id = journal.new_id()  # Under which it is written down.
+        self.created = time.time()
+        self.desk.chat = self.id
+        self.recap = ""  # For a model that did not see the conversation so far.
+        self.told_notes = False  # The notes kept from before went to the model that answers now.
+        self.cut_off = False  # It was taken up again after its last request did not end.
+        self.written = None  # What of it has been written down.
+        self.journaled = True  # Cleared when it must not be written over, as when aratasi closes.
+        self.progress_copy = ""  # A copy of the work as it was last, for after a fault.
+        self._copied = time.monotonic()
         self.script_text = ""  # Name of the text block showing its script.
         self.script_opened = ""  # Id of the call whose whole script was opened.
         self._approved = ""
@@ -186,6 +201,11 @@ class Session:
     def busy(self):
         return self.status != "idle"
 
+    @property
+    def request(self):
+        """What was asked last."""
+        return self._request_text
+
     def start_over(self, provider):
         """Keep what is shown, but let the model begin a new conversation."""
         if provider is not self.provider:
@@ -193,6 +213,8 @@ class Session:
         self.provider = provider
         self.restart = False
         self.skills = set()
+        self.told_notes = False
+        self.recap = journal.account(journal.record(self)) if self.log else ""
 
     def ask(self, text, *, note=""):
         """``note`` goes to the model with the request without showing in the conversation."""
@@ -210,6 +232,18 @@ class Session:
         self._warned = False
         self._request_text = text
         self.undo_steps, self.whole = [], True
+        self.cut_off = False
+        self._copied = time.monotonic()
+        if self.recap:
+            note = self.recap + ("\n" + note if note else "")
+            self.recap = ""
+        if not self.told_notes:
+            self.told_notes = True
+            kept = journal.notes_for_model() if journal.keeping() else ""
+            if kept:
+                note = kept + ("\n" + note if note else "")
+                count = len(journal.notes())
+                self.log.append(("action", "Read {:d} note{:s} kept from before".format(count, "" if count == 1 else "s")))
         if self.taken:
             note += "\n(The person took back everything you changed for the request before this one. The scene is as it was before that.)"
             self.taken = []
@@ -227,6 +261,7 @@ class Session:
             self.provider.add_user(words)
         _let_go(self.provider, "mark")
         self._request()
+        journal.keep(self)
         return True
 
     def _request(self):
@@ -266,6 +301,8 @@ class Session:
 
     def _close_parts(self):
         """A thing whose parts were opened for the work is closed again, if the person did not have it open."""
+        if person_is_busy():  # It would be taken away from under what they are doing, and the program would end.
+            return
         obj = bpy.context.view_layer.objects.active
         if self._changed_this_request and self.mode_before == 'OBJECT' and desk.changes[0] == self._change and obj is not None and obj.mode == 'EDIT':
             with in_viewport():
@@ -279,6 +316,7 @@ class Session:
         self._close_parts()
         _give_room_back(self)
         self.status = "idle"
+        journal.keep(self)
         self.desk.end()
         self.held = False
         self.pending = []
@@ -389,6 +427,10 @@ class Session:
         self._finish()
 
     def _run_pending(self):
+        """
+        Run the next call of the model's. One at each turn of the program's loop, so that the window answers between two of them
+        and their times do not add up into one long freeze. The answer goes back to the model at a turn of its own.
+        """
         self.status = "ready"
         self.held = False
         while self.pending:
@@ -427,8 +469,12 @@ class Session:
             self.pending.pop(0)
             self._approved = ""
             # A script may stop this conversation, for example by opening another file.
-            if not self._run(call, arguments) or self._cancelled or self._stuck():
-                return
+            if self._run(call, arguments) and not self._cancelled:
+                self._stuck()
+            return
+        if person_is_busy():  # The picture of the result is a render, which must never run into one of the person's.
+            self.held = True
+            return
         self._show()
         self.provider.add_results(self.results)
         self._request()
@@ -527,6 +573,7 @@ class Session:
             _make_room(self)
             self.mode_before, _count, self.mark_before = _undo_step("Before the assistant") or ('OBJECT', 0, "")
         self.log.append(("action", tools.describe(call.name, arguments)))
+        journal.keep(self)  # Before the step, so that after a fault it can be seen where it happened.
         if changes and self.check is not None:
             self.check.starts()
         if call.name == "undo":
@@ -562,11 +609,21 @@ class Session:
             self._tries = {}  # Something is different now, so what failed may work.
             self._succeeded += 1
             self.log += [("action", "Not as expected: " + text) for text in self.desk.last[:3]]
+        if changes and not failed:
+            self._copy_progress(180.0)
         text = self._again(call, text, failed)
         if image and not self.provider.sees_images:
             text, image = "rendered, but this model cannot look at pictures; rely on check_scene", None
         self.results.append(providers.Result(call, text, image_png=image, is_error=failed))
         return True
+
+    def _copy_progress(self, age):
+        """A copy of the work, if the last one is older than ``age`` seconds: should aratasi end, it is not lost."""
+        if not journal.keeping() or bpy.app.background or time.monotonic() - self._copied < age:
+            return
+        self._copied = time.monotonic()
+        self.progress_copy = checkpoints.save_progress(self.id) or self.progress_copy
+        journal.keep(self)
 
     def _seen(self):
         """Remember what the person had done up to now."""

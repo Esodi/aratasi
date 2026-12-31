@@ -79,6 +79,18 @@ def locate(name, windows_places, other_places, behind_script=()):
     return ""
 
 
+def with_usual_places(env):
+    """
+    ``env`` with the folders where programs are usually installed added to where they are looked for. A program started from
+    the desktop of a Mac or Linux gets hardly any of them, and one installed with npm then does not find Node.
+    """
+    if sys.platform != "win32":
+        places = ["/opt/homebrew/bin", "/usr/local/bin", os.path.join(os.path.expanduser("~"), ".local", "bin")]
+        known_places = env.get("PATH", "").split(os.pathsep)
+        env["PATH"] = os.pathsep.join([p for p in known_places if p] + [p for p in places if p not in known_places])
+    return env
+
+
 class _Slot:
     """One tool call of the program's, waiting for its answer."""
 
@@ -287,7 +299,7 @@ class Program:
 
     @classmethod
     def environment(cls):
-        return dict(os.environ)
+        return with_usual_places(dict(os.environ))
 
     def prepare(self, executable, session, prompt):
         """``(command, bytes for its input)``. ``session`` is empty for a new conversation."""

@@ -208,6 +208,8 @@ def _window(args, seconds=None):
     scene, rate = bpy.context.scene, _rate()
     first = int(args.get("first_frame", scene.frame_start))
     if "seconds" in args:
+        if not 0 < args["seconds"] <= 900:  # Without an end, the film grows past what memory and patience hold.
+            raise ToolError("seconds has to be more than 0 and at most 900")
         last = first + int(round(args["seconds"] * rate))
     elif seconds is not None:
         last = first + int(round(seconds * rate))

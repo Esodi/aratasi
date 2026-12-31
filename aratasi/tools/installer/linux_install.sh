@@ -14,5 +14,7 @@ fi
 
 mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
 cp "$here/aratasi.svg" "$icon"
-sed "s|^Exec=aratasi|Exec=\"$here/aratasi\"|" "$here/aratasi.desktop" > "$entry"
+# A folder name such as "R&D" means something else to sed unless it is escaped.
+safe=$(printf '%s' "$here" | sed 's/[\\&|]/\\&/g')
+sed "s|^Exec=aratasi|Exec=\"$safe/aratasi\"|" "$here/aratasi.desktop" > "$entry"
 echo "aratasi is in your applications menu. Keep this folder where it is."

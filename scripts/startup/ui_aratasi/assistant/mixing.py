@@ -240,27 +240,49 @@ def _place(thing):
     return thing.matrix_world.translation.copy()
 
 
-def _from(thing, first, last):
-    """How far a thing is from the camera and how far to the side, at some frames of the film: ``(frames, metres, sides)``."""
+def _from(asked):
+    """
+    For each ``(thing, first, last)``: how far the thing is from the camera and how far to the side, at some frames of the
+    film, as ``(frames, metres, sides)``, or None without a camera. All in one pass: the film is put back to its frame only
+    once afterwards, which on a heavy scene takes longer than the measuring itself.
+    """
+    if not asked:
+        return []
     scene = bpy.context.scene
-    frames = {int(round(f)) for f in np.linspace(first, last, int(np.clip((last - first) / rate() * 3, 2, 24)))}
-    for marker in scene.timeline_markers:
-        if marker.camera is not None and first < marker.frame <= last:
-            frames |= {marker.frame - 1, marker.frame}
-    frames, keep, far, side = sorted(frames), scene.frame_current, [], []
-    try:
-        with filming._light_scene():
+    cuts = [m for m in scene.timeline_markers if m.camera is not None]
+    cameras = [m.camera for m in cuts] + ([scene.camera] if scene.camera is not None else [])
+    moments = []
+    for _thing, first, last in asked:
+        frames = {int(round(f)) for f in np.linspace(first, last, int(np.clip((last - first) / rate() * 3, 2, 24)))}
+        for marker in cuts:
+            if first < marker.frame <= last:
+                frames |= {marker.frame - 1, marker.frame}
+        moments.append(sorted(frames))
+    found = []
+    with filming.only([*(thing for thing, _first, _last in asked), *cameras]):
+        for (thing, _first, _last), frames in zip(asked, moments):
+            far, side = [], []
             for frame in frames:
-                scene.frame_set(frame)
+                bpy.context.scene.frame_set(frame)
                 camera = _camera_at(frame)
                 if camera is None:
-                    return None
+                    break
                 seen = camera.matrix_world.normalized().inverted() @ _place(thing)
                 far.append(seen.length)
                 side.append(seen.x / max(seen.length, 1e-6))
-    finally:
-        scene.frame_set(keep)
-    return frames, np.array(far), np.array(side)
+            found.append((frames, np.array(far), np.array(side)) if len(far) == len(frames) else None)
+    return found
+
+
+def _where(known):
+    """Where the things that are heard are, over the time of their sounds: ``{strip name: what _from says}``."""
+    names, asked = [], []
+    for strip, how in known:
+        thing = bpy.data.objects.get(how.get("who", ""))
+        if thing is not None and thing.name in bpy.context.scene.objects:
+            names.append(strip.name)
+            asked.append((thing, strip.frame_final_start, max(strip.frame_final_end - 1, strip.frame_final_start)))
+    return dict(zip(names, _from(asked)))
 
 
 # -----------------------------------------------------------------------------
@@ -278,12 +300,10 @@ def _speech():
     return joined
 
 
-def _curve(strip, how, spans, trim):
-    """What a strip's volume and side are over time: ``(frames, volumes, sides)``."""
+def _curve(strip, how, spans, trim, seen):
+    """What a strip's volume and side are over time: ``(frames, volumes, sides)``. ``seen`` is where its thing is."""
     begins, ends = strip.frame_final_start, strip.frame_final_end
     frames, gain, side = [begins], None, None
-    thing = bpy.data.objects.get(how.get("who", ""))
-    seen = _from(thing, begins, max(ends - 1, begins)) if thing is not None and thing.name in bpy.context.scene.objects else None
     if seen is not None:
         frames, far, side = seen
         speech = how["role"] == 'SPEECH'
@@ -335,10 +355,11 @@ def balance():
     spans = _speech()
     # A film with nothing but rain in it is not to be as quiet as rain under a conversation.
     trim = float(np.clip(WHOLE - max(LOUD[how["role"]] + how["lift"] for _strip, how in known), -10, 12))
+    where = _where(known)
     curves = []
     for strip, how in known:
         _by_hand(strip, how)
-        curves.append(_curve(strip, how, spans, trim))
+        curves.append(_curve(strip, how, spans, trim, where.get(strip.name)))
     # First everything quieter, because a mix that is too loud is cut off and does not say by how much.
     down = 0.1
     for last in (False, True):
@@ -438,10 +459,34 @@ def settle(always=False):
         return []
 
 
+@contextlib.contextmanager
+def _sounds_alone():
+    """
+    A copy of the scene that holds its sounds and nothing to be seen. Before a mixdown the program works out the whole scene
+    at every frame of the film: minutes for a garden full of plants, several times over, while the window does not answer.
+    """
+    scene = bpy.context.scene.copy()
+    try:
+        for child in list(scene.collection.children):
+            scene.collection.children.unlink(child)
+        for thing in list(scene.collection.objects):
+            scene.collection.objects.unlink(thing)
+        # These would bring things to be seen back in: a camera that follows somebody brings the somebody.
+        scene.camera = None
+        scene.timeline_markers.clear()
+        if scene.rigidbody_world is not None:
+            scene.rigidbody_world.collection = scene.rigidbody_world.constraints = None
+        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+            yield
+    finally:
+        bpy.data.scenes.remove(scene)
+
+
 def heard():
     """The sound of the film as it would be saved: samples in two channels, from the first frame on."""
     path = os.path.join(bpy.app.tempdir, "aratasi_mix.wav")
-    bpy.ops.sound.mixdown(filepath=path, check_existing=False, relative_path=False, container='WAV', codec='PCM', format='F32', accuracy=1024)
+    with _sounds_alone():
+        bpy.ops.sound.mixdown(filepath=path, check_existing=False, relative_path=False, container='WAV', codec='PCM', format='F32', accuracy=1024)
     try:
         import aud
         x = np.array(aud.Sound.file(path).data(), np.float32)

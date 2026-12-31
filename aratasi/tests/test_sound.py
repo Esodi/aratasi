@@ -199,6 +199,31 @@ def tunes():
     run("add_music", _fails=True, remove=True)
 
 
+def mixed_as_before():
+    """The sound is mixed without working through what is seen, and comes out as the whole scene would give it."""
+    import os
+    import aud
+    from ui_aratasi.assistant import mixing
+    scene, scenes = bpy.context.scene, len(bpy.data.scenes)
+    path = os.path.join(bpy.app.tempdir, "whole_scene.wav")
+    bpy.ops.sound.mixdown(filepath=path, check_existing=False, relative_path=False, container='WAV', codec='PCM', format='F32', accuracy=1024)
+    whole = np.array(aud.Sound.file(path).data(), np.float32)
+    os.remove(path)
+    worked = []
+
+    def note(at, *_args):
+        worked.append(at == scene)
+    bpy.app.handlers.frame_change_pre.append(note)
+    try:
+        alone = mixing.heard()
+    finally:
+        bpy.app.handlers.frame_change_pre.remove(note)
+    check("a mixdown does not work out the scene at every frame", not any(worked), sum(worked))
+    check("and sounds the same as one that does", alone.shape == whole.shape and np.abs(alone - whole).max() < 1e-4,
+          (alone.shape, whole.shape, alone.shape == whole.shape and float(np.abs(alone - whole).max())))
+    check("and leaves nothing behind", len(bpy.data.scenes) == scenes and bpy.context.scene == scene)
+
+
 def balance():
     """Speech is understood over everything else, nothing is too loud, and what a person sets stays."""
     from ui_aratasi.assistant import mixing, verify
@@ -213,6 +238,7 @@ def balance():
     check("speech stands out clearly", facts["above"] > 8, facts)
     check("the peak is held back", facts["peak"] < -0.9, facts)
     check("the film is about as loud as others are", -24 < facts["loudness"] < -15, facts)
+    mixed_as_before()
     music = mixing.named("Music epic")[0]
     bag = scene.animation_data.action.layers[0].strips[0].channelbags[0]
     curve = next(c for c in bag.fcurves if "Music epic" in c.data_path and c.data_path.endswith("volume"))

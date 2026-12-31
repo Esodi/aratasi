@@ -213,7 +213,9 @@ class Anthropic(_Patient):
         body = {
             "model": self.model,
             "max_tokens": 16000,
-            "system": self.system,
+            # The instructions and tools are the same every time. Kept for an hour, so that a pause to look at the work
+            # does not mean paying to have them read in afresh; the conversation itself is kept the usual five minutes.
+            "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
             "tools": self.tools,
             "messages": self.messages,
             "cache_control": {"type": "ephemeral"},

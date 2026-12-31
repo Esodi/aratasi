@@ -26,11 +26,12 @@ errors = []
 
 
 def record_error(where):
+    # Each failing place is kept and printed once: draw functions run many times a second.
+    if any(name == where for name, _ in errors):
+        return
     text = traceback.format_exc()
     errors.append((where, text))
-    # Print each failing place only once: draw functions run many times a second.
-    if sum(1 for name, _ in errors if name == where) == 1:
-        print("aratasi: {:s} failed\n{:s}".format(where, text))
+    print("aratasi: {:s} failed\n{:s}".format(where, text))
 
 
 def override_draw(cls_name, draw):

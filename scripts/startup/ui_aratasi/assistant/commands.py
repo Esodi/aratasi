@@ -20,7 +20,7 @@ import bmesh
 import bpy
 
 from .. import materials, stages
-from . import adapt, maths
+from . import adapt, maths, room
 from .base import ToolError, brushed, find, in_viewport, meant, one_line
 
 # Commands of these groups work on the open scene. Any other group asks first.
@@ -462,6 +462,7 @@ def run_command(command, arguments, object_name="", mode=""):
         with _editor_for(group, operator, command, by_itself=not mode) as switched:
             if switched:
                 before = _shape()
+            _fits(command, values)
             brushed[0] = brushed[0] or group in {"sculpt", "paint"}
             try:
                 result = operator('EXEC_DEFAULT', **values)
@@ -608,6 +609,7 @@ def _setter(path, value):
         if prop.is_readonly or prop.type == 'COLLECTION':
             raise ToolError("{:s} cannot be changed directly".format(path))
         converted = convert(prop, value, path)
+        _bearable(parent, key, converted)
         return lambda: setattr(parent, key, converted)
     try:
         current = parent[key]
@@ -621,6 +623,39 @@ def _setter(path, value):
     def apply():
         parent[key] = value
     return apply
+
+
+def _bearable(modifier, key, value):
+    """Refuse a modifier setting that would fill the memory: the program does not say no then, it ends."""
+    if isinstance(modifier, bpy.types.SubsurfModifier) and key in {"levels", "render_levels"} and value > 6:
+        raise ToolError("smoothing goes to 6 levels: each one makes four times as many points")
+    if isinstance(modifier, bpy.types.ArrayModifier) and key == "count" and getattr(modifier.id_data, "type", "") == 'MESH':
+        _within_room(len(modifier.id_data.data.vertices) * value)
+
+
+def _within_room(wanted):
+    most = room.points()
+    if wanted > most:
+        raise ToolError("that would make about {:.3g} million points, and it can be {:s}. Use smaller numbers".format(wanted / 1e6, room.told(most)))
+
+
+def _fits(command, values):
+    """The same for the commands that multiply points, before they run."""
+    obj = bpy.context.view_layer.objects.active
+    if command in {"mesh.subdivide", "object.subdivision_set"} and obj is not None and obj.type == 'MESH':
+        obj.update_from_editmode()
+        chosen = [False] * len(obj.data.vertices)
+        obj.data.vertices.foreach_get("select", chosen)
+        if command == "mesh.subdivide":
+            _within_room(sum(chosen) * (values.get("number_cuts", 1) + 1) ** 2)
+        else:
+            _within_room(len(chosen) * 4 ** min(abs(values.get("level", 1)), 12))
+    elif command == "mesh.primitive_grid_add":
+        _within_room(values.get("x_subdivisions", 10) * values.get("y_subdivisions", 10))
+    elif command == "mesh.primitive_ico_sphere_add":
+        _within_room(10 * 4 ** (min(values.get("subdivisions", 2), 20) - 1))
+    elif command == "mesh.primitive_uv_sphere_add":
+        _within_room(values.get("segments", 32) * values.get("ring_count", 16))
 
 
 def points_at_files(changes):

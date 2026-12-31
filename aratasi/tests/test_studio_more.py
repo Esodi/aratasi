@@ -39,7 +39,7 @@ def crossing():
     found = []
     for index, (one, a) in enumerate(boxes):
         for two, b in boxes[index + 1:]:
-            if {one, two} == {"strip", "film"}:
+            if one == two or {one, two} == {"strip", "film"}:  # A panel and its own scrolling list share a name.
                 continue
             if a[0] < b[0] + b[2] - 1 and b[0] < a[0] + a[2] - 1 and a[1] < b[1] + b[3] - 1 and b[1] < a[1] + a[3] - 1:
                 found.append((one, two))
@@ -141,18 +141,91 @@ def steps():
     shot("small_film")
     yield from click("picture.close")
 
-    # Stopping. Esc is read from a real keyboard only, so a test cannot press it: check what follows.
+    # A film is made from a copy, apart from the window. The tall shape in Draft has an odd height, which a film cannot.
+    from ui_aratasi.studio import film_job
+    scene.frame_end = 48
+    yield from click("shape.TALL")
+    yield 0.5
+    shape = scene.render.resolution_x, scene.render.resolution_y
+    yield from click("bench.film")
+    yield from until(lambda: finish.busy() and has("picture.hide"), 20)  # The sheet is drawn a moment after the press.
+    for _ in range(3):  # A click is lost if the pointer is moved by hand meanwhile.
+        if io().open is None:
+            break
+        yield from click("picture.hide")
+        yield 0.3
+    check("the sheet can be put away", io().open is None and finish.busy(), (io().open, finish.busy(), has("picture.hide")))
+    yield from click("stage.MODEL")
+    yield 0.3
+    check("the work goes on meanwhile", shell.stage() == 'MODEL' and finish.busy(), shell.stage())
+    yield from click("stage.RENDER")
+    yield 0.5
+    yield from until(lambda: finish._job["made"][0] >= 2 or not finish.busy(), 120)
+    yield from click("picture.small")
+    yield 0.5
+    yield from click("picture.stop")
+    yield 0.5
+    stopped = finish._job["stopped"]
+    made, total = film_job.progress(stopped) if stopped else (0, 0)
+    check("stopped part way, with its pictures kept", not finish.busy() and 2 <= made < total == 48, (made, total, finish._job["note"]))
+    shot("small_stopped_film")
+    yield from click("picture.close")
+    check("it is offered again", has("bench.resume"))
+    fits("unfinished film")
+    yield from click("bench.resume")
+    yield 0.5
+    yield from click("picture.continue")
+    yield from until(lambda: not finish.busy(), 180)
+    yield 0.5
+    tall = finish._job["path"]
+    check("continued, a tall film in Draft is made", os.path.isfile(tall) and os.path.getsize(tall) > 1000 and tall != film,
+          (tall, finish._job["note"]))
+    check("its folder is cleared away", not os.path.exists(stopped) and not film_job.unfinished(again=True))
+    check("the shape is as before", (scene.render.resolution_x, scene.render.resolution_y) == shape,
+          (scene.render.resolution_x, scene.render.resolution_y))
+    check("the film has all pictures", bpy.data.movieclips.load(tall, check_existing=False).frame_duration == 48)
+    if finish.io.open == "picture":
+        yield from until(lambda: has("picture.close"), 10)  # Drawn a moment after the film is there.
+        yield from click("picture.close")
+
+    # Stopping a picture. Esc is read from a real keyboard only, so a test cannot press it: check what follows.
     display = bpy.context.preferences.view.render_display_type
-    finish._job.update(kind='FILM', display=display, ended="", saved={
-        "filepath": before[0], "engine": before[1], "media": 'IMAGE', "format": before[2]})
-    scene.render.filepath = "elsewhere"
+    finish._job.update(kind='PICTURE', display=display, ended="")
     io().open = "picture"
     finish._cancelled()
     finish._finish()
     yield 0.3
     check("after Esc it says that it stopped", not finish.busy() and "Stopped" in work.said["text"], work.said)
-    check("and puts everything back", scene.render.filepath == before[0] and io().open is None)
+    check("and the sheet is gone", io().open is None)
     fits("after stopping")
 
+    # Earlier conversations and notes, from the column of the assistant.
+    from ui_aratasi import assistant
+    from ui_aratasi.assistant import agent, journal, providers
+    journal.forget_all()
+    old = agent.Session(providers.Anthropic("test-key", "claude-opus-5-6", "", []))
+    old.log.append(("you", "build a bench by the lake"))
+    old.desk.title, old.status = "build a bench by the lake", "thinking"  # As one cut off at its work.
+    journal.keep(old)
+    journal.add_note("Likes warm evening light", 'PERSON')
+    if not has("talk.close"):
+        yield from click("assistant.open")
+        yield 0.6
+    yield 0.3
+    check("earlier conversations are offered", has("talk.history"), names())
+    fits("with earlier conversations")
+    yield from click("talk.history")
+    yield 0.6
+    shot("small_history")
+    yield from key('ESC')
+    yield 0.4
+    bpy.ops.aratasi.assistant_resume(key=old.id)
+    yield 0.6
+    check("one is taken up", assistant.session() is not None and assistant.session().id == old.id)
+    check("a cut off one offers to go on", has("talk.go_on"), names())
+    fits("conversation taken up")
+    shot("small_resumed")
+    assistant.reset_all()
+    journal.forget_all()
 
 run(steps)

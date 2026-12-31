@@ -18,7 +18,8 @@ _TOOLS = {
     "Lighting": ("set_lighting", "add_light", "move_light"), "Speaking": ("speak",), "Adding sounds": ("add_sound",), "Composing": ("add_music",), "Making effects": ("effect",), "Finishing the picture": ("picture_effect",), "Matching the film": ("real_film",), "Placing the camera": ("set_camera",), "Filming": ("film",),
     "Preparing the picture": ("set_render",), "Looking at it": ("look", "get_scene", "timeline"), "Checking": ("check_scene",),
     "Planning": ("plan",), "Measuring": ("compare_picture", "compare_model", "measure", "compare", "calculate", "read_mesh"),
-    "Looking things up": ("find_commands", "command_help", "get_settings", "list_files", "read_skill"),
+    "Looking things up": ("find_commands", "command_help", "get_settings", "list_files", "read_skill", "history"),
+    "Making a note": ("remember",),
     "Bringing in a file": ("bring_file",),
     "Adjusting": ("set_settings",), "Tidying up": ("delete_objects",), "Taking a step back": ("undo",),
     "Running a script": ("run_python",),
@@ -31,7 +32,7 @@ _COMMANDS = {
     "pose": "Animating", "armature": "Rigging", "render": "Making the picture",
 }
 _MOVING = {"Animating", "Directing", "Bringing to life", "Letting it drive", "Working out the physics", "Making effects", "Filming"}
-_LOOKING = {"Planning", "Looking at it", "Checking", "Measuring", "Looking things up"}
+_LOOKING = {"Planning", "Looking at it", "Checking", "Measuring", "Looking things up", "Making a note"}
 _SHOWN = 6.0  # Seconds a finished step keeps its word, before it is thinking again.
 
 _FRESH = {"request": None, "began": 0.0, "ended": 0.0, "step": 0, "since": 0.0, "words": "Thinking", "results": None,

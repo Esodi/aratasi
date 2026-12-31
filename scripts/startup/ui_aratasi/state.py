@@ -40,6 +40,7 @@ DEFAULTS = {
     "assistant_auto": False,  # Go ahead without a yes, except for what cannot be taken back, see assistant/auto.py.
     "assistant_check": True,  # Test the work and let the assistant put right what is found, before it is finished.
     "assistant_look": True,  # Show models that can see a picture after each turn that changed something.
+    "assistant_keep_history": True,  # Conversations and notes are kept on this computer, to be taken up again.
     "assistant_experts": True,  # Let detailed work be looked at again as one trade after the other would.
     "assistant_key": "",  # Encrypted on Windows, see assistant/keystore.py.
     "assistant_key_openrouter": "",
@@ -48,6 +49,7 @@ DEFAULTS = {
 }
 
 data = dict(DEFAULTS)
+read_only = False  # Set where aratasi works in the background, beside the one the person uses.
 
 
 def path():
@@ -73,7 +75,7 @@ def load():
 
 def save():
     # Factory startup (used by tests and troubleshooting) must not touch saved settings.
-    if bpy.app.factory_startup:
+    if bpy.app.factory_startup or read_only:
         return
     target = path()
     try:

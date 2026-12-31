@@ -19,7 +19,7 @@ import weakref
 import bpy
 
 from .. import assistant, progress, project, state
-from ..assistant import checkpoints, keystore, providers
+from ..assistant import checkpoints, journal, keystore, providers
 from . import look, paint, parts, shell, ui, work
 from .ui import io
 
@@ -178,6 +178,9 @@ def column(drawn):
     if current is not None:
         drawn.sign("talk.new", right - 130 * s, top - 46 * s, 30 * s, "plus", lambda c: _show(None),
                    tip="Start another conversation. This one goes on with its work, and both work in your scene")
+    if journal.any_kept():
+        drawn.sign("talk.history", right - (162 if current is not None else 130) * s, top - 46 * s, 30 * s, "book", _history,
+                   tip="Earlier conversations, and the notes it keeps")
     _runs_on(drawn, inner - 6 * s, top - 76 * s, width + 12 * s)
     crew = assistant.conversations()
     if crew:
@@ -190,6 +193,11 @@ def column(drawn):
         floor = _question(drawn, inner - 6 * s, floor + 10 * s, width + 12 * s, top - 158 * s, current)
     elif current is not None and current.busy:
         floor = _working(drawn, inner, floor + 6 * s, width, current)
+    elif current is not None and current.cut_off:
+        floor += 6 * s
+        drawn.button("talk.go_on", inner - 6 * s, floor, width + 12 * s, 30 * s, "Go on where it stopped", _go_on,
+                     icon="play", size=13, kind='SOFT', tip="Its last request was cut off. Asks it to finish that")
+        floor += 32 * s
     _messages(drawn, x + 6 * s, floor + 8 * s, w - 12 * s, top - 86 * s - floor - 8 * s, inner, width, current)
     _suggestions(drawn, inner - 6 * s, box, width + 12 * s)
 
@@ -488,6 +496,14 @@ def _start(drawn, x, y, w, h):
     if copies and top - 34 * s > y:
         drawn.button("talk.copies", x - 8 * s, y, 190 * s, 30 * s, "Go back to before", _copies, icon="undo", size=12.5, align='LEFT',
                      tip="Copies kept from before the assistant changed something")
+
+
+def _history(_context):
+    shell.later(lambda: bpy.ops.wm.call_menu(name="ARATASI_MT_assistant_history"), 0.02)
+
+
+def _go_on(_context):
+    _problem["text"] = assistant.send(assistant.GO_ON)
 
 
 def _copies(_context):

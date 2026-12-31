@@ -29,6 +29,7 @@ def _file_read(*_args):
     paint.forget_words()  # Its fonts were unloaded, and their numbers may mean other fonts now.
     seldom.forget()
     voice.forget()
+    film.forget()  # The pictures of poses belong to the file that was open.
 
 
 def _prepare(drawn):

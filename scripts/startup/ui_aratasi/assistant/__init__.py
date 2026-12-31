@@ -16,7 +16,7 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 
 from .. import column, desk, hooks, progress, state
-from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, keystore, physics, programs, providers, skills,
+from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, journal, keystore, physics, programs, providers, skills,
                tools, views)
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
@@ -250,9 +250,40 @@ def _start_afresh():
 
 def reset_all():
     for current in conversations():
+        journal.keep(current)  # As it is now: one that is cut off here can be taken up again.
+        current.journaled = False
         _session["value"] = current
         reset()
     _draft.references.clear()
+
+
+def resume(key):
+    """Take up a conversation that was written down. Returns an error sentence, or an empty string."""
+    for current in conversations():
+        if current.id == key:
+            show(current)
+            return ""
+    one = journal.read(key)
+    if one is None:
+        return "That conversation is no longer kept."
+    if len(_crew) >= MOST_AT_ONCE:
+        return "{:d} conversations are open. Close one of them first.".format(MOST_AT_ONCE)
+    choice = chosen()
+    current = agent.Session(make_provider(), gate=_gate(choice))
+    current.id = current.desk.chat = one["id"]
+    current.created = one.get("created") or current.created
+    current.log = [(str(kind), str(text)) for kind, text in one.get("entries") or ()]
+    current.desk.title = one.get("title") or ""
+    current.runs_on = (choice, chosen_model())
+    current.recap = journal.account(one)
+    current.cut_off = bool(one.get("unfinished"))
+    current.progress_copy = one.get("copy") or ""
+    _crew.append(current)
+    show(current)
+    return ""
+
+
+GO_ON = "Go on where you stopped."
 
 
 def _system_prompt():
@@ -315,7 +346,9 @@ def _tick():
             current.stop()
         progress.follow(current)  # Also of those that are not shown.
     state.redraw()
-    return 0.25 if running else None
+    # Soon again while calls are waiting to run; otherwise only to see whether the model has answered.
+    soon = any(c.busy and c.status == "ready" and not c.held for c in conversations())
+    return (0.02 if soon else 0.25) if running else None
 
 
 def _start_timer():
@@ -532,6 +565,115 @@ class ARATASI_MT_assistant_checkpoints(bpy.types.Menu):
             layout.label(text="There are no earlier copies")
         for path, label in copies:
             layout.operator("aratasi.assistant_restore", text=label, translate=False).filepath = path
+
+
+class ARATASI_OT_assistant_resume(bpy.types.Operator):
+    """Take up an earlier conversation. Your scene is not changed"""
+    bl_idname = "aratasi.assistant_resume"
+    bl_label = "Take up a conversation"
+    bl_options = {'INTERNAL'}
+
+    key: StringProperty(options={'SKIP_SAVE', 'HIDDEN'})
+
+    def execute(self, context):
+        problem = resume(self.key)
+        if problem:
+            self.report({'WARNING'}, problem)
+            return {'CANCELLED'}
+        if context.window is not None:
+            column.request(context.window)
+        state.redraw()
+        return {'FINISHED'}
+
+
+class ARATASI_OT_assistant_go_on(bpy.types.Operator):
+    """Ask it to go on with the request that was cut off"""
+    bl_idname = "aratasi.assistant_go_on"
+    bl_label = "Go on where it stopped"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, _context):
+        problem = send(GO_ON)
+        if problem:
+            self.report({'WARNING'}, problem)
+            return {'CANCELLED'}
+        state.redraw()
+        return {'FINISHED'}
+
+
+class ARATASI_OT_assistant_forget_history(bpy.types.Operator):
+    """Delete every conversation and note that is kept on this computer"""
+    bl_idname = "aratasi.assistant_forget_history"
+    bl_label = "Forget all conversations and notes"
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(
+            self, event, title="Forget all of them?",
+            message="Every kept conversation and note is deleted from this computer. Your files are not touched.",
+            confirm_text="Forget all")
+
+    def execute(self, _context):
+        journal.forget_all()
+        for current in conversations():
+            current.written = None
+        return {'FINISHED'}
+
+
+class ARATASI_OT_assistant_drop_note(bpy.types.Operator):
+    """Delete this note"""
+    bl_idname = "aratasi.assistant_drop_note"
+    bl_label = "Delete a note"
+    bl_options = {'INTERNAL'}
+
+    about: StringProperty(options={'SKIP_SAVE', 'HIDDEN'})
+    note: StringProperty(options={'SKIP_SAVE', 'HIDDEN'})
+
+    def execute(self, _context):
+        journal.drop_note(self.about, self.note)
+        return {'FINISHED'}
+
+
+class ARATASI_MT_assistant_notes(bpy.types.Menu):
+    bl_label = "Notes it keeps (press one to delete it)"
+
+    def draw(self, _context):
+        layout = self.layout
+        layout.operator_context = 'EXEC_DEFAULT'
+        kept = journal.notes()
+        if not kept:
+            layout.label(text="There are no notes")
+        for about, note in kept:
+            label = ("" if about == 'PERSON' else "This project: ") + textwrap.shorten(note, 90, placeholder="\u2026")
+            remove = layout.operator("aratasi.assistant_drop_note", text=label, translate=False, icon='X')
+            remove.about, remove.note = about, note
+
+
+class ARATASI_MT_assistant_history(bpy.types.Menu):
+    bl_label = "Earlier conversations"
+
+    def draw(self, context):
+        layout = self.layout
+        open_now = {c.id for c in conversations()}
+        shown = getattr(session(), "id", "")
+        found = [one for one in journal.recent(16) if one["id"] != shown]
+        if not found:
+            layout.label(text="There are no earlier conversations")
+        layout.operator_context = 'EXEC_DEFAULT'
+        for one in found:
+            label = "{:s}, {:s}: {:s}".format(
+                journal.when(one), os.path.basename(one.get("file") or "") or "unsaved file", one.get("title") or "")
+            cut = one.get("unfinished") and one["id"] not in open_now
+            layout.operator("aratasi.assistant_resume", text=label + (" (cut off)" if cut else ""), translate=False).key = one["id"]
+        copy = getattr(session(), "progress_copy", "")
+        layout.separator()
+        if copy and os.path.isfile(copy):
+            layout.operator_context = 'INVOKE_DEFAULT'
+            layout.operator("aratasi.assistant_restore", text="Open the copy made while it worked", icon='LOOP_BACK').filepath = copy
+        layout.menu("ARATASI_MT_assistant_notes", text="Notes it keeps", translate=False)
+        layout.prop(context.window_manager, "aratasi_keep_history")
+        layout.operator_context = 'INVOKE_DEFAULT'
+        layout.operator("aratasi.assistant_forget_history", icon='TRASH')
+        layout.label(text="Kept on this computer. What it takes up is sent with your request")
 
 
 class ARATASI_OT_assistant_key(bpy.types.Operator):
@@ -870,11 +1012,15 @@ def draw_panel(layout, context):
         _paragraph(layout, width - 2, problem, 'INFO')
 
     if current is None or not current.busy:
+        if current is not None and current.cut_off:
+            layout.operator("aratasi.assistant_go_on", icon='PLAY')
         row = layout.row()
         if current is not None:
             row.operator("aratasi.assistant_new", icon='FILE_NEW')
         if checkpoints.recent():
             row.menu("ARATASI_MT_assistant_checkpoints", icon='LOOP_BACK')
+        if journal.any_kept():
+            row.menu("ARATASI_MT_assistant_history", icon='TIME')
 
     # Settings take room: once everything is set up, show them only on request.
     manager = context.window_manager
@@ -999,6 +1145,14 @@ def _set_at_start(_self, value):
     state.put("assistant_at_start", value)
 
 
+def _get_keep_history(_self):
+    return state.data["assistant_keep_history"]
+
+
+def _set_keep_history(_self, value):
+    state.put("assistant_keep_history", value)
+
+
 def _get_accept(_self):
     program = PROGRAMS.get(chosen())
     return bool(program and program.warning) and accepted(program.key)
@@ -1023,6 +1177,10 @@ classes = (
     ARATASI_OT_assistant_stop,
     ARATASI_OT_assistant_new,
     ARATASI_OT_assistant_restore,
+    ARATASI_OT_assistant_resume,
+    ARATASI_OT_assistant_go_on,
+    ARATASI_OT_assistant_forget_history,
+    ARATASI_OT_assistant_drop_note,
     ARATASI_OT_assistant_key,
     ARATASI_OT_assistant_provider,
     ARATASI_OT_assistant_model,
@@ -1034,6 +1192,8 @@ classes = (
     ARATASI_OT_assistant_reference_clear,
     ARATASI_MT_assistant_models,
     ARATASI_MT_assistant_checkpoints,
+    ARATASI_MT_assistant_notes,
+    ARATASI_MT_assistant_history,
 )
 
 
@@ -1055,6 +1215,9 @@ def register():
     bpy.types.WindowManager.aratasi_at_start = BoolProperty(
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
     bpy.types.WindowManager.aratasi_accept = BoolProperty(name="I accept this risk", get=_get_accept, set=_set_accept)
+    bpy.types.WindowManager.aratasi_keep_history = BoolProperty(
+        name="Keep conversations and notes", get=_get_keep_history, set=_set_keep_history,
+        description="On this computer, so that a conversation can be taken up again after aratasi is closed or stops")
     bpy.app.handlers.load_pre.append(_file_opened)
     bpy.app.handlers.save_pre.append(physics.keep)
     bpy.app.handlers.undo_post.append(agent.count_undone)
@@ -1072,6 +1235,7 @@ def unregister():
     del bpy.types.WindowManager.aratasi_auto
     del bpy.types.WindowManager.aratasi_at_start
     del bpy.types.WindowManager.aratasi_accept
+    del bpy.types.WindowManager.aratasi_keep_history
     del bpy.types.WindowManager.aratasi_check
     del bpy.types.WindowManager.aratasi_assistant_settings
     for cls in reversed(classes):

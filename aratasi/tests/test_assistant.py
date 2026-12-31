@@ -136,6 +136,8 @@ def conversation():
     check("body", body["model"] == "claude-opus-5-6" and body["fallbacks"] == "default" and
           body["thinking"] == {"type": "adaptive"} and body["output_config"] == {"effort": "medium"} and
           not {"temperature", "top_p", "top_k", "tool_choice"} & set(body), sorted(body))
+    check("instructions are kept cached longer", body["system"] == [
+        {"type": "text", "text": "system", "cache_control": {"type": "ephemeral", "ttl": "1h"}}], body.get("system"))
     check("tool definitions", all(set(t) == {"name", "description", "input_schema"} for t in body["tools"]))
 
     second = received[1][2]["messages"]
@@ -407,6 +409,9 @@ def every_tool():
         ("list_files", {}),
         ("bring_file", {"file": "cup.obj"}),
         ("read_skill", {"skill": "modeling"}),
+        ("history", {"action": "LIST"}),
+        ("remember", {"note": "Likes blue things"}),
+        ("remember", {"forget": "blue"}),  # Last, so that no note goes along with the requests that follow.
         ("plan", {"parts": [{"name": "Shelf", "size": [1, 0.3, 0.02], "bottom": 1}]}),
         ("compare", {"expect": [{"name": "Cube", "what": "width", "value": 1.0, "tolerance": 100}]}),
         ("travel", {"name": "Tube", "path": [[2, 0, 0]], "seconds": 1}),

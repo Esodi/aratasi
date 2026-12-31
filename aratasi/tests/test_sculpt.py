@@ -261,7 +261,11 @@ def tour():
         changed.append((len(session.provider.results), len(moved(original, shape())) > 1000, round(bpy.data.objects["Ball"].location.x, 3)))
         return False
     yield from drive(session, until=yes)
-    check("and what a script did with a brush, one change at a time", [row for i, row in enumerate(changed) if row not in changed[:i] and row[0] > 1] ==
+    # As it was when each answer went back. A step shows in the scene a turn of the program's loop before its answer does.
+    at_answer = {}
+    for row in changed:
+        at_answer.setdefault(row[0], row)
+    check("and what a script did with a brush, one change at a time", [row for count, row in sorted(at_answer.items()) if count > 1] ==
           [(2, True, 0.0), (3, True, 1.0), (4, True, 0.0), (5, False, 0.0)], (changed, [r.text[:200] for r in session.provider.results]))
 
     def extrude(call_id):

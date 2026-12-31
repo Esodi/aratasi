@@ -18,6 +18,7 @@ import time
 import bpy
 
 _KEEP = 10
+_KEEP_PROGRESS = 3
 _INDEX = "index.json"  # Which file each copy was taken from.
 _MARK = " (before assistant)"
 
@@ -86,11 +87,40 @@ def save(keep=()):
         _prune((path, *keep))
         index = _read_index()
         index[os.path.basename(path)] = bpy.data.filepath
-        present = {os.path.basename(p) for p in _copies()}
+        present = {os.path.basename(p) for p in _copies() + _progress()}
         _write_index({name: origin for name, origin in index.items() if name in present})
     except OSError as ex:
         print("aratasi: could not update the list of copies:", ex)
     return path
+
+
+def save_progress(key):
+    """The work as it is during a request, one for each conversation. Returns its path, or an empty string."""
+    try:
+        os.makedirs(folder(), exist_ok=True)
+        path = os.path.join(folder(), "progress-{:s}.blend".format(key))
+        bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, compress=True, relative_remap=False, check_existing=False)
+    except (OSError, RuntimeError) as ex:
+        print("aratasi: could not save a copy:", ex)
+        return ""
+    try:
+        for old in sorted(_progress(), key=os.path.getmtime, reverse=True)[_KEEP_PROGRESS:]:
+            if not _same_file(old, bpy.data.filepath):
+                os.remove(old)
+        index = _read_index()
+        index[os.path.basename(path)] = bpy.data.filepath
+        present = {os.path.basename(p) for p in _copies() + _progress()}
+        _write_index({name: origin for name, origin in index.items() if name in present})
+    except OSError as ex:
+        print("aratasi: could not update the list of copies:", ex)
+    return path
+
+
+def _progress():
+    try:
+        return [os.path.join(folder(), n) for n in os.listdir(folder()) if n.startswith("progress-") and n.endswith(".blend")]
+    except OSError:
+        return []
 
 
 def recent():

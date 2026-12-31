@@ -62,7 +62,7 @@ def stored(service="anthropic"):
     if value.startswith(_PREFIX):
         try:
             return _dpapi(base64.b64decode(value[len(_PREFIX):]), False).decode("utf-8")
-        except (OSError, ValueError):
+        except (AttributeError, OSError, ValueError):  # AttributeError: settings brought from Windows to another system.
             return ""
     return value
 

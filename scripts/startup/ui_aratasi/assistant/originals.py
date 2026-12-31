@@ -24,7 +24,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-from .. import lighting, project
+from .. import lighting, project, stages
 from . import programs
 from .base import ToolError, find, find_mesh, meant, one_line, vector
 
@@ -933,6 +933,7 @@ def follow_model(args):
     """The tool ``follow_model``: draw the surface of one mesh onto the reference."""
     from . import sculpting, skeleton
     obj = find_mesh(args["name"])
+    stages.set_mode('OBJECT')  # What is written into a mesh whose points are open is lost when it is closed.
     original = _meant(args.get("reference"))
     if original.title == obj.name:
         raise ToolError("a thing cannot follow itself")

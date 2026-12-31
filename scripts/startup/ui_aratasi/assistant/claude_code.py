@@ -59,7 +59,7 @@ class ClaudeCode(programs.Program):
             "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
             "ENABLE_TOOL_SEARCH": "false",  # All of aratasi's tools are there from the start.
         })
-        return env
+        return programs.with_usual_places(env)
 
     @classmethod
     def ask_status(cls, executable):

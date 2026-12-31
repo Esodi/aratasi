@@ -110,9 +110,10 @@ def _scene_rows(context):
     yield from walk(None, 0)
 
 
-def _file_rows(folder, depth=0):
+def _file_rows(folder, depth=0, base=None):
+    base = base or project.root()
     for entry in project.entries(folder):
-        way = project.relative(entry.path)
+        way = project.relative(entry.path, base)
         id = "path." + way
         is_folder = entry.kind == 'FOLDER'
         here = bool(bpy.data.filepath) and os.path.normcase(entry.path) == os.path.normcase(os.path.normpath(bpy.data.filepath))
@@ -120,7 +121,7 @@ def _file_rows(folder, depth=0):
                   target=project.Target(entry.kind, way, entry.name, path=entry.path),
                   click=(lambda c, id=id: _fold(id)) if is_folder else None)
         if is_folder and _is_open(id) and depth < 12:
-            yield from _file_rows(entry.path, depth + 1)
+            yield from _file_rows(entry.path, depth + 1, base)
 
 
 def _found_rows(words):

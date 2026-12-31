@@ -690,7 +690,8 @@ def _make(kind, title, args, things, first, struck, velocity):
             for name in args["against"]:
                 other = find(name)
                 frames = np.arange(first, scene.frame_end + 1)
-                way = physics._watch([other], frames)[0][:, 0]
+                with filming.only([other]):
+                    way = physics._watch([other], frames)[0][:, 0]
                 near = np.linalg.norm(way - np.array(at), axis=1) - 0.5 * float(np.mean(motion._bounds(other)[1] - motion._bounds(other)[0]))
                 inside = np.flatnonzero((near[1:] <= radius) & (near[:-1] > radius))
                 hits += [(int(frames[k + 1]), tuple(way[k + 1] - np.array(at))) for k in inside[:6]]

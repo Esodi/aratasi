@@ -21,7 +21,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, journal, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -575,6 +575,14 @@ TOOLS = [
     {"name": "read_skill", "description": (
         "Read a short guide on doing one kind of work well. Do so before work of that kind if it was not sent to you."),
      "parameters": _object({"skill": _choice(*skills.known())}, ["skill"])},
+    {"name": "history", "description": (
+        "Earlier conversations with the person, kept on this computer. Use it when they speak of work done before: LIST them, "
+        "SEARCH their words with text, or READ one with its id."),
+     "parameters": _object({"action": _choice("LIST", "SEARCH", "READ"), "id": _TEXT, "text": _TEXT, "offset": _INTEGER}, ["action"])},
+    {"name": "remember", "description": (
+        "Keep a short note for later conversations: how the person likes things (about PERSON), or a fact about this project that "
+        "will matter (about PROJECT). forget removes the notes that have those words. Never a password or a key."),
+     "parameters": _object({"note": _TEXT, "about": _choice("PERSON", "PROJECT"), "forget": _TEXT})},
     {"name": "undo", "description": "Take back your own last changes in this request, one step per change.",
      "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
@@ -590,7 +598,7 @@ _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
 READ_ONLY = {"timeline", "plan", "compare_picture", "compare_model", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
-             "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill"}
+             "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill", "history", "remember"}
 
 
 def needs_approval(name, ask_first, arguments=None):
@@ -1455,6 +1463,41 @@ def _with_skeleton(tool):
     return run
 
 
+# A note that looks like it holds a password or a key is not kept.
+_SECRET = re.compile(r"(?i)password|passwd|passcode|api[ _-]?key|secret[ _-]?key|access[ _-]?token|"
+                     r"\bsk-[\w-]{8,}|\bgh[pousr]_\w{20,}|\bAIza[\w-]{30,}|\b[A-Za-z0-9+/]{32,}")
+
+
+def _history(args):
+    if not journal.keeping():
+        raise ToolError("the person has switched off keeping conversations")
+    action, here = args["action"], getattr(desk.now(), "chat", "")
+    if action == "SEARCH":
+        return journal.search(args.get("text", ""), skip=here)
+    if action == "READ":
+        one = journal.read(str(args.get("id", "")))
+        if one is None:
+            raise ToolError("no kept conversation has that id: see action LIST")
+        return journal.transcript(one, args.get("offset", 0))
+    return journal.listing(skip=here)
+
+
+def _remember(args):
+    if not journal.keeping():
+        raise ToolError("the person has switched off keeping things between conversations")
+    if args.get("forget"):
+        gone = journal.drop_notes(args["forget"])
+        return "forgotten: " + "; ".join(gone) if gone else "no note has those words"
+    note, about = str(args.get("note", "")).strip(), args.get("about", "PERSON")
+    if not note:
+        raise ToolError("give note, or forget")
+    if _SECRET.search(note):
+        raise ToolError("that looks like a password or a key, which is never kept")
+    if about == "PROJECT" and not journal.project_key():
+        raise ToolError("this project has no file yet: ask the person to save it, or note it about PERSON")
+    return "noted: " + journal.add_note(note, about)
+
+
 _RUN = {
     "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
@@ -1476,6 +1519,8 @@ _RUN = {
     "compare_model": originals.compare_model, "follow_model": originals.follow_model,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
     "read_skill": lambda args: skills.read(args["skill"]),
+    "history": lambda args: _history(args),
+    "remember": lambda args: _remember(args),
     # The conversation counts its own steps and takes them back: see agent.Session.
     "undo": lambda _args: "nothing to take back",
 }
@@ -1799,6 +1844,8 @@ def describe(name, arguments, exact=False):
         "furnish": "Making " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "furniture"),
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
         "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
+        "history": "Looking at earlier conversations",
+        "remember": "Forgetting a note" if args.get("forget") else "Remembering: " + one_line(args.get("note", "")),
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
     if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect", "real_film"}:
         names = args.get("names", [])

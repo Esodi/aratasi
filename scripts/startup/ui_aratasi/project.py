@@ -105,9 +105,12 @@ def inside(path):
         return False
 
 
-def relative(path):
-    """The name of a file in the project: its way from the folder, with the same strokes on every system."""
-    return os.path.relpath(path, root()).replace(os.sep, "/")
+def relative(path, base=None):
+    """
+    The name of a file in the project: its way from the folder, with the same strokes on every system. For many files at once,
+    give ``base`` the folder: asking for it each time looks at the disk each time.
+    """
+    return os.path.relpath(path, base or root()).replace(os.sep, "/")
 
 
 def _natural(name):
@@ -243,7 +246,8 @@ def rename_file(path, name):
     new = os.path.join(os.path.dirname(path), name)
     if new == path:
         return path, ""
-    if os.path.lexists(new) and os.path.normcase(new) != os.path.normcase(path):
+    # The same thing under another spelling, as a Mac finds it, is not something else that is in the way.
+    if os.path.lexists(new) and os.path.normcase(new) != os.path.normcase(path) and not os.path.samefile(new, path):
         return "", "There is already something called {:s} here".format(name)
     try:
         os.rename(path, new)

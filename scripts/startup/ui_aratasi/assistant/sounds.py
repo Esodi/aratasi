@@ -125,14 +125,10 @@ def _underfoot(rig, at):
 
 
 def _ways(things, first, last):
-    """Where things are at every frame, without skins and hair."""
-    keep = bpy.context.scene.frame_current
+    """Where things are at every frame."""
     frames = np.arange(first, last + 1)
-    try:
-        with filming._light_scene():
-            table, _turns = physics._watch(things, frames)
-    finally:
-        bpy.context.scene.frame_set(keep)
+    with filming.only(things):
+        table, _turns = physics._watch(things, frames)
     return frames, table
 
 
@@ -158,13 +154,10 @@ def hits_of(things, first, last):
 
 def rolls_of(thing, first, last):
     """``(frames, how fast in metres a second, how far it has turned)`` of what rolls. The speed is 0 where it lies, slides without turning, or is in the air."""
-    keep, rate = bpy.context.scene.frame_current, mixing.rate()
+    rate = mixing.rate()
     frames = np.arange(first, last + 1)
-    try:
-        with filming._light_scene():
-            table, turns = physics._watch([thing], frames)
-    finally:
-        bpy.context.scene.frame_set(keep)
+    with filming.only([thing]):
+        table, turns = physics._watch([thing], frames)
     if len(frames) < 4:
         return frames, np.zeros(len(frames)), np.zeros(len(frames))
     way = np.diff(table[:, 0], axis=0) * rate

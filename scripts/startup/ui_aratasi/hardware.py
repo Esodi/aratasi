@@ -265,7 +265,12 @@ PROFILES = {
 
 def detect_profile():
     ram = ram_gb()
-    vram = vram_gb() if find_gpu() else 0
+    found = find_gpu()
+    vram = vram_gb() if found else 0
+    if found and not vram:
+        # Only Windows and NVIDIA's own tool say how much there is: without this, every Mac and every AMD card on Linux
+        # would be taken for a weak one. A Mac shares its memory with the card; elsewhere a middling card is assumed.
+        vram = ram * 0.65 if found[0] == 'METAL' else 6
     # Sizes are reported a little under the number on the box.
     if vram < 4.5 or ram < 11:
         return "LIGHT"

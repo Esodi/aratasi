@@ -701,6 +701,11 @@ def keep(filepath="", *_unused):
     if not filepath:
         return
     filepath = os.path.abspath(filepath)
+    from . import checkpoints
+    from ..studio import film_job
+    if os.path.normcase(os.path.dirname(filepath)) == os.path.normcase(os.path.abspath(checkpoints.folder())) \
+            or os.path.basename(filepath) == film_job.SCENE:
+        return  # A copy, not the project: the open one keeps its simulation where it has it.
     stem = _plain(os.path.splitext(os.path.basename(filepath))[0])
     for obj in bpy.data.objects:
         if obj.get(TAG) not in {'WATER', 'SMOKE', 'FIRE'} or obj.library is not None:
