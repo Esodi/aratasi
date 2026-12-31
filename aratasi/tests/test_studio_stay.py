@@ -189,13 +189,21 @@ def steps():
     for name, act in (("the bars", lambda: command("screen.screen_full_area", use_hide_panels=True)),
                       ("four views", lambda: command("screen.region_quadview")),
                       ("another workspace", another_workspace), ("another editor", another_editor)):
+        went = []
+
+        def look():  # In every round of the program: some of it shows only a moment later, and may be put right at once.
+            if not whole():
+                went.append(1)
+            return None if went else 0.0
+
+        bpy.app.timers.register(look, first_interval=0.0)
         act()
-        went = seen() != WHOLE
-        for _ in range(4):  # Some of it shows only a moment later, and it may be put right within three tenths.
-            yield 0.01
-            went = went or seen() != WHOLE
-        yield from until(whole, 3)
+        look()
+        yield 0.1
+        yield from until(lambda: went and whole(), 3)
         check("{:s}: the studio comes back by itself".format(name), went and whole(), (went, seen()))
+        if bpy.app.timers.is_registered(look):
+            bpy.app.timers.unregister(look)
     shell._place["changing"] = True
     shell._place["since"] = __import__("time").monotonic() - 10
     another_workspace()

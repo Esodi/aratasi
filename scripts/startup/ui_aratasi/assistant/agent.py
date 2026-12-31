@@ -276,7 +276,9 @@ class Session:
     def _close_parts(self):
         """A thing whose parts were opened for the work is closed again, if the person did not have it open."""
         obj = bpy.context.view_layer.objects.active
-        if self._changed_this_request and self.mode_before == 'OBJECT' and desk.changes[0] == self._change and obj is not None and obj.mode == 'EDIT':
+        # Also if another assistant did something since, as long as it is this one's own thing that is open.
+        ours = obj is not None and (desk.changes[0] == self._change or obj.name in self.desk.mine)
+        if self._changed_this_request and self.mode_before == 'OBJECT' and ours and obj.mode == 'EDIT':
             with in_viewport():
                 stages.set_mode('OBJECT')
 
@@ -578,6 +580,9 @@ class Session:
             self._changed_this_request = True
             _make_room(self)
             self.mode_before, _count, self.mark_before = _undo_step("Before the assistant") or ('OBJECT', 0, "")
+            active = bpy.context.view_layer.objects.active
+            if active is not None and desk.holder(active.name) is not None:
+                self.mode_before = 'OBJECT'  # Another assistant has it open, not the person.
         self.log.append(("action", tools.describe(call.name, arguments)))
         if changes and self.check is not None:
             self.check.starts()

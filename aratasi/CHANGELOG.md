@@ -37,6 +37,7 @@
 - Nothing becomes finer than the memory holds. Smoothing a large thing too often used to end aratasi.
 - The check of the assistant's work weighs small parts by how well they can be seen, and does not bring up again what was left as it is on purpose.
 - Settings of the assistant that are longer than the screen can be scrolled.
+- With two assistants at work at the same time, a thing that one of them had opened to change its shape could stay open. It is closed now.
 
 ## 1.1.1 (2026-12-30)
 
