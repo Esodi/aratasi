@@ -25,7 +25,8 @@ SHAPES = (
 _job = {"kind": "", "started": 0.0, "progress": 0.0, "ended": "", "result": None, "sketch": None, "path": "",
         "note": "", "seconds": 0.0,
         # Of a film, which a second aratasi makes: it, its folder, and the pictures there were when it was started.
-        "worker": None, "folder": "", "had": 0, "made": (0, 0), "retries": 0, "left": 0.0, "stopped": "", "shown": (0.0, 0)}
+        "worker": None, "folder": "", "had": 0, "made": (0, 0), "retries": 0, "left": 0.0, "first": None, "stopped": "",
+        "shown": (0.0, 0)}
 
 
 # -----------------------------------------------------------------------------
@@ -294,7 +295,7 @@ def _make(folder, *, show=True):
         work.say("The film could not be made: {!s}".format(ex))
         return
     _job.update(kind='FILM', worker=worker, folder=folder, path=job["output"], started=time.monotonic(),
-                progress=0.95 * made / max(total, 1), ended="", note="", had=made, made=(made, total), left=0.0, stopped="",
+                progress=0.95 * made / max(total, 1), ended="", note="", had=made, made=(made, total), left=0.0, first=None, stopped="",
                 shown=(0.0, made))
     if show:
         io.open = "picture"
@@ -318,7 +319,9 @@ def _follow():
         made, total = film_job.progress(_job["folder"])
         new = made - _job["had"]
         if new > 0:
-            _job["left"] = (time.monotonic() - _job["started"]) / new * (total - made)
+            # Timed from the first picture on: before it the scene is loaded and made ready, which happens only once.
+            at, then = _job["first"] = _job["first"] or (time.monotonic(), made)
+            _job["left"] = (time.monotonic() - at) / (made - then) * (total - made) if made > then else 0.0
         _job["made"] = made, total
         _job["progress"] = 0.97 if worker.said == "joining" else 0.95 * made / max(total, 1)
         _latest_picture(_job["folder"], made)
@@ -572,7 +575,9 @@ def sheet(drawn):
             if _job["worker"].said == "joining":
                 words = "Putting the film together…"
             elif made > _job["had"]:
-                words = "Making the film: {:d} of {:d}, {:s} to go".format(made, total, quality.time_text(_job["left"]))
+                words = "Making the film: {:d} of {:d}".format(made, total)
+                if _job["left"]:
+                    words += ", {:s} to go".format(quality.time_text(_job["left"]))
             else:
                 words = "Getting the film ready…"
         elif progress > 0.04:
