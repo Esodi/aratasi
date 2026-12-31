@@ -16,6 +16,8 @@
   wrinkles and folds that follow age and expression, and hands with joints, nails and tendons.
 - **Fifteen haircuts**, strand by strand, from a buzz cut and a side parting to a bob, waves, curls, an afro, a ponytail, a bun and a plait, in any length
   and colour. They follow the hairline, lie round ears and shoulders, and light shines through them in the finished picture.
+- Hair is drawn as thin as it is, in the window, in films and in the small pictures the assistant judges its work by. Until now no strand was
+  thinner than a pixel there, which made stubble look like a beard and the hair on an arm like paint.
 - **Animals, creatures and anything grown**: the assistant forms them from many soft forms that melt into one skin, checks legs, joints and height
   against the real animal, and gives them a coat of hair that lies as it grows, with stripes, spots or patches. A dog, wolf, cat, tiger, lion
   and horse are there to begin with.

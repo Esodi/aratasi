@@ -510,6 +510,7 @@ def _hair_added(args, body, kind, name, old, random):
     hair.parent = body
     data.surface = body
     bpy.context.scene.collection.objects.link(hair)
+    bpy.context.scene.render.hair_type = 'STRIP'  # As thin as it is. The usual way draws no strand under one pixel, which makes stubble a beard.
     if rig is not None:
         keep = skeleton._at_rest(rig)
         try:

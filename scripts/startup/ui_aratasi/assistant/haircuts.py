@@ -25,7 +25,7 @@ MOST_POINTS = 2400000  # What a graphics card with 6 GB still takes beside a sce
 # style: strands, longest or how far it hangs from the top, points, how far the comb holds it, volume, clump, wave (width, length), rise at the root
 _CUTS = {
     'BUZZ': (150000, 0.005, 4, 1.0, 0.0, 0.0, None, 0.6),
-    'CROP': (110000, 0.038, 8, 0.2, 0.004, 0.35, None, 0.62),
+    'CROP': (110000, 0.038, 8, 0.2, 0.004, 0.12, None, 0.62),
     'SIDE_PART': (110000, 0.078, 14, 0.3, 0.008, 0.45, (0.0012, 0.06), 0.4),
     'SWEPT_BACK': (90000, 0.12, 16, 0.4, 0.010, 0.45, (0.0015, 0.07), 0.45),
     'BALDING': (30000, 0.022, 7, 0.2, 0.002, 0.2, None, 0.4),
@@ -289,9 +289,13 @@ def _led(style, root, normal, skin, random, longest, steps, hold, volume, rise, 
     rank = np.clip(over_ear * 0.82 + 0.18 * random.random(n) + small.normal(0.05), 0, 1.1)
     if style == 'SWEPT_BACK':
         rank = np.clip(0.25 + 4.0 * (0.04 - root[:, 1]) * over_ear + 0.2 * random.random(n), 0, 1.1)
-    turn = small.normal(0.16)
-    whorl = np.stack([small.normal(0.017), small.normal(0.014), np.zeros(n)], axis=1)  # No two locks turn round the same point, else there is a dot of skin.
+    even = style == 'CROP'  # Short hair hides no gap: locks that part from each other would show the skin.
+    turn = small.normal(0.07 if even else 0.16)
+    whorl = np.stack([small.normal(0.005 if even else 0.017), small.normal(0.005 if even else 0.014), np.zeros(n)], axis=1)  # No two locks turn round the same point, else there is a dot of skin.
     ahead_of = root[:, 1] + small.normal(0.012) < 0.004  # Before the shoulder or behind it.
+    ahead = _smooth(-root[:, 1], -0.02, 0.04) * _smooth(root[:, 2], 1.68, 1.72) if style == 'CROP' else np.zeros(n)
+    if style == 'CROP':  # In front it lies forward. If it stood up, whoever looks from there would look along the strands at the skin.
+        rise = (rise * (1 - 0.8 * ahead))[:, None]
     now = _unit(normal * rise + _unit(_flow(style, p, root, side, before, whorl)) * (1 - rise * 0.6))
     points = [p]
     if style == 'AFRO':
@@ -331,7 +335,9 @@ def _led(style, root, normal, skin, random, longest, steps, hold, volume, rise, 
             rim = 0.6 + 0.4 * rim
         layer = 0.0009 + (0.0012 + volume * rank) * np.minimum(s / 0.022, 1) * rim
         goal = goal + out * np.maximum(layer - far, 0)[:, None]
-        if style not in {'CROP', 'CURLS'}:  # What is combed lies down.
+        if style == 'CROP':
+            goal = goal - out * (np.clip(far - layer, 0, 0.004) * 0.6 * ahead)[:, None]
+        elif style != 'CURLS':  # What is combed lies down.
             close = style in {'SIDE_PART', 'SWEPT_BACK', 'BALDING'}
             lies = np.where(goal[:, 2] > (1.56 if close else 1.6), 0.35 if hangs else 0.85 if close else 0.5, 0.0) * np.exp(-s / (0.4 if close else 0.14))
             goal = goal - out * (np.clip(far - layer, 0, 0.012 if close else 0.004) * lies)[:, None]

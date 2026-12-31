@@ -239,7 +239,7 @@ def _kept():
     scene = bpy.context.scene
     render, output, shading = scene.render, scene.render.image_settings, scene.display.shading
     kept = [(render, name) for name in (
-        "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent")]
+        "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent", "hair_type")]
     kept += [(output, "media_type"), (output, "file_format"), (scene, "camera"), (scene.display, "render_aa"), (scene.eevee, "taa_render_samples")]
     if hasattr(scene, "cycles"):
         kept += [(scene.cycles, name) for name in ("samples", "use_adaptive_sampling", "adaptive_threshold", "use_denoising", "time_limit", "device", "denoising_use_gpu", "texture_limit_render") if hasattr(scene.cycles, name)]
@@ -254,6 +254,7 @@ def _kept():
         quality.previewing = True
         # Compositing is off so that a File Output node cannot write anywhere.
         render.use_compositing = render.use_sequencer = False
+        render.hair_type = 'STRIP'  # As thin as it is, not at least one pixel wide: a small picture would show arms full of hair as black.
         output.media_type = 'IMAGE'
         output.file_format = 'PNG'
         shading.show_specular_highlight = False  # With it, metal is nearly black: there is nothing around it to mirror.

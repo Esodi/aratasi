@@ -16,7 +16,7 @@ import numpy as np
 import common
 from common import check
 from ui_aratasi import desk
-from ui_aratasi.assistant import haircuts, tools
+from ui_aratasi.assistant import haircuts, tools, views
 
 SHORT = ('BUZZ', 'CROP', 'BALDING')
 
@@ -121,6 +121,46 @@ def as_asked():
     check("nor has a ball", failed and "add_person" in text, text)
 
 
-for part in (every_cut, as_asked):
+def covered():
+    """A crop seen from the front and from above: hair, and no skin between it."""
+    empty()
+    run("add_person", kind='MAN', name="M", age=38, height=1.79)
+    run("add_skin", name="M")
+    text, failed = run("add_hair", name="M", kind='SCALP', style='CROP', color="#2E1D10")
+    for name, eye, box, most in (("from the front", [0, -1.6, 1.82], (0.29, 0.46, 0.36, 0.64), 0.01), ("from above", [0, -0.96, 3.02], (0.14, 0.68, 0.3, 0.7), 0.02)):
+        views.look({"around": [0, 0, 1.74], "from": eye, "width": 0.3, "style": 'RENDERED'})
+        shot = views.pixels(os.path.join(bpy.app.tempdir, "assistant_look.png"))[..., 0]
+        high, wide = shot.shape
+        part = shot[int(high * box[0]):int(high * box[1]), int(wide * box[2]):int(wide * box[3])]
+        check("a crop covers the head " + name, not failed and float((part > 0.42).mean()) < most, float((part > 0.42).mean()))
+
+
+def as_thin_as_it_is():
+    """Fine hair on a pale ball, seen small: the quick picture must not make it darker than it is."""
+    empty()
+    run("add_object", shape='SPHERE', name="Ball", size=[1.0, 1.0, 1.0], at=[0, 0, 0.5])
+    run("set_material", name="Ball", color="#E8E0D8", roughness=0.9)
+    look = {"view": 'FRONT', "around": [0, 0, 0.5], "width": 2.0, "style": 'RENDERED'}
+
+    def middle():
+        views.look(look)
+        shot = views.pixels(os.path.join(bpy.app.tempdir, "assistant_look.png"))
+        high, wide = shot.shape[:2]
+        return float(shot[high // 2 - 60:high // 2 + 60, wide // 2 - 60:wide // 2 + 60, :3].mean())
+
+    before = middle()
+    scene = bpy.context.scene
+    scene.render.hair_type = 'STRAND'
+    text, failed = run("add_hair", name="Ball", kind='BODY', color="#100C08", above=-1, count=80000, length=0.012, thickness=0.00006)
+    check("hair as thin as it is, in the window and in films too", not failed and scene.render.hair_type == 'STRIP', (scene.render.hair_type, text[:200]))
+    # 80,000 strands of 12 mm by 0.06 mm cover less than two hundredths of a ball of 3.1 square metres.
+    after = middle()
+    check("80,000 fine hairs do not make a pale ball dark", after > before * 0.975, (before, after))
+    scene.render.hair_type = 'STRAND'  # A file from elsewhere, or from an older version.
+    again = middle()
+    check("nor in a file that draws them thicker, which stays as it is", again > before * 0.975 and scene.render.hair_type == 'STRAND', (before, again, scene.render.hair_type))
+
+
+for part in (every_cut, as_asked, covered, as_thin_as_it_is):
     common.section(part)
 common.finish()
