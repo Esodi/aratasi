@@ -7,4 +7,4 @@
 /* The version of aratasi itself. The Blender version it is built on stays in
  * BKE_blender_version.h, because files and add-ons depend on it.
  * Keep equal to VERSION in scripts/startup/ui_aratasi/brand.py. */
-#define ARATASI_VERSION_STRING "1.1.2"
+#define ARATASI_VERSION_STRING "1.2.0"

@@ -280,6 +280,8 @@ def lights():
     around = {key: value[:, :6].mean() for key, value in shown.items()}
     check("every mood shows something", all(value.max() > 0.12 for value in shown.values()), {k: float(v.max()) for k, v in shown.items()})
     check("a silhouette is dark before a bright background", ball['SILHOUETTE'] < 0.35 * around['SILHOUETTE'], (ball, around))
+    run("set_lighting", preset='SILHOUETTE', subject="Head")
+    run("set_lighting", preset='BRIGHT', subject="Head", backdrop="NONE")
     check("its background is ordinary again afterwards", not any(n.name.startswith(lighting.BACKDROP) for n in scene.world.node_tree.nodes))
     neon = shown['NEON'][36:60]
     check("neon has a red side and a blue side", abs((neon[:, 53:58, 0] - neon[:, 53:58, 2]).mean() - (neon[:, 38:43, 0] - neon[:, 38:43, 2]).mean()) > 0.15)
@@ -383,7 +385,45 @@ def day():
     check("another light takes its place, and stands still", len(left) == 1 and bpy.data.objects[left[0].name].data.energy == first, [o.name for o in left])
 
 
-for part in (moves, travels, cuts, the_same_again, people, lights, lives, day):
+def heads():
+    """People of any height are found by the camera, clothes are none, and a head that is cut off is said."""
+    from ui_aratasi.assistant import filming, skeleton, tools
+    common.new_file()
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj)
+    for i, height in enumerate((1.5, 1.75, 2.0)):
+        tools.run("add_person", {"kind": "WOMAN", "name": "P{:d}".format(i), "height": height, "location": [i * 3, 0, 0]})
+        obj = bpy.data.objects["P{:d}".format(i)]
+        eye, face = obj["aratasi_landmarks"]["eye"][2], filming.face_of(obj)[0]
+        check("the face of somebody {:g} m tall is where it is".format(height), abs(face.z - eye) < 0.03 and abs(face.x - i * 3) < 1e-4, (face[:], eye))
+    for i in (1, 2):
+        bpy.data.objects.remove(bpy.data.objects["P{:d}".format(i)])
+    who = bpy.data.objects["P0"]
+    tools.run("add_hair", {"name": "P0", "kind": "SCALP", "style": "BOB", "count": 30000})
+    jumper = who.copy()
+    jumper.data = who.data.copy()
+    jumper.name = "Jumper"
+    bpy.context.scene.collection.objects.link(jumper)
+    import bmesh
+    shape = bmesh.new()
+    shape.from_mesh(jumper.data)
+    bmesh.ops.delete(shape, geom=[v for v in shape.verts if not 0.7 < v.co.z < 1.2], context='VERTS')
+    shape.to_mesh(jumper.data)
+    shape.free()
+    check("a jumper cut out of a skin is nobody", [o.name for o in skeleton.people()] == ["P0"], [o.name for o in skeleton.people()])
+    face = filming.face_of(who)[0]
+    text, _image, failed = tools.run("set_camera", {"location": [0, -1.4, face.z], "look_at": [0, 0, face.z - 0.06], "lens": 100})
+    better = filming.cut_head(who)
+    check("a head cut off by the edge of the picture is said", not failed and "CUTS OFF" in text and "Jumper" not in text and better is not None, text[:500])
+    text, _image, failed = tools.run("set_camera", {"location": [0, -1.4, face.z], "look_at": list(better[0]), "lens": better[1]})
+    check("and as it says, all of it is in the picture", not failed and "CUTS" not in text and filming.cut_head(who) is None, text[:500])
+    text, _image, failed = tools.run("set_camera", {"location": [0, -1.4, face.z], "look_at": list(face), "lens": 260})
+    check("the eyes alone are a picture that is meant like that", "CUTS" not in text, text[:500])
+    text, _image, failed = tools.run("set_camera", {"location": [0, -5, 1.2], "look_at": [0, 0, 0.8], "lens": 35})
+    check("nothing is said when all of somebody is in it", "CUTS" not in text, text[:500])
+
+
+for part in (moves, travels, cuts, the_same_again, people, heads, lights, lives, day):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

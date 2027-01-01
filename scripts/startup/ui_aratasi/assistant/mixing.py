@@ -230,9 +230,9 @@ def _camera_at(frame):
 
 
 def _place(thing):
-    rig = skeleton.of(thing) if thing.type in {'MESH', 'ARMATURE'} else None
-    if rig is not None and "head" in rig.pose.bones:
-        return rig.matrix_world @ rig.pose.bones["head"].head
+    rig = skeleton.mover(thing) if thing.type in {'MESH', 'ARMATURE'} else None
+    if rig is not None:
+        return skeleton.looks(rig)[0]
     if thing.type in {'MESH', 'CURVE', 'FONT'}:
         corners = np.array([c[:] for c in thing.bound_box])
         from mathutils import Vector

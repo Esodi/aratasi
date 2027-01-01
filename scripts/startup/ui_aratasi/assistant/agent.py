@@ -21,10 +21,11 @@ import bpy
 
 from .. import desk, state
 from .. import stages
-from . import adapt, attach, checkpoints, feedback, journal, providers, tools, verify, views
+from . import adapt, attach, checkpoints, feedback, journal, plan, providers, skills, tools, verify, views
 from .base import brushed, in_viewport
 
-MAX_STEPS = 150  # Model calls for one request: detailed modelling takes many.
+MAX_STEPS = 300  # Model calls for one request: detailed modelling takes many.
+_COURSE = 20  # After so many of them it is told what of its plan is not there yet.
 _SAME_FAILURE = 5  # How often the same call may fail in the same way before the request is given up.
 _COAXED = 2  # How often in one request a model is told that it only talked.
 
@@ -50,7 +51,8 @@ How to work:
 1. Look first: get_scene, and look with view REFERENCE if the person attached a picture.
 2. Plan the numbers with plan before you make or change anything, also when the person gave none: the real size of every \
 part, to the millimetre, and the small details it needs. The work is measured against them. If the person is not \
-satisfied, change the plan, then the work. Block out with simple shapes, then refine from large forms to small.
+satisfied, change the plan, then the work. First give every part its simple form in its place, so that the whole is there early; \
+look at it; then refine all of it from large forms to small. Never finish one part while others are missing.
 3. Work exactly: read_mesh for coordinates, select_mesh to choose parts, then run_command or move_vertices. Read \
 each result, which says what changed.
 4. Judge by eye: after each turn that changed something you get a picture of it, if you can see. Look closer at details \
@@ -69,17 +71,18 @@ calculate. Any number you give may be a formula written as text, such as "0.45/2
 - Exact shapes: create_surface from a profile or formulas. Exact positions: place. Exact sizes: size in metres.
 - A small request ("a bit wider", "slightly rounder", "a touch lower") means an exact change to only that part. \
 Measure it (for a material, read it with edit_nodes and adjust that one; set_material would replace it); change it \
-by a stated amount (a little is about 5 to 10 percent) with update_object's move_by, rotate_by or scale_by, or \
-select_mesh then move_vertices with a falloff; leave everything else exactly as it was; measure again; look closely \
+by a stated amount (a little is about 5 to 10 percent) with update_object's move_by, rotate_by or scale_by for a whole \
+thing, or edit_part for a region of one; leave everything else exactly as it was; measure again; look closely \
 with around and width; and tell the person the old and new numbers so they can ask for more or less. If they say \
 more, less or back, work from those numbers. If the words could mean different parts or directions, ask.
 
 Quality:
 - Small things decide whether work is believable: rounded edges, seams, grain, wear, pores, a mole, single hairs. Make them, \
-each at its real size, once the large forms are right. How far to go follows from what was asked: a quick box stays a box.
+each at its real size, once the large forms are right. The note on style that comes with a request says how far to go. A plain box that was asked for stays a box.
 - You are every trade in turn: planner, modeler, sculptor, materials artist, lighter, photographer. When you say you are \
 finished, aratasi may ask you to look again as one of them.
 - People: always begin with add_person, then shape_face, add_skin, add_hair and clothes.
+- Animals, creatures and all that is grown or moulded: always begin with form_body, look from RIGHT and FRONT, correct its forms, then add_hair.
 - Others may be working in the same scene, the person or another assistant. Leave alone what is not part of your work.
 
 Craft:
@@ -105,7 +108,8 @@ Memory: earlier conversations are kept, and history reads them when the person s
 remember only what will matter another day, briefly: how the person likes things, a decision about this project. A long \
 conversation may be shortened: when you need a number again, read it again rather than recall it.
 
-Skills are short guides on doing one kind of work well. The ones that fit are sent along with a request: follow them. \
+Skills are short guides on doing one kind of work well. The ones that fit are sent along with a request or with the answer of a tool: follow them. \
+So is the way experts go about that kind of request from beginning to end: keep to its order. \
 Others can be read with read_skill:
 {skills}
 
@@ -144,6 +148,7 @@ class Session:
         self.log = []  # (kind, text): kind is "you", "assistant", "action", "error".
         self.status = "idle"  # idle, thinking, approval, ready (tools waiting to run), checking (is the work right?)
         self.check = None  # The tests the work of this request has to pass, unless they are switched off.
+        self._picture = None
         self._said = ""  # The model's last words, while they are being checked.
         self.held = False  # Waiting for the person to finish what they are doing.
         self.restart = False  # The model's memory of the conversation is unusable.
@@ -153,7 +158,9 @@ class Session:
         self.checkpoint = ""
         self.question = None  # Checked arguments of the call awaiting a yes or no.
         self.desk = desk.Desk()
-        self.skills = set()  # The guides this conversation has been given.
+        self.skills = set()  # The guides and ways this conversation has been given.
+        self._guides = 0  # How many of them came with a tool, for this request.
+        self.most_guides = skills.AT_HAND
         self._change = 0  # Which change of all assistants its own last one was.
         self.undo_steps = []  # Changes of this request that may be taken back: (mode left, undo steps taken, mark of the state after it).
         self.mark_before = ""  # The mark of the state before the request.
@@ -231,6 +238,7 @@ class Session:
         self._tries = {}
         self._warned = False
         self._request_text = text
+        self._guides = 0
         self.undo_steps, self.whole = [], True
         self.cut_off = False
         self._copied = time.monotonic()
@@ -254,6 +262,7 @@ class Session:
         shown = attach.pictures(self.desk) if self.provider.sees_images and getattr(self.provider, "takes_pictures", False) else ()
         note += "\n" + attach.note(self.desk) if self.desk.references else ""
         self.check = verify.Check(text) if state.data["assistant_check"] else None
+        self._picture = None  # Where the camera stood when the work was last said to be finished.
         words = text + "\n" + note if note else text
         if shown:
             self.provider.add_user(words, shown)
@@ -304,11 +313,27 @@ class Session:
         if person_is_busy():  # It would be taken away from under what they are doing, and the program would end.
             return
         obj = bpy.context.view_layer.objects.active
-        if self._changed_this_request and self.mode_before == 'OBJECT' and desk.changes[0] == self._change and obj is not None and obj.mode == 'EDIT':
+        # Also if another assistant did something since, as long as it is this one's own thing that is open.
+        ours = obj is not None and (desk.changes[0] == self._change or obj.name in self.desk.mine)
+        if self._changed_this_request and self.mode_before == 'OBJECT' and ours and obj.mode == 'EDIT':
             with in_viewport():
                 stages.set_mode('OBJECT')
 
+    def _camera_back(self):
+        """Work that is broken off while the assistant walks about with the camera still ends with the picture that was meant."""
+        kept, self._picture = self._picture, None
+        try:
+            camera = bpy.context.scene.camera
+            if kept is None or camera is None or camera.name != kept[0] or camera.matrix_world == kept[1] and camera.data.lens == kept[2]:
+                return
+            camera.matrix_world, camera.data.lens = kept[1], kept[2]
+        except (AttributeError, ReferenceError, RuntimeError):
+            return
+        self.log.append(("action", "The camera is back where it stood when the work was finished"))
+
     def _finish(self, kind="", text=""):
+        if kind == "error":
+            self._camera_back()
         if text:
             self.log.append((kind, text))
         if kind == "error":
@@ -402,6 +427,9 @@ class Session:
         self.held = person_is_busy()
         if self.held:
             return
+        camera = bpy.context.scene.camera
+        if camera is not None and camera.type == 'CAMERA' and camera.animation_data is None:
+            self._picture = camera.name, camera.matrix_world.copy(), camera.data.lens
         try:
             # Small local models may see, but judge a right form as badly as a wrong one, so they go by the numbers.
             message, line = self.check.next(self._said, sees=self.provider.sees_images and not getattr(self.provider, "local", False))
@@ -475,9 +503,35 @@ class Session:
         if person_is_busy():  # The picture of the result is a render, which must never run into one of the person's.
             self.held = True
             return
+        self._keep_course()
         self._show()
         self.provider.add_results(self.results)
         self._request()
+
+    def _keep_course(self):
+        """
+        Whoever makes one part perfect before the others are there does not get done. So a model is told now and then what is still
+        missing of what it planned, and in time that its steps come to an end.
+        """
+        result = next((r for r in reversed(self.results) if not r.is_error), None)
+        if result is None or not self._changed_this_request or self.status != "ready":
+            return
+        with desk.at(self.desk):
+            missing, bare = plan.unfinished()
+        lines = []
+        if self.steps % _COURSE == 0 and (missing or bare):
+            if missing:
+                lines.append("Planned but not there yet: {:s}. The whole in rough comes before one part in detail: give each of these its simple form in its "
+                             "place now, look at the whole, and refine after that.".format(", ".join(missing[:12])))
+            if bare and not missing:
+                lines.append("Without the surface you planned: {:s}. Give it to them before you go on with details.".format(", ".join(bare[:12])))
+        left = MAX_STEPS - self.steps
+        if self.steps in {MAX_STEPS * 6 // 10, MAX_STEPS * 85 // 100}:
+            lines.append("{:d} of {:d} steps are used. Bring the work to a state the person can use: every part there, in its place and with its surface; "
+                         "then only what shows most.".format(self.steps, MAX_STEPS) if left > MAX_STEPS * 0.2 else
+                         "Only {:d} steps are left. Finish now: put what is missing in its place in a simple form, take away what was only a help, and give your account.".format(left))
+        if lines:
+            result.text += "\n(aratasi, after {:d} steps: {:s})".format(self.steps, " ".join(lines))
 
     def _show(self):
         """With the results of a turn that changed something goes a picture of it, for models that can see."""
@@ -572,6 +626,9 @@ class Session:
             self._changed_this_request = True
             _make_room(self)
             self.mode_before, _count, self.mark_before = _undo_step("Before the assistant") or ('OBJECT', 0, "")
+            active = bpy.context.view_layer.objects.active
+            if active is not None and desk.holder(active.name) is not None:
+                self.mode_before = 'OBJECT'  # Another assistant has it open, not the person.
         self.log.append(("action", tools.describe(call.name, arguments)))
         journal.keep(self)  # Before the step, so that after a fault it can be seen where it happened.
         if changes and self.check is not None:
@@ -611,7 +668,7 @@ class Session:
             self.log += [("action", "Not as expected: " + text) for text in self.desk.last[:3]]
         if changes and not failed:
             self._copy_progress(180.0)
-        text = self._again(call, text, failed)
+        text = self._again(call, text, failed) + ("" if failed else self._guide(call.name, arguments))
         if image and not self.provider.sees_images:
             text, image = "rendered, but this model cannot look at pictures; rely on check_scene", None
         self.results.append(providers.Result(call, text, image_png=image, is_error=failed))
@@ -624,6 +681,19 @@ class Session:
         self._copied = time.monotonic()
         self.progress_copy = checkpoints.save_progress(self.id) or self.progress_copy
         journal.keep(self)
+
+    def _guide(self, tool, arguments):
+        """The guide for a tool that is taken up for the first time, to go with its answer: nobody has to think of looking it up."""
+        if tool == "read_skill":
+            self.skills.add(arguments.get("skill", ""))
+            return ""
+        skill = skills.at_hand(tool, arguments, self._request_text, self.skills) if self._guides < self.most_guides else None
+        if skill is None:
+            return ""
+        self._guides += 1
+        self.skills.add(skill.key)
+        self.log.append(("action", "Working by the guide for " + skill.title.lower()))
+        return "\n\n(How experts do this, for what you do next with it:)\n<skill name=\"{:s}\">\n{:s}\n</skill>".format(skill.key, skill.text)
 
     def _seen(self):
         """Remember what the person had done up to now."""

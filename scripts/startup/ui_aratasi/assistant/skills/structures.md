@@ -2,6 +2,7 @@ title: Large and complex things
 for: anything of very many parts, very large or very small: towers, towns, bridges, machines, landscapes, jewellery
 stage: MODEL
 words: skyscraper, tower, city, town, village, castle, cathedral, temple, bridge, stadium, street, factory, engine, machine, gearbox, spaceship, space station, train, ship, forest, landscape, terrain, mountain, complex, complicated, intricate, detailed, huge, giant, enormous, kilometre, kilometer, tiny, jewellery, jewelry, necklace, chain, circuit, mechanism, windows, floors, hundreds, thousands, brick wall, scaffold, watch movement
+tools: repeat
 ---
 Nothing complex is made in one piece. Take it apart until every part is simple, then repeat the parts.
 

@@ -18,6 +18,12 @@ _PERSON = r"\b(m[ae]n|wom[ae]n|person|people|humans?|portrait|boy|girl|face|head
 _CREATURE = r"\b(animal|creature|monster|dragon|dog|cat|horse|lion|bird|fish|wolf|bear|elephant)s?\b"
 _FINE = r"\b(realis\w*|detail\w*|high quality|quality|precise\w*|photo\w*|lifelike|believable|professional|perfect\w*|accura\w*)\b"
 _PICTURE = r"\b(render\w*|picture|photo\w*|portrait|scene|film|movie|poster|product shot)\b"
+_PLACE = r"\b(rooms?|kitchen|bathroom|bedroom|living room|office|shop|bar|caf[e\u00e9]|restaurant|street|city|town|village|garden|park|forest|beach|lake|landscape|house|cabin|castle|interior|exterior)\b"
+_PLAIN = re.compile(  # A plain shape, asked for by its name.
+    r"^\W*(?:please\s+)?(?:add|make|create|put|insert|give me)?\s*(?:me\s+)?(?:an?|one|two|three|four|five|\d+|some|the)?\s*"
+    r"(?:(?:small|little|big|large|simple|plain|basic|grey|gray|white|black|red|green|blue|yellow|orange|purple|pink|brown|[\d.,]+ ?(?:mm|cm|m|metres?|meters?)|high|wide|long)\s+)*"
+    r"(?:cubes?|box|boxes|spheres?|balls?|cylinders?|cones?|planes?|torus|rings?|circles?|pyramids?|texts?)\b(?!\s+of\b)[^.;\n]{0,40}$", re.I)
+_COPIED = re.compile(r"\b(duplicate|cop(?:y|ies)|import|bring in|open|load|mirror|array)\b", re.I)
 _SMALL = re.compile(
     r"\b(a bit|a little|slightly|a touch|just|only|move|rename|delete|remove|undo|rotate|turn|colou?r|\d+ ?(?:%|mm|cm))\b", re.I)
 
@@ -45,22 +51,39 @@ _TRADES = (
      "and a little wear where hands and floors touch it? Nothing real has one even colour."),
     ("light", _PICTURE, "a photographer",
      "Look through the camera. Is the subject clear and well placed, is there one main light with soft shadows, does it stand out from the "
-     "background, is nothing cut off or burnt out?"),
+     "background, is nothing cut off? Only lamps, lit windows, signs and the sun may be white. At night do not dim those: see that ground and walls can "
+     "still be read between them, else raise the exposure."),
 )
+_JUDGE = ("judge", "somebody who has never seen it", (
+    "Take the finished picture: look with style FINAL, from CORNER or through the camera if there is one, and once closely at what matters most (around and width). If the person attached "
+    "a photo, it stands beside your work: compare form, colour, light and surface one after the other. Would a stranger take this for a photograph? Name for yourself what gives it "
+    "away first: a wrong proportion, an edge too sharp, a surface too clean or too even, a pattern too large, light without direction, something that floats."))
 
 
-def for_request(request, *, made, sees=True, planned=False):
-    """The trades to look at the work of ``request``, as ``(key, name, what to look for)``."""
-    if not made and _SMALL.search(request):
+def for_request(request, *, made, sees=True, planned=False, built=None, style='REALISTIC'):
+    """
+    The trades to look at the work of ``request``, as ``(key, name, what to look for)``. ``built`` is whether something with a surface
+    is new, and not only a lamp or a camera. What is to look real is looked at even if nobody said so.
+    """
+    if style == 'QUICK' or not made and _SMALL.search(request):
         return []
     if not sees:  # Judging a form takes eyes. Whether all that was planned is there does not.
         return [("details", "the one who planned it", "")] if planned else []
+    built = made if built is None else built
     fine = re.search(_FINE, request, re.I) is not None
+    real = style == 'REALISTIC' and built and (fine or not _PLAIN.search(request) and not _COPIED.search(request))
+    living = re.search(_PERSON + "|" + _CREATURE, request, re.I) is not None
     found = []
     for key, words, name, task in _TRADES:
-        if re.search(words, request, re.I) and (made or fine):
+        said = re.search(words, request, re.I) and (made or fine)
+        if style == 'STYLISED' and key not in {"anatomist", "animals", "light"}:
+            said = said and fine and key == "maker"
+        if said or real and (key in {"maker", "materials"} and not living or key == "light" and re.search(_PLACE, request, re.I)):
             found.append((key, name, task))
-    return found[:MOST]
+    found = found[:MOST]
+    if real and found:
+        found.append(_JUDGE)  # Last of all, and by the finished picture.
+    return found
 
 
 def message(name, task, details, *, sees):

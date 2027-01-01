@@ -11,17 +11,19 @@ deleting files, so the caller must ask the person first: see :func:`needs_approv
 """
 
 import contextlib
+import ctypes
 import io
 import json
 import math
 import re
+import threading
 import traceback
 
 import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, attach, auto, baking, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, furnish, journal, labels, lamps, land, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, timeline, travel, views, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, haircuts, human, journal, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -82,11 +84,14 @@ TOOLS = [
          "values": _EXPECT, "remove": _NAMES, "start_over": {"type": "boolean"}})},
     {"name": "add_person", "description": (
         "Make a human figure at anatomical measures to begin from: an adult with face, hands and feet, as one closed skin, and eyes. "
-        "Always use it for people instead of building a body from simple shapes. It is a neutral mannequin without hair or clothes and "
+        "Always use it for people instead of building a body from simple shapes. Say how old the person is and, if it matters, where their "
+        "family comes from: bones, features and skin folds follow from that, and every face is another one. It is a neutral mannequin without hair or clothes and "
         "answers with landmarks (eyes, tip of the nose, elbow and so on) as points to work at. Then sculpt what makes the person "
         "particular, dress it, and use add_skin and add_hair."),
      "parameters": _object({
          "name": _TEXT, "kind": _choice("MAN", "WOMAN"), "build": _choice("SLIM", "AVERAGE", "MUSCULAR", "HEAVY"), "height": _NUMBER,
+         "age": {"type": "integer", "description": "From 18 to 100 years; 30 if left out. Face and body age with it"},
+         "origin": _choice(*human.ORIGINS), "face": {"type": "integer", "description": "Any number: each is another face. Left out, it follows from the name"},
          "location": _VECTOR, "eye_color": _COLOR, "skin_color": _COLOR}, ["kind"])},
     {"name": "shape_face", "description": (
         "Change the face of a figure from add_person. FROM_PHOTO gives it the proportions of a face in a photograph the person attached: look at it with view REFERENCE and "
@@ -99,16 +104,35 @@ TOOLS = [
          "name": _OBJECT, "kind": _choice('FROM_PHOTO', 'CHANGE', 'AS_MADE'), "reference": _TEXT,
          "places": _list(_object({"part": _choice(*likeness.PLACES), "at": _PLACE}, ["part", "at"])), "expression": _choice('NEUTRAL', 'SMILE', 'LAUGHING'),
          "forget": _list(_choice(*likeness.PLACES)), "change": _list(_object({"part": _choice(*likeness.CHANGES), "by": _NUMBER}, ["part", "by"]))}, ["name", "kind"])},
+    {"name": "form_body", "description": (
+        "Build a body out of forms that melt into one closed skin: animals, creatures, statues, bones, roots, anything grown or moulded. Always begin such things here, not with single balls. like gives a "
+        "finished animal with muscles, paws, face, eyes and the lengths, colours and direction of its coat; then change only what differs. forms, each with part (its name): either path, points [x, y, z, radius] that "
+        "it runs through smoothly (limb, neck, tail, trunk, muscle), or at and size, an egg. It faces -Y, x = 0 is its middle, z = 0 the ground. mirror makes the same on the other side. wide is how much wider than deep a path is (0.3 a leaf "
+        "or ear seen from the side, 3 an ear seen from in front). soft: metres over which it melts into the rest. cut takes away (nostril, mouth, eye socket); on_skin lays a line exactly onto the skin (mouth, wrinkle, vein); apart keeps it a sharp piece of its "
+        "own (claw, tooth, horn). fur in metres, 0 for bare skin, then add_hair FUR grows it; give paths in the direction the hair lies, or hair_way. marking STRIPES, SPOTS or PATCHES with marking_color and marking_size. eyes come with lids: at, radius, look, "
+        "pupil. Again with the same name, forms take the place of those of the same part, remove takes parts away, colors changes the colour of parts; all else stays."),
+     "parameters": _object({
+         "name": _TEXT, "like": _choice(*animals.KINDS), "height": {"type": "number", "description": "metres; for a ready-made animal at the shoulder"}, "location": _VECTOR,
+         "forms": _list(_object({
+             "part": _TEXT, "path": _list(_list(_NUMBER)), "at": _VECTOR, "size": _VECTOR, "turn": _DEGREES, "wide": _NUMBER, "soft": _NUMBER, "mirror": {"type": "boolean"}, "cut": {"type": "boolean"},
+             "on_skin": {"type": "boolean"}, "apart": {"type": "boolean"}, "color": _COLOR, "fur": _NUMBER, "hair_way": _VECTOR, "shine": _NUMBER, "marking": _choice(*forms.MARKINGS), "marking_color": _COLOR,
+             "marking_size": _NUMBER}, ["part"])),
+         "eyes": _list(_object({
+             "at": _VECTOR, "radius": _NUMBER, "look": _VECTOR, "color": _COLOR, "pupil": _choice("ROUND", "SLIT", "WIDE"), "iris": {"type": "number", "description": "1 a person's, 2 fills most of the eye"},
+             "open": _NUMBER, "slant": _NUMBER}, ["at", "radius"])),
+         "remove": _NAMES, "colors": {"type": "object", "description": "part: #RRGGBB", "additionalProperties": {"type": "string"}}, "stands": {"type": "boolean", "description": "flat where it touches the ground"},
+         "detail": _NUMBER, "again": {"type": "boolean", "description": "begin anew from the forms, although it was sculpted since"}})},
     {"name": "add_hair", "description": (
         "Grow single strands of hair on a mesh, at real thickness. On a figure from add_person SCALP, EYEBROWS, LASHES, BEARD, STUBBLE and "
         "BODY know their places. On other things use FUR or GRASS, or say where: around (a point) and radius, or above (a height). Again "
         "with the same kind replaces it. length and thickness in metres; count up to 150000; curl, clump, frizz and lie_down from 0 to 1; "
-        "direction combs it; parting is for SCALP."),
+        "direction combs it; parting is for SCALP. style gives SCALP a haircut that sits right at once, in layers, with hairline and ends as cut: then leave "
+        "the numbers out; length only makes it longer or shorter, measured from the crown for BOB, SHOULDER and LONG, and fringe is hair over the forehead. For FUR on a body from form_body give only name, kind and count: length, thickness, colour and direction come from its parts, and are better so."),
      "parameters": _object({
          "name": _OBJECT, "kind": _choice("SCALP", "EYEBROWS", "LASHES", "BEARD", "STUBBLE", "BODY", "FUR", "GRASS"), "count": _INTEGER,
          "length": _NUMBER, "thickness": _NUMBER, "color": _COLOR, "curl": _NUMBER, "curls": _NUMBER, "clump": _NUMBER, "frizz": _NUMBER,
          "lie_down": _NUMBER, "direction": _VECTOR, "parting": _choice("NONE", "LEFT", "MIDDLE", "RIGHT"), "around": _VECTOR,
-         "radius": _NUMBER, "above": _NUMBER, "seed": _INTEGER}, ["name", "kind"])},
+         "radius": _NUMBER, "above": _NUMBER, "style": _choice(*haircuts.STYLES), "fringe": {"type": "boolean"}, "seed": _INTEGER}, ["name", "kind"])},
     {"name": "add_skin", "description": (
         "Give a mesh real skin, or change the skin it has: pores about a millimetre apart, fine lines, patches of redness, oiliness, colour of the "
         "lips, each from 0 to 1, and single marks at a point (at) with their size across in metres. count and spread scatter several around the point. "
@@ -222,6 +246,17 @@ TOOLS = [
         "texture set, or the name of their folder; which one is the colour, roughness, metal, normal map or height is found out by itself. size is "
         "how wide the picture is in reality in metres, such as 2 for a piece of wall. Nothing has to be unwrapped. turn is in degrees, relief in percent."),
      "parameters": _object({"names": _NAMES, "files": _NAMES, "size": _NUMBER, "turn": _NUMBER, "relief": _NUMBER, "color": _COLOR}, ["names", "files"])},
+    {"name": "find_in_library", "description": (
+        "Search free libraries for photographed surfaces (kind SURFACE), skies and rooms that give real light and reflections (SKY), and ready things such as furniture, plants, "
+        "rocks and tools (MODEL). words are plain: the material, place or thing, its colour, age and state, such as old oak planks. It answers with ids, real sizes and what fits best. Nothing is fetched yet."),
+     "parameters": _object({"words": _TEXT, "kind": _choice('SURFACE', 'SKY', 'MODEL'), "count": _INTEGER}, ["words"])},
+    {"name": "use_from_library", "description": (
+        "Use something found with find_in_library, by its id. A SURFACE is laid on the things in names at its real size (size changes how wide it is in metres, turn its direction in degrees, color dyes it and "
+        "keeps its light and dark, relief is in percent). A SKY lights the scene and is its background (turn, strength 1 as it was, seen false for light and reflections only). A MODEL is put with its foot at location "
+        "(turn, scale 1 is its real size, name)."),
+     "parameters": _object({
+         "id": _TEXT, "names": _NAMES, "size": _NUMBER, "turn": _NUMBER, "relief": _NUMBER, "color": _COLOR, "strength": _NUMBER, "seen": {"type": "boolean"},
+         "location": _VECTOR, "scale": _NUMBER, "name": _TEXT}, ["id"])},
     {"name": "weather", "description": (
         "Let age and weather leave their traces, over whatever material a thing has. They follow its shape: WORN (rubbed off at the edges; under says what "
         "comes to light), RUST, DIRT (in corners and below), STAINS (ran down), MOSS, SOOT, SCRATCHES, CRACKS, WET, and DUST and SNOW on what looks up. "
@@ -250,9 +285,10 @@ TOOLS = [
         "NIGHT and OVERCAST are a whole sky with sun or moon, for anything outdoors: sun_height in degrees over the horizon, sun_from in degrees "
         "from the front (-Y, 0) to the right (+X, 90), clouds and fog from 0 to 1, drift moves the clouds. The others are the light of a film around "
         "subject, set for the place of the camera: PORTRAIT, DRAMATIC (one hard side), SCARY (from below), SILHOUETTE, NEON, STAGE, CANDLELIGHT, "
-        "MOONLIGHT, BRIGHT. brightness is a percentage, 100 normal."),
+        "MOONLIGHT, BRIGHT. brightness is a percentage, 100 normal. Under something that stands alone, without a ground or room, comes a photographer's paper, which "
+        "no light of a sky has: backdrop is its colour, or NONE."),
      "parameters": _object({"preset": _choice('SOFT', 'WINDOW', 'EVENING', *sky.PRESETS, *lamps.SETUPS), "subject": _TEXT, "brightness": _NUMBER, "sun_height": _NUMBER, "sun_from": _NUMBER,
-                            "clouds": _NUMBER, "fog": _NUMBER, "drift": {"type": "boolean"}}, ["preset"])},
+                            "clouds": _NUMBER, "fog": _NUMBER, "drift": {"type": "boolean"}, "backdrop": _TEXT}, ["preset"])},
     {"name": "landscape", "description": (
         "Make the ground of an outdoor scene, in metres, going on to the horizon. Things that stand there already keep standing: the ground is flat "
         "under them. flat makes level places to build on and tells their z; paths are roads through points (loop closes one); water is the level "
@@ -298,7 +334,7 @@ TOOLS = [
          "kind": _choice(*lamps.LIVES), "name": _TEXT, "first_frame": _INTEGER, "seconds": _NUMBER, "strength": _NUMBER, "power": _NUMBER, "colors": _list(_COLOR),
          "every": _NUMBER, "times": _INTEGER, "thing": _TEXT, "path": _POINTS, "from_hour": _NUMBER, "to_hour": _NUMBER, "seed": _INTEGER}, ["kind"])},
     {"name": "set_camera", "description": (
-        "Place the camera. Without location it frames the whole scene from the front right. For a camera that moves, for cuts and for a blurred background: film."),
+        "Place the camera. It takes the person's picture, so it is not for inspecting: look with from does that. Without location it frames the whole scene from the front right. For a camera that moves, for cuts and for a blurred background: film."),
      "parameters": _object({"location": _VECTOR, "look_at": _VECTOR, "lens": _NUMBER})},
     {"name": "film", "description": (
         "One shot of a film, with a camera of its own; call it once for each, and the film cuts from one to the next. It begins where the last one ended, or at "
@@ -322,7 +358,7 @@ TOOLS = [
          "text": _TEXT, "name": _TEXT, "voice": _TEXT, "file": _TEXT, "language": {"type": "string", "description": "such as en or de-DE"}, "first_frame": _INTEGER, "speed": _NUMBER, "pitch": _NUMBER,
          "room": _choice('NONE', *noises.ROOMS), "volume": {"type": "number", "description": "percent, 100 is balanced"}, "label": _TEXT, "remove": {"type": "boolean"}})},
     {"name": "add_sound", "description": (
-        "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of somebody who walks (ground is found out), "
+        "Put a sound into the film, at the right frames and in balance with the others. These follow what name does by themselves: STEPS of a person or an animal that walks (ground is found out), "
         "IMPACTS of things that fall or strike something (names for several), ROLLING of a ball or barrel, ENGINE of what drives. All around, in the whole film unless seconds is given: RAIN, WIND, SEA, RIVER, "
         "FIRE, THUNDER (name a lamp with LIGHTNING and it follows the flashes), BIRDS, CRICKETS, TRAFFIC. Once, at first_frame: HIT (one blow; material), SPLASH, EXPLOSION, SHATTER (material), BELL, DOOR, CREAK, KNOCK at a door, CLICK, BEEP, "
         "HEARTBEAT, CLOCK, WHOOSH (with name, when it goes by), MAGIC, SIREN, APPLAUSE. Or file, a sound of the person's own. With name it comes from there: louder when the "
@@ -393,14 +429,17 @@ TOOLS = [
         "an object, STAND, CROUCH, BOW, WAVE, NOD, SHAKE_HEAD, LOOK, POINT or REACH at a place, BREATHE. One call after the other makes a "
         "story: each begins where the last one ended, unless first_frame says otherwise, such as to wave while walking. For any other pose give "
         "poses: each has a frame, joints in degrees from standing (forward is how the joint bends by nature, side is away from the body, twist "
-        "to its left) and places for hands, feet or hips. together names the clothes, hat or things it carries."),
+        "to its left) and places for hands, feet or hips. together names the clothes, hat or things it carries. "
+        "A four-legged animal from form_body moves like one: WALK, TROT, RUN (gallop), TURN, SIT, LIE, STAND, EAT (from the ground), LOOK, ALIVE (breathes, wags, pricks its ears; "
+        "last, over the whole film). For one that is not ready-made also give joints, on its left side inside the body."),
      "parameters": _object({
-         "name": _OBJECT, "motion": _choice(*acting.MOTIONS), "to": _VECTOR, "path": _POINTS, "on": _TEXT, "at": _VECTOR,
+         "name": _OBJECT, "motion": _choice(*dict.fromkeys(acting.MOTIONS + beasts.MOTIONS)), "to": _VECTOR, "path": _POINTS, "on": _TEXT, "at": _VECTOR,
          "side": _choice('LEFT', 'RIGHT'), "times": _INTEGER, "seconds": _NUMBER, "height": _NUMBER, "first_frame": _INTEGER, "together": _NAMES,
          "poses": _list(_object({
              "frame": _INTEGER, "joints": _list(_object({
                  "joint": _choice(*acting.JOINTS), "forward": _NUMBER, "side": _NUMBER, "twist": _NUMBER}, ["joint"])),
-             "places": _list(_object({"part": _choice(*acting.PLACES), "at": _VECTOR}, ["part", "at"]))}, ["frame"]))}, ["name"])},
+             "places": _list(_object({"part": _choice(*acting.PLACES), "at": _VECTOR}, ["part", "at"]))}, ["frame"])),
+         "joints": _list(_object({"joint": _choice(*(word.upper().replace(" ", "_") for word in (*beasts.NEEDED, "ear", "ear tip", "tail"))), "at": _VECTOR}, ["joint", "at"]))}, ["name"])},
     {"name": "small_motion", "description": (
         "The small movements that make a figure from add_person live, laid over whatever else it does. ALIVE: it breathes, blinks, looks about and "
         "shifts its weight, and its hair swings; use it for every figure that is seen for longer than a moment. BLINK (side for a wink), GAZE (its eyes "
@@ -411,7 +450,7 @@ TOOLS = [
          "kind": _choice(*alive.KINDS), "name": _TEXT, "expression": _choice(*face.EXPRESSIONS), "strength": _NUMBER, "first_frame": _INTEGER, "seconds": _NUMBER,
          "times": _INTEGER, "side": _choice('LEFT', 'RIGHT'), "at": _VECTOR, "thing": _TEXT, "where": _choice(*wet.WHERE), "wind": _VECTOR, "seed": _INTEGER}, ["kind"])},
     {"name": "travel", "description": (
-        "Let a vehicle, animal, ball or anything else but a person go along a way: a smooth line through the points of path, beginning where it "
+        "Let a vehicle, a bird, a fish, a ball or anything else that has no legs to walk with go along a way: a smooth line through the points of path, beginning where it "
         "stands. It looks where it goes, stays on the ground and tilts with it if it stands on the ground (ground false flies), and leans in "
         "bends by lean degrees (a plane, a bird, a motorbike). wheels are named and turn exactly as far as they roll; together names the other "
         "parts that belong to it. loop closes the way. front is the side that goes ahead, if it is not the one nearest to the way."),
@@ -437,13 +476,13 @@ TOOLS = [
         "Get a picture to judge the work by. view CAMERA is what will be rendered; FRONT, RIGHT, TOP and the rest "
         "are straight-on views without perspective; REFERENCE is a picture, film, page or 3D model the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
         "region [left, top, right, bottom] in shares from 0 to 1 shows a part of it large, with rulers). style SOLID shows only the "
-        "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh. focus frames one object; around (a "
-        "point) and width (metres across the picture) zoom in on a detail. frame looks at another moment; moments (2 to 12) puts "
+        "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh, FINAL works the picture out like the finished one, beside the photo the person attached: slower, for the last judgement. focus frames one object; around (a "
+        "point) and width (metres across the picture) zoom in on a detail; from (a point) looks at them from there, as a person who stands there, round corners and under roofs. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
          "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
-         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME'), "focus": _TEXT,
-         "around": _THREE, "width": _NUMBER, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
+         "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME', 'FINAL'), "focus": _TEXT,
+         "around": _THREE, "width": _NUMBER, "from": _THREE, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
     {"name": "compare_picture", "description": (
         "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
         "wide or too narrow, in metres. For a picture with a plain or transparent background that shows the thing straight from one side. "
@@ -518,6 +557,19 @@ TOOLS = [
          "name": _OBJECT, "indices": _list(_INTEGER), "by": _THREE, "scale": _THREE,
          "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "along_normals": _NUMBER, "pivot": _THREE,
          "to": _POINTS, "falloff": _NUMBER, "expect": _EXPECT}, ["name"])},
+    {"name": "edit_part", "description": (
+        "One exact change to one region of a finished shape and to nothing else: the first choice when the person wants something altered. Say where: part, near with radius, box_min and box_max, "
+        "facing, piece (true, with near: the loose piece there), indices, selected or all; conditions combine. Then what to do. MOVE (by), RESIZE (size of the region in metres, 0 leaves a side, or "
+        "scale), TURN (rotate), PUSH (amount along the surface's own direction, below 0 inwards), STRETCH (longer without distortion: axis, amount or the wanted size, at = where it is drawn "
+        "apart, a place in a long even part; side MIN moves the lower end), FLATTEN, SMOOTH (strength, times), EXTRUDE (amount), INSET (amount, depth), ROUND (sharp edges there, amount, "
+        "segments), CREASE (strength), LINE (a new line of edges at axis, at), DELETE, FILL (closes openings), DETACH (new_name). soft (metres) lets the surface around go along, measured along the "
+        "surface; mirror does the same on the other side. What would tear or turn the shape over is refused, and it says that all else is where it was."),
+     "parameters": _object({
+         "name": _OBJECT, "do": _choice(*surgery.WHAT), "part": _TEXT, "near": _THREE, "radius": _NUMBER, "box_min": _THREE, "box_max": _THREE, "facing": _choice("+X", "-X", "+Y", "-Y", "+Z", "-Z"),
+         "angle": _NUMBER, "piece": {"type": "boolean"}, "indices": _list(_INTEGER), "selected": {"type": "boolean"}, "all": {"type": "boolean"}, "by": _THREE, "size": _THREE, "scale": _THREE,
+         "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "pivot": _THREE, "amount": _NUMBER, "axis": _choice('X', 'Y', 'Z'), "at": _NUMBER, "to": _NUMBER, "side": _choice('MIN', 'MAX'),
+         "soft": _NUMBER, "mirror": {"type": "boolean"}, "strength": _NUMBER, "times": _INTEGER, "segments": _INTEGER, "depth": _NUMBER, "sharper_than": _NUMBER, "new_name": _TEXT,
+         "all_copies": {"type": "boolean"}, "expect": _EXPECT}, ["name", "do"])},
     {"name": "sculpt", "description": (
         "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
         "travels through them. radius is in metres, strength 0 to 1, invert carves instead of building. Grab, Snake "
@@ -574,7 +626,7 @@ TOOLS = [
      "parameters": _object({"file": _TEXT}, ["file"])},
     {"name": "read_skill", "description": (
         "Read a short guide on doing one kind of work well. Do so before work of that kind if it was not sent to you."),
-     "parameters": _object({"skill": _choice(*skills.known())}, ["skill"])},
+     "parameters": _object({"skill": _choice(*skills.known(), *ways.keys())}, ["skill"])},
     {"name": "history", "description": (
         "Earlier conversations with the person, kept on this computer. Use it when they speak of work done before: LIST them, "
         "SEARCH their words with text, or READ one with its id."),
@@ -587,7 +639,7 @@ TOOLS = [
      "parameters": _object({"steps": _INTEGER})},
     {"name": "run_python", "description": (
         "Run Python with the bpy module for anything the other tools cannot do (modifiers, nodes, rigs, "
-        "batch changes). The person may have to approve each script, so explain what it does in `why`. "
+        "batch changes). It is stopped after two minutes. The person may have to approve each script, so explain what it does in `why`. "
         "Printed output is returned."),
      "parameters": _object({"code": _TEXT, "why": _TEXT, "expect": _EXPECT}, ["code", "why"])},
 ]
@@ -597,7 +649,7 @@ for _tool in TOOLS:
 _BY_NAME = {tool["name"]: tool for tool in TOOLS}
 
 # Tools that change nothing in the model; everything else is preceded by a checkpoint.
-READ_ONLY = {"timeline", "plan", "compare_picture", "compare_model", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
+READ_ONLY = {"find_in_library", "timeline", "plan", "compare_picture", "compare_model", "read_reference", "get_scene", "check_scene", "look", "find_commands", "command_help", "get_settings", "read_mesh",
              "select_mesh", "measure", "compare", "calculate", "list_files", "read_skill", "history", "remember"}
 
 
@@ -619,7 +671,7 @@ def needs_approval(name, ask_first, arguments=None):
         return True
     if name in {"speak", "add_sound", "add_music"} and sounds.asks(arguments) or name == "real_film" and footage.asks(arguments):
         return True
-    if name == "bake_textures" and baking.asks(arguments):
+    if name == "bake_textures" and baking.asks(arguments) or name == "use_from_library" and library.asks(arguments):
         return True
     return ask_first and name not in READ_ONLY
 
@@ -627,7 +679,7 @@ def needs_approval(name, ask_first, arguments=None):
 def asks(name, arguments=None):
     """Whether this call needs a yes, as the person has set it, and why it does although auto mode is on."""
     if state.data["assistant_auto"]:
-        why = auto.stops(name, arguments)
+        why = "it goes online to a free library for the first time" if name == "use_from_library" and library.asks(arguments) else auto.stops(name, arguments)
         return bool(why), why
     return needs_approval(name, state.data["assistant_ask_first"], arguments), ""
 
@@ -639,6 +691,8 @@ def approval_text(name, arguments):
     """
     if name == "run_python":
         return "Run a script. It says: " + one_line(arguments.get("why", ""))[:300], arguments.get("code", "")
+    if name == "use_from_library" and library.asks(arguments):
+        return library.question(arguments), ""
     if name == "run_command" and commands.reaches_outside(arguments.get("command", ""), arguments.get("arguments")):
         inner = "".join("\n    {:s}={!r},".format(key, value)
                         for key, value in (arguments.get("arguments") or {}).items())
@@ -1111,21 +1165,6 @@ def _floating(figure):
         feet.z - ground, ground)
 
 
-def _points_after_modifiers(obj):
-    """A rough count of what the modifiers would turn a mesh into."""
-    if obj.type != 'MESH':
-        return 0
-    points = len(obj.data.vertices)
-    for modifier in obj.modifiers:
-        if modifier.type == 'ARRAY' and modifier.fit_type == 'FIXED_COUNT':
-            points *= modifier.count
-        elif modifier.type == 'SUBSURF':
-            points *= 4 ** max(modifier.levels, modifier.render_levels)
-        elif modifier.type == 'MIRROR':
-            points *= 2 ** sum(modifier.use_axis)
-    return points
-
-
 def _add_modifier(args):
     obj = _find(args["name"])
     kinds = [item.identifier for item in bpy.types.Modifier.bl_rna.properties["type"].enum_items]
@@ -1148,7 +1187,7 @@ def _add_modifier(args):
         wanted = levels = min(max(int(args.get("levels", 2)), 1), 6)
         modifier.levels = modifier.render_levels = levels
         most = room.points()
-        while levels > 1 and _points_after_modifiers(obj) > most:
+        while levels > 1 and room.after_modifiers(obj) > most:
             levels -= 1  # As smooth as this computer can bear.
             modifier.levels = modifier.render_levels = levels
         if levels < wanted:
@@ -1164,6 +1203,9 @@ def _add_modifier(args):
             modifier.constant_offset_displace = _vector(args["offset"], "offset")
     elif kind == 'SOLIDIFY':
         modifier.thickness = args.get("amount", 0.02)
+    elif kind == 'REMESH' and obj.type == 'MESH' and len(obj.data.polygons):
+        modifier.voxel_size = room.finest(obj)[1]  # Not the usual 0.1, in which a cup is gone and of which a house is full.
+        note = ", voxel_size {:.2g} unless settings say another".format(modifier.voxel_size)
     changes = [{"path": "data.objects[{:s}].modifiers[{:s}].{:s}".format(*(commands.quoted(n) for n in (obj.name, modifier.name)), key),
                 "value": value} for key, value in (args.get("settings") or {}).items()]
     try:
@@ -1174,11 +1216,11 @@ def _add_modifier(args):
         obj.modifiers.remove(modifier)
         raise
     with_it = alike(obj, args)
-    points = _points_after_modifiers(obj)
-    if points * (len(with_it) + 1) > room.points():
+    try:
+        room.check(obj, len(with_it) + 1)
+    except ToolError:
         obj.modifiers.remove(modifier)
-        raise ToolError("that would make about {:d} million points, and it can be {:s}; use fewer copies or levels. Many copies that "
-                        "cost next to nothing are made with repeat".format(round(points * (len(with_it) + 1) / 1e6), room.told(room.points())))
+        raise
     for copy in with_it:
         same = copy.modifiers.new(modifier.name, kind)
         for key in modifier.bl_rna.properties.keys():
@@ -1205,9 +1247,9 @@ def _delete_objects(args):
     asked, places = len(objects), {}
     for obj in list(objects):  # The eyes and the hair of a person go with them. Clothes and what they hold stay where they are.
         figure = skeleton.body(obj) if obj.type == 'ARMATURE' else obj
-        if figure is None or skeleton.LANDMARKS not in figure:
+        if figure is None or skeleton.LANDMARKS not in figure and forms.KEPT not in figure:
             continue
-        rig = skeleton.of(figure)
+        rig = skeleton.mover(figure)
         family = {figure, *figure.children_recursive, *((rig, *rig.children_recursive) if rig is not None else ())}
         objects += [o for o in family if o not in objects and (o in {figure, rig} or o.type == 'CURVES' or o.name.startswith(figure.name + " ") or
                                                               re.search(r"\b(left|right) eye\b", o.name))]
@@ -1276,8 +1318,10 @@ def _set_material(args):
 def _set_lighting(args):
     scene = bpy.context.scene
     settings, instead = scene.aratasi, ""
+    paper.clear(scene)
     if args["preset"] in lamps.SETUPS:
-        return lamps.setup(args)
+        said = lamps.setup(args)
+        return ". ".join(filter(None, (said, paper.lay(scene, args["preset"], args.get("backdrop")))))
     if args["preset"] == 'EVENING' and land.of(scene) is not None and not any(furnish.ROOM in o for o in scene.objects):
         instead = ". EVENING is a lamp-lit room and has no sky, so in this landscape it is SUNSET"
         args = {**args, "preset": 'SUNSET'}
@@ -1292,7 +1336,7 @@ def _set_lighting(args):
             said += ". NOTE: sun, clouds and fog belong to a sky: DAY, MORNING, SUNSET, NIGHT or OVERCAST"
     if "brightness" in args:
         settings.brightness = args["brightness"]
-    return said + instead
+    return ". ".join(filter(None, (said + instead, paper.lay(scene, args["preset"], args.get("backdrop")))))
 
 
 def _add_light(args):
@@ -1430,13 +1474,48 @@ def _check_scene(args):
     return "\n".join(lines) or "nothing to fix"
 
 
+SCRIPT_SECONDS = 120  # The window stands still while a script runs, so none runs for longer.
+
+
+class _TookTooLong(BaseException):
+    """Raised inside a script from outside. No Exception, so that a script that carries on after faults does not carry on after this."""
+
+
+@contextlib.contextmanager
+def _at_most(seconds):
+    """Break off what runs in here after so many seconds, as soon as it comes back to Python."""
+    raise_in, here = ctypes.pythonapi.PyThreadState_SetAsyncExc, ctypes.c_ulong(threading.get_ident())
+    over, lock = threading.Event(), threading.Lock()
+
+    def watch():
+        wait = seconds
+        while not over.wait(wait):
+            with lock:
+                if not over.is_set():
+                    raise_in(here, ctypes.py_object(_TookTooLong))
+            wait = 5.0  # Once more, for a script that catches everything.
+
+    threading.Thread(target=watch, name="aratasi script", daemon=True).start()
+    try:
+        yield
+    finally:
+        with lock:
+            over.set()
+            raise_in(here, None)  # One that is on its way must not arrive outside.
+
+
 def _run_python(args):
     output = io.StringIO()
     namespace = {"bpy": bpy, "__name__": "assistant_script"}
     brushed[0] = brushed[0] or re.search(r"\b(sculpt|paint)\.", args["code"]) is not None
     with contextlib.redirect_stdout(output):
         try:
-            exec(compile(args["code"], "<assistant script>", "exec"), namespace)
+            with _at_most(SCRIPT_SECONDS):
+                exec(compile(args["code"], "<assistant script>", "exec"), namespace)
+        except _TookTooLong:
+            raise ToolError(
+                "the script was stopped after {:d} seconds, because the person's window stands still while it runs. What it did until then is still there: look at the scene or call undo. "
+                "Do it another way: in several shorter scripts, with numpy in place of loops over points, with fewer points or frames; for cloth and falling things use simulate{:s}".format(SCRIPT_SECONDS, ". It printed: " + output.getvalue()[-600:] if output.getvalue() else "")) from None
         except BaseException:  # A script must not take the program down, not even with sys.exit.
             lines = traceback.format_exc().splitlines()
             raise ToolError("\n".join(lines[-6:])) from None
@@ -1448,7 +1527,7 @@ def _with_skeleton(tool):
     def run(args):
         name = args.get("name")
         obj = bpy.context.scene.objects.get(meant(name)) if isinstance(name, str) else None
-        rig = skeleton.of(obj) if obj is not None and skeleton.LANDMARKS in obj else None
+        rig = skeleton.mover(obj) if obj is not None and (skeleton.LANDMARKS in obj or forms.KEPT in obj) else None
         if rig is None:
             return tool(args)
         bpy.context.view_layer.update()
@@ -1499,10 +1578,10 @@ def _remember(args):
 
 
 _RUN = {
-    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
+    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "form_body": forms.form_body, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
-    "set_material": _set_material, "use_textures": dressing.use_textures, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
+    "set_material": _set_material, "use_textures": dressing.use_textures, "find_in_library": library.find_in_library, "use_from_library": library.use_from_library, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
     "set_camera": alive.with_layers(_set_camera), "animate": alive.with_layers(_animate), "act": alive.with_layers(acting.act), "travel": alive.with_layers(travel.travel),
     "small_motion": alive.small_motion, "film": filming.film, "timeline": timeline.timeline, "speak": speech.speak, "add_sound": sounds.add_sound, "add_music": music.add_music, "effect": alive.with_layers(effects.effect), "picture_effect": picture.picture_effect, "real_film": footage.real_film, "move_light": lamps.move_light, "simulate": physics.simulate, "set_render": _set_render, "look": views.look, "compare_picture": views.compare_picture, "read_reference": attach.read,
     "check_scene": _check_scene, "run_python": _run_python, "landscape": land.landscape, "grow": plants.grow, "furnish": furnish.furnish,
@@ -1512,20 +1591,20 @@ _RUN = {
         args["command"], args.get("arguments") or {}, args.get("object", ""), args.get("mode", "")),
     "get_settings": lambda args: commands.get_settings(args["path"]),
     "set_settings": lambda args: commands.set_settings(args["changes"]),
-    "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices,
+    "read_mesh": meshes.read_mesh, "select_mesh": meshes.select_mesh, "move_vertices": meshes.move_vertices, "edit_part": surgery.edit_part,
     "combine": meshes.combine, "repeat": repeating.repeat, "sculpt": sculpting.sculpt, "edit_nodes": nodes.edit_nodes, "paint": painting.paint, "draw": painting.draw,
     "measure": precision.measure, "calculate": precision.calculate, "place": alive.with_layers(_with_skeleton(precision.place)),
     "create_surface": precision.create_surface,
     "compare_model": originals.compare_model, "follow_model": originals.follow_model,
     "name_part": files.name_part, "list_files": files.list_files, "bring_file": files.bring_file,
-    "read_skill": lambda args: skills.read(args["skill"]),
+    "read_skill": lambda args: skills.read(args["skill"]) or ways.read(args["skill"]),
     "history": lambda args: _history(args),
     "remember": lambda args: _remember(args),
     # The conversation counts its own steps and takes them back: see agent.Session.
     "undo": lambda _args: "nothing to take back",
 }
 # These can fail after part of their work is done.
-_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt", "follow_model"}
+_MAY_STOP_HALF_WAY = {"effect", "picture_effect", "real_film", "speak", "add_sound", "add_music", "use_textures", "use_from_library", "weather", "bake_textures", "act", "small_motion", "film", "move_light", "travel", "simulate", "bring_file", "run_python", "run_command", "set_settings", "edit_nodes", "sculpt", "follow_model"}
 
 
 def _which(arguments, given):
@@ -1622,7 +1701,7 @@ def prepare(name, arguments):
                 arguments[key] = meant(value)
     if name == "animate":
         figure = bpy.context.scene.objects.get(arguments["name"])
-        rig = skeleton.of(figure) if figure is not None and skeleton.LANDMARKS in figure else None
+        rig = skeleton.mover(figure) if figure is not None and (skeleton.LANDMARKS in figure or forms.KEPT in figure) else None
         if rig is not None:  # As a whole it is moved by its skeleton.
             arguments["name"] = rig.name
     if name == "delete_objects":
@@ -1637,7 +1716,7 @@ def prepare(name, arguments):
 
 
 _TAKES_MANY = {"effect", "real_film", "timeline", "use_textures", "weather", "bake_textures", "simulate", "delete_objects", "set_material", "get_scene", "repeat"}
-_MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "add_object", "create_mesh", "create_surface", "add_light"}
+_MAKES_NEW = {"landscape", "grow", "furnish", "draw", "plan", "add_person", "form_body", "add_object", "create_mesh", "create_surface", "add_light"}
 _MAY_TIE = {"run_python", "run_command", "set_settings"}
 
 
@@ -1669,7 +1748,7 @@ def _instead(wanted, before):
 
 
 # Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
-_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part"}
+_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "edit_part", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part"}
 
 
 def execute(name, arguments):
@@ -1729,6 +1808,11 @@ def execute(name, arguments):
                 text = text.rstrip(". ") + ". The real film ends at frame {:d}, so the film stays as long as that".format(bpy.context.scene.frame_end)
         except Exception:
             traceback.print_exc()
+        if name != "set_lighting" and paper.of(bpy.context.scene) is not None:
+            try:
+                paper.keep(bpy.context.scene)
+            except Exception:
+                traceback.print_exc()
     if name not in READ_ONLY and name not in {"speak", "add_sound", "add_music"}:
         text += mixing.touched()
     measured = ""
@@ -1820,7 +1904,7 @@ def describe(name, arguments, exact=False):
     words = {
         "get_scene": "Looking at the scene", "add_object": "Adding " + one_line(args.get("shape", "")).lower(),
         "create_mesh": "Building a shape", "update_object": "Changing", "add_modifier": "Refining",
-        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on",
+        "delete_objects": "Removing", "set_material": "Choosing a material for", "use_textures": "Using your pictures on", "find_in_library": "Searching the library for " + one_line(args.get("words", "")), "use_from_library": library.describe(args),
         "weather": "Taking the traces of time off" if args.get("remove") or args.get("amount") == 0 else "Letting time pass on", "add_label": "Taking a label off" if args.get("remove") else "Putting a label on",
         "bake_textures": "Making and saving finished textures of" if args.get("save") else "Making finished textures of", "set_lighting": "Lighting the scene",
         "add_light": "Adding a lamp", "set_camera": "Placing the camera", "film": "Filming", "timeline": "Looking at what happens when", "speak": "Taking speech out of" if args.get("remove") else "Speaking", "add_sound": "Taking out a sound" if args.get("remove") else "Adding a sound",
@@ -1833,7 +1917,7 @@ def describe(name, arguments, exact=False):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Looking up a command: " + one_line(args.get("command", "")),
         "get_settings": "Reading " + (one_line(args.get("path", "")) if exact else _spoken_paths([one_line(args.get("path", ""))]) or "settings"), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "plan": "Planning the measures", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "form_body": "Forming the body of", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {
@@ -1843,16 +1927,18 @@ def describe(name, arguments, exact=False):
         "landscape": "Shaping the land", "grow": "Growing " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "plants"),
         "furnish": "Making " + (one_line(args.get("kind", "")).lower().replace("_", " ") or "furniture"),
         "bring_file": "Bringing in the file " + one_line(args.get("file", "")),
-        "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", ""))),
+        "read_skill": "Reading the {:s} guide".format(one_line(args.get("skill", "")).removeprefix(ways.PREFIX).replace("_", " ")),
         "history": "Looking at earlier conversations",
         "remember": "Forgetting a note" if args.get("forget") else "Remembering: " + one_line(args.get("note", "")),
     }.get(name) or name.replace("_", " ").capitalize()  # Never a reason to stop: this is only what the person reads.
-    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "weather", "bake_textures", "effect", "real_film"}:
+    if name in {"delete_objects", "set_material", "repeat", "simulate", "use_textures", "use_from_library", "weather", "bake_textures", "effect", "real_film"}:
         names = args.get("names", [])
         names = [one_line(n) for n in (names if isinstance(names, list) else [names])]
         target = ", ".join(names) if exact or len(names) < 5 else "{:s} and {:d} more".format(", ".join(names[:3]), len(names) - 3)
     else:
         target = one_line(args.get("name", ""))
+    if name in {"find_in_library", "use_from_library"} and not args.get("names"):
+        target = ""  # What it is called afterwards says less than what it is.
     text = (words + " " + target).strip()
     if name in {"animate", "act"} and args.get("motion"):
         text += " ({:s})".format(one_line(args["motion"]).lower())

@@ -18,9 +18,9 @@ import bpy
 import numpy as np
 from mathutils import Euler, Vector
 
-from .. import copies, lighting, materials, motion, project, quality, stages
+from .. import copies, doctor, hardware, lighting, materials, motion, project, quality, stages
 from . import picture
-from .base import ToolError, find, one_line, vector
+from .base import ToolError, find, one_line, rounded, vector
 
 _DIRECTIONS = {
     "FRONT": (0, -1, 0), "BACK": (0, 1, 0), "LEFT": (-1, 0, 0), "RIGHT": (1, 0, 0), "TOP": (0, 0, 1),
@@ -239,8 +239,11 @@ def _kept():
     scene = bpy.context.scene
     render, output, shading = scene.render, scene.render.image_settings, scene.display.shading
     kept = [(render, name) for name in (
-        "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent")]
+        "engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "use_compositing", "use_sequencer", "film_transparent", "hair_type")]
     kept += [(output, "media_type"), (output, "file_format"), (scene, "camera"), (scene.display, "render_aa"), (scene.eevee, "taa_render_samples")]
+    if hasattr(scene, "cycles"):
+        kept += [(scene.cycles, name) for name in ("samples", "use_adaptive_sampling", "adaptive_threshold", "use_denoising", "time_limit", "device", "denoising_use_gpu", "texture_limit_render") if hasattr(scene.cycles, name)]
+        kept += [(render, name) for name in ("use_simplify", "simplify_subdivision_render", "simplify_child_particles_render", "simplify_volumes")]
     kept += [(shading, name) for name in ("light", "color_type", "show_cavity", "cavity_type", "show_specular_highlight")]
     kept += [(marker, "camera") for marker in scene.timeline_markers if marker.camera is not None]
     kept = [(owner, name, getattr(owner, name)) for owner, name in kept]
@@ -251,6 +254,7 @@ def _kept():
         quality.previewing = True
         # Compositing is off so that a File Output node cannot write anywhere.
         render.use_compositing = render.use_sequencer = False
+        render.hair_type = 'STRIP'  # As thin as it is, not at least one pixel wide: a small picture would show arms full of hair as black.
         output.media_type = 'IMAGE'
         output.file_format = 'PNG'
         shading.show_specular_highlight = False  # With it, metal is nearly black: there is nothing around it to mirror.
@@ -316,16 +320,34 @@ def _aim(camera, direction, centre, span, size):
     bpy.context.scene.camera = camera
 
 
-@contextlib.contextmanager
-def _lit(real):
-    """In a scene without any light a picture would be black, and nothing could be judged by it."""
-    scene = bpy.context.scene
+def _stand(camera, eye, centre, span):
+    """See ``centre`` as somebody does who stands at ``eye``, about ``span`` metres of it, or as through a usual lens."""
+    away = centre - eye
+    if away.length < 1e-4:
+        raise ToolError("from is the place to look from; it cannot be the same as what is looked at")
+    data = camera.data
+    data.type = 'PERSP'
+    data.lens = min(max(data.sensor_width * away.length / span, 10.0), 600.0) if span else 35.0
+    data.clip_start = min(0.05, away.length / 200)
+    camera.location = eye
+    camera.rotation_euler = away.to_track_quat('-Z', 'Y').to_euler()
+
+
+def _is_dark(scene):
+    """Whether nothing gives light."""
     tree = scene.world.node_tree if scene.world else None
     sky = max((max(node.inputs["Color"].default_value[:3]) * node.inputs["Strength"].default_value if not node.inputs["Color"].is_linked else 1.0
                for node in tree.nodes if node.type == 'BACKGROUND'), default=1.0) if tree else 0.0
     glow = any(node.type == 'EMISSION' or node.type == 'BSDF_PRINCIPLED' and node.inputs["Emission Strength"].default_value > 0
                for material in bpy.data.materials if material.users and material.node_tree for node in material.node_tree.nodes)
-    if not real or sky > 0.15 or glow or any(obj.type == 'LIGHT' and not obj.hide_render for obj in scene.objects):
+    return sky <= 0.15 and not glow and not any(obj.type == 'LIGHT' and not obj.hide_render for obj in scene.objects)
+
+
+@contextlib.contextmanager
+def _lit(real):
+    """In a scene without any light a picture would be black, and nothing could be judged by it."""
+    scene = bpy.context.scene
+    if not real or not _is_dark(scene):
         yield False
         return
     bpy.context.view_layer.update()  # The camera has only just been put where it is.
@@ -346,6 +368,98 @@ def _lit(real):
             light = obj.data
             bpy.data.objects.remove(obj)
             bpy.data.lights.remove(light)
+
+
+@contextlib.contextmanager
+def _photographed(alone):
+    """
+    For a picture as the finished one will be. Something that stands ``alone`` in a scene without light is put on a grey ground
+    in a photographer's studio, which is gone afterwards.
+    """
+    scene = bpy.context.scene
+    path = os.path.join(bpy.utils.system_resource('DATAFILES', path="studiolights"), "world", "studio.exr")
+    if not _is_dark(scene) or not os.path.isfile(path):
+        yield False
+        return
+    before, world = scene.world, bpy.data.worlds.new("Assistant studio")
+    world.use_nodes = True
+    ground = next(node for node in world.node_tree.nodes if node.type == 'BACKGROUND')
+    around = world.node_tree.nodes.new('ShaderNodeTexEnvironment')
+    around.image = bpy.data.images.load(path, check_existing=False)
+    world.node_tree.links.new(around.outputs["Color"], ground.inputs["Color"])
+    floor = None
+    try:
+        scene.world = world
+        if alone:
+            low = min(corner.z for corner in _corners(None))
+            reach = _bounds(None)[1] * 30
+            mesh = bpy.data.meshes.new("Assistant ground")
+            mesh.from_pydata([(-reach, -reach, 0), (reach, -reach, 0), (reach, reach, 0), (-reach, reach, 0)], [], [(0, 1, 2, 3)])
+            material = bpy.data.materials.new("Assistant ground")
+            material.use_nodes = True
+            shader = next(node for node in material.node_tree.nodes if node.type == 'BSDF_PRINCIPLED')
+            shader.inputs["Base Color"].default_value, shader.inputs["Roughness"].default_value = (0.32, 0.32, 0.33, 1.0), 0.6
+            mesh.materials.append(material)
+            floor = bpy.data.objects.new("Assistant ground", mesh)
+            floor.location = (*_bounds(None)[0][:2], low - 1e-4 * reach / 30)
+            scene.collection.objects.link(floor)
+        yield True
+    finally:
+        scene.world = before
+        image = around.image
+        bpy.data.worlds.remove(world)
+        bpy.data.images.remove(image)
+        if floor is not None:
+            mesh, material = floor.data, floor.data.materials[0]
+            bpy.data.objects.remove(floor)
+            bpy.data.meshes.remove(mesh)
+            bpy.data.materials.remove(material)
+
+
+def _final(path, width, height):
+    """The way the finished picture is worked out, with as many samples as judging it takes."""
+    scene = bpy.context.scene
+    if not hasattr(scene, "cycles"):
+        return _taken(path, 'BLENDER_EEVEE', width, height)
+    left = hardware.bytes_left()
+    if left < doctor.MEMORY_NEEDED:
+        raise ToolError("only {:.1f} GB of memory are left on this computer, and working out a finished picture could end the program and lose the work. Look with style RENDERED, which takes "
+                        "far less, and tell the person to close other programs before the finished picture is made".format(left / 2 ** 30))
+    cycles = scene.cycles
+    hardware.use_gpu_in_scene(scene)
+    slow = cycles.device != 'GPU'  # On the processor half as much is worked out, else looking takes longer than working.
+    cycles.samples, cycles.use_adaptive_sampling, cycles.adaptive_threshold = 32 if slow else 64, True, 0.1 if slow else 0.05
+    cycles.use_denoising, cycles.time_limit = True, 20.0 if slow else 40.0
+    if slow:
+        width, height = max(4, width * 4 // 5), max(4, height * 4 // 5)
+    if len(bpy.data.images) > 7 and hasattr(cycles, "texture_limit_render"):
+        # Loading many photographs at their full size takes longer than all the rest, and at this size nobody sees the difference.
+        render = scene.render
+        if not render.use_simplify:
+            render.simplify_subdivision_render, render.simplify_child_particles_render, render.simplify_volumes = 6, 1.0, 1.0
+            render.use_simplify = True
+        if cycles.texture_limit_render in {'OFF', '4096', '8192'}:
+            cycles.texture_limit_render = '2048' if left > 3 * doctor.MEMORY_NEEDED else '1024'
+    return _taken(path, 'CYCLES', width, height)
+
+
+def _photo():
+    """The last picture the person attached, to compare with, or None."""
+    from . import attach
+    return next((path for path in reversed(attach.all_of()) if project.kind_of(path) == 'PICTURE' and os.path.isfile(path)), None)
+
+
+def _beside(photo, path):
+    """The photo on the left and the work on the right, equally high."""
+    ours = pixels(path)
+    theirs = pixels(photo, largest=ours.shape[0] * 2)
+    high = ours.shape[0]
+    wide = max(1, round(theirs.shape[1] * high / theirs.shape[0]))
+    wide_kept = min(wide, ours.shape[1] * 3 // 2)
+    rows = np.linspace(0, theirs.shape[0] - 1, high).round().astype(int)
+    columns = np.linspace(0, theirs.shape[1] - 1, wide).round().astype(int)[(wide - wide_kept) // 2:][:wide_kept]
+    gap = np.ones((high, 8, 4), np.float32)
+    return encoded(np.concatenate((theirs[rows][:, columns], gap, ours), axis=1))
 
 
 def _taken(path, engine, width, height):
@@ -453,9 +567,14 @@ def look(args):
             scene.frame_set(keep)
     view = args.get("view", "CAMERA")
     focus = find(args["focus"]) if args.get("focus") else None
+    if args.get("style") == "FINAL":
+        return _finished(args, view, focus)
     # In the quick style rust and labels would be missing, and whoever looks would think that they are.
     surfaces = not args.get("style") and view != "CAMERA" and _textured([focus] if focus else _seen())
-    style = args.get("style") or ("RENDERED" if view == "CAMERA" or surfaces else "SOLID")
+    eye = vector(args["from"], "from") if "from" in args else None
+    if eye is not None and "around" not in args and focus is None:
+        raise ToolError("from says where to stand; say also what to look at: around, a point, or focus, a name")
+    style = args.get("style") or ("RENDERED" if view == "CAMERA" or surfaces or eye is not None else "SOLID")
     # A close look: around a point, or so many metres across.
     around = vector(args["around"], "around") if "around" in args else None
     width = args.get("width")
@@ -482,6 +601,8 @@ def look(args):
             lighting.see_all(scene, bpy.context.view_layer)
         else:
             _aim(camera, direction, centre, span, size)
+            if eye is not None:
+                _stand(camera, eye, centre, width or (span if focus else None))
         if style == "WIREFRAME":
             scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = _WIDTH, _HEIGHT, 100
             scene.render.filepath = path
@@ -491,12 +612,53 @@ def look(args):
             scene.render.use_compositing = view == "CAMERA" and style == "RENDERED" and focus is None and not close and picture.may_be_seen()
             with _lit(style == "RENDERED") as dark:
                 _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide, high)
-    words = "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
+    words = "picture from {!s}".format(rounded(eye)) if eye is not None else "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
     if surfaces:
         words += ", with its textures (style SOLID shows the form alone)"
     if style != "WIREFRAME" and dark:
         words += ". Nothing lights the scene yet, so a lamp was held up for this picture only; set_lighting or add_light gives it real light"
     return words + (", as a wireframe" if style == "WIREFRAME" else ""), _encoded(path)
+
+
+def _finished(args, view, focus):
+    """The work as the finished picture will show it, beside a photo if the person attached one."""
+    scene = bpy.context.scene
+    path = os.path.join(bpy.app.tempdir, "assistant_look.png")
+    around = vector(args["around"], "around") if "around" in args else None
+    width = args.get("width")
+    own = view == "CAMERA" and scene.camera is not None and focus is None and around is None and width is None and "from" not in args
+    with _kept() as camera:
+        wide, high = 800, 600
+        if own:
+            factor = min(1.0, 800 / max(scene.render.resolution_x, 1))
+            wide, high = (max(4, round(v * factor)) for v in (scene.render.resolution_x, scene.render.resolution_y))
+            lighting.see_all(scene, bpy.context.view_layer)
+        else:
+            direction = Vector(_DIRECTIONS.get(view, (0.7, -1, 0.45))).normalized()
+            centre, span = _fit(_corners([focus] if focus else None), direction, wide / high)
+            centre, span = around if around is not None else centre, width or (span if around is None else span * 0.25)
+            _aim(camera, direction, centre, span, _bounds([focus] if focus else None)[1])
+            # As through the lens of somebody who photographs such things.
+            data = camera.data
+            data.type, data.lens = 'PERSP', 85.0
+            away = span * data.lens / data.sensor_width * 1.08
+            camera.location = centre + direction * away
+            data.clip_start = away / 500
+            if "from" in args:
+                if around is None and focus is None:
+                    raise ToolError("from says where to stand; say also what to look at: around, a point, or focus, a name")
+                _stand(camera, vector(args["from"], "from"), centre, width or (span if focus else None))
+        # A room or a landscape has a ground of its own.
+        size = _bounds(None)
+        with _photographed(not own and size[1] < 6 and view not in {"BOTTOM"}) as studio:
+            _final(path, wide, high)
+    words = "the finished picture{:s}, small".format(" through the camera" if own else "")
+    if studio:
+        words += ". Nothing lights the scene yet, so for this picture only it stood in a photographer's studio"
+    photo = _photo() if args.get("beside", True) else None
+    if photo:
+        return words + ". On the LEFT is the picture the person attached, on the RIGHT your work", _beside(photo, path)
+    return words, _encoded(path)
 
 
 # -----------------------------------------------------------------------------

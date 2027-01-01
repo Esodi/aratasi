@@ -1,5 +1,44 @@
 # aratasi changes
 
+## Unreleased
+
+- What the assistant makes looks real by default. It gives edges the width they have in the real thing, photographed surfaces, shapes that are
+  not all alike, light with a direction, and a floor to stand on. Measuring now also finds what gives a thing away as made by a computer:
+  razor edges, corners on round things, surfaces that are the same everywhere, pictures that are too coarse. Say *draft*, *cartoon* or
+  *low poly* if you want that, or choose how things should look in the settings of the assistant.
+- Before it says that it is finished, the assistant looks at its work as those who would know: a maker, a materials artist, a photographer, for
+  people an anatomist. Last it takes the finished picture and looks for what gives it away.
+- **A free library** of 10,673 photographed surfaces, skies and things from Poly Haven, ambientCG and Amazon Berkeley Objects. The assistant finds
+  what fits your request by itself, and searching needs no internet. 66 surfaces and 14 skies come with aratasi; the others are fetched when they
+  are used, after you said yes to that once, or with a switch in the settings. Each file is checked before it is opened.
+- Some makers want to be named: aratasi says so when the picture or film is ready, with the words to copy.
+- **People that look like people.** A new body with real proportions, of any age from 18 to 100, build and origin, with a face that no other one has,
+  wrinkles and folds that follow age and expression, and hands with joints, nails and tendons.
+- **Fifteen haircuts**, strand by strand, from a buzz cut and a side parting to a bob, waves, curls, an afro, a ponytail, a bun and a plait, in any length
+  and colour. They follow the hairline, lie round ears and shoulders, and light shines through them in the finished picture.
+- Hair is drawn as thin as it is, in the window, in films and in the small pictures the assistant judges its work by. Until now no strand was
+  thinner than a pixel there, which made stubble look like a beard and the hair on an arm like paint.
+- **Animals, creatures and anything grown**: the assistant forms them from many soft forms that melt into one skin, checks legs, joints and height
+  against the real animal, and gives them a coat of hair that lies as it grows, with stripes, spots or patches. A dog, wolf, cat, tiger, lion
+  and horse are there to begin with.
+- **Animals that move.** They walk, trot, run, turn, sit, lie down, eat from the ground, look at somebody and breathe, each with the steps and the
+  speed of the real animal. A foot that stands stays where it is, and the coat goes along. Four-legged creatures of your own can do it too.
+- **Exact changes.** "Make the left armrest 2 cm wider" changes that and nothing else: the assistant chooses a region by place, direction,
+  part or name, then moves, stretches, turns, rounds, smooths or deletes it, and measures that all else is where it was.
+- A photographer's paper under a thing that stands alone, instead of grey nothing. It goes away as soon as there is a floor, a room or a sky.
+- The assistant works as experts do: 13 ways of working and 49 guides, from joinery and hard surfaces to camera, light, editing, sound and delivery.
+  Those that fit your request are given to every assistant by themselves, and others when a step needs them.
+- The assistant can look at its work from any place, as somebody who stands there, and leaves your camera where it was.
+- A script of the assistant that runs for more than two minutes is stopped, and the assistant finds another way. Until now it could hold the window for good.
+- The assistant finds the face of people of any height, and notices when the edge of a picture cuts off the top of a head.
+- Pictures and films are ready sooner with a graphics card, because it takes out the noise as well. Wear, dirt and rust in a full scene take
+  a tenth of the time.
+- aratasi says when the memory of the computer is nearly used up, before a picture is begun that would end it.
+- Nothing becomes finer than the memory holds. Smoothing a large thing too often used to end aratasi.
+- The check of the assistant's work weighs small parts by how well they can be seen, and does not bring up again what was left as it is on purpose.
+- Settings of the assistant that are longer than the screen can be scrolled.
+- With two assistants at work at the same time, a thing that one of them had opened to change its shape could stay open. It is closed now.
+
 ## 1.1.2 (2026-12-31)
 
 - Making a film no longer leaves the window "Not Responding". The film is made in the background from a copy of your scene, so

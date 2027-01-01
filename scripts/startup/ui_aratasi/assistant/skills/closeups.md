@@ -4,6 +4,7 @@ for: faces that live, feelings, sweat, tears, moving hair, wind
 stage: ANIMATE
 words: close-up, closeup, micro, subtle, blink, blinking, wink, gaze, stare, glance, breathe, breathing, alive, idle, expression, emotion, smile, smiling, sad, angry, surprised, afraid, scared, nervous, tired, sweat, sweating, sweaty, tear, tears, cry, crying, weep, blush, blushing, hair, breeze, wind, windy, sway, flutter
 here: face, eye, eyes, eyelid, brow, look, feel, feeling, calm
+tools: small_motion
 ---
 Small movements make a figure a living being. Use small_motion for them, on top of act; both can be called in any order.
 

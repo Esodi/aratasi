@@ -1,4 +1,7 @@
-# aratasi 1.1.2 status, 2026-12-31
+# aratasi 1.2.0 status, 2027-01-01
+
+**1.2.0** is what looks real by default (the free library, new people, animals, guides) together with what 1.1.2 brought
+(films in the background, kept conversations, no long freezes). This page describes 1.2.0.
 
 ## Try it
 
@@ -67,10 +70,10 @@ without asking; any other file only after your yes. With an online choice, those
 
 ### Skills
 
-`scripts/startup/ui_aratasi/assistant/skills` has a guide each for modeling, sculpting, animating, materials, lighting
-and pictures, and 3D printing. aratasi picks the one or two that fit your words and the stage you are on, and sends them
-with the request, so a small model gets them without having to ask. The conversation says which guide it works by. To
-change how it works, edit the text. To add a skill, add a file that begins the same way.
+`scripts/startup/ui_aratasi/assistant/skills` has 49 guides, from joinery, cloth and faces to camera, light, pictures at night, editing
+and sound, and 13 ways of working that say in which order an expert goes on. aratasi picks what fits your words and the stage you are on,
+and sends it with the request, so a small model gets it without having to ask; other guides come when a step needs them. The conversation
+says which guide it works by. To change how it works, edit the text. To add a skill, add a file that begins the same way, and name it in a way.
 
 ### It checks its own work
 
@@ -94,6 +97,46 @@ When the assistant says it has finished, aratasi does not take its word for it:
 The tests know shapes, places and movement. They do not know taste: whether a face looks like the person you had in mind
 is for you to say. Each round is one more request to the model, which costs time, or money with a paid one. The switch is
 *Check its own work* in the assistant's settings.
+
+### Realistic by default
+
+- **What a camera would see is the aim** of every request, unless you say draft, cartoon or low poly. The assistant plans real sizes, the
+  width of edges, surfaces and light before it begins.
+- **Realism is measured like size.** The test of the work finds razor edges, corners on round things, surfaces without any variation, pictures
+  that are too coarse for the distance, glass without thickness, and light from everywhere. It says what to do about each.
+- **The finished picture is judged** last: too dark, burnt out, noisy, out of focus, empty. Then it is put right and taken again.
+- **A free library** of 10,673 photographed surfaces, skies and things. 66 surfaces and 14 skies are built in and work without internet.
+  `find_in_library` searches a list that is on your PC. Only what is used is fetched, after your yes, and checked before it is opened.
+- **The names of the makers:** where a licence asks for a credit, aratasi keeps the words and shows them when the picture is ready.
+- A thing that stands alone gets a photographer's paper under it.
+- **What it costs:** time. The same ten requests were given to 1.1.0 and 1.2.0. See *Measured*.
+
+### People, animals and creatures
+
+- **A new body for people**, made from MakeHuman's free body: real proportions from 18 to 100 years, any build and origin, a face of its own,
+  folds and wrinkles, hands with joints and nails.
+- **Fifteen haircuts**, from a buzz cut and a side parting to a bob, waves, curls, an afro, a ponytail, a bun and a plait. `add_hair` takes one by
+  name, with length, parting, fringe, curl and colour. They take 3 to 20 seconds. Checked: no strand goes through the skin or hangs before
+  the face, for one woman and one man. Long hair goes round the forehead.
+- **Animals** are formed from soft forms that melt into one skin. A dog, wolf, cat, tiger, lion and horse are ready, others are formed from them.
+  They get eyes, claws, and a coat that lies as it grows.
+- **They move.** `act` lets an animal walk, trot, run, turn, sit, lie, eat, look and breathe. Every footprint is planned: a standing foot stays
+  within about 1 mm on a dog and 2 mm on a cat or a horse. A dog walks at 1.0 m/s, trots at 2.0 and runs at 5.3; a horse walks at 1.5 and gallops at 8.2.
+- **Limits:** birds, fish and insects have no ready movements; the assistant sets their poses by hand. Animals have no feelings in their face
+  and do not open their mouths. Skin and fur were judged by eye, not measured against photographs.
+
+### Looking and safety
+
+- `look` can stand anywhere (`from`), so the assistant no longer moves your camera about. If its work is broken off, your camera goes back.
+- A script of the assistant is stopped after two minutes. One had held the window for a quarter of an hour in my tests.
+- A finished look at a whole kitchen takes about 7 seconds on your graphics card while other programs work, 12 before. Without a card
+  about 12 seconds for a simple scene.
+- With less than 1.5 GB of memory left no finished picture is begun, and you are told. A test had ended there with a crash. The guard is tested
+  with a pretended shortage, not with a real one.
+
+### Exact changes
+
+`edit_part` chooses a region of a shape by place, direction, part or name, changes only that, and measures that everything else is where it was.
 
 ### Any size, any number of parts
 
@@ -265,7 +308,7 @@ Where it ends:
 
 ### Every model has every tool
 
-All seven ways to run it get the same 66 tools. Most are quick ones for common work. Three pairs open up the rest of
+All seven ways to run it get the same 72 tools. Most are quick ones for common work. Three pairs open up the rest of
 the program: `find_commands`, `command_help` and `run_command` reach every command behind a button, menu or shortcut
 (about 2,500), `get_settings` and `set_settings` every setting, and `run_python` what is left, after your yes. Only
 aratasi's own buttons stay yours, so that it can never press *Allow* for itself. Commands that reach files, add-ons or
@@ -276,7 +319,7 @@ What a model or its service cannot do is made up for in `ui_aratasi/assistant/ad
 | Limit | What aratasi does |
 |---|---|
 | A local model forgets the beginning of a long job | Shortens the oldest steps. Your request, the instructions and the plan always stay |
-| The descriptions of 66 tools fill two thirds of a local model's memory | Describes in full those the work needs, and the others in a line each until the model reaches for them. The list only changes with a new request, so it is read once |
+| The descriptions of 72 tools fill two thirds of a local model's memory | Describes in full those the work needs, and the others in a line each until the model reaches for them. The list only changes with a new request, so it is read once |
 | A small model orders a film wrongly | What a figure says or shows on its face waits until it has arrived, a shot told again takes its own place, and the test at the end finds a film that runs on when all is over |
 | A word that a tool does not know | Says which words it knows, instead of leaving it out without a word |
 | Too small a memory, or no use of tools at all | Says so at once and asks for another model |
@@ -333,8 +376,8 @@ undone by half; use *Go back to before* then.
 
 ### Limits
 
-- **How good a model turns out depends mostly on the AI model**, not on these tools. Do not expect finished
-  ultrarealistic sculpts from a single sentence.
+- **How good a model turns out still depends on the AI model**, though much less than before. Do not expect a finished film
+  character from a single sentence.
 - Twist brushing needs a circling hand, which points cannot express; it rotates the selection instead.
 - Undo of its own steps needs the window, and stops if you have done something since.
 
@@ -363,16 +406,16 @@ asset folder, which is `Documents\aratasi\Assets` for new setups.
 
 ## Versions
 
-aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.1.2**.
+aratasi has a version of its own, apart from the Blender it is built on (5.2.6). The newest one is **1.2.0**.
 
-| It goes from 1.1.1 to | When |
+| It goes from 1.2.0 to | When |
 |---|---|
-| 1.1.2 | Something was only put right, or a small Blender update came in |
-| 1.2.0 | There is something new, or a larger Blender update came in |
+| 1.2.1 | Something was only put right, or a small Blender update came in |
+| 1.3.0 | There is something new, or a larger Blender update came in |
 | 2.0.0 | Something people rely on changes or stops working |
 
 - **Every day:** changes go to the branch `aratasi` and are written under "Unreleased" in `aratasi/CHANGELOG.md`.
-- **A new number:** `python aratasi/tools/version.py 1.2.0` writes it in all three places. It refuses a lower number, and a test fails if the
+- **A new number:** `python aratasi/tools/version.py 1.3.0` writes it in all three places. It refuses a lower number, and a test fails if the
   places do not agree. The window title, the splash picture and the file properties show it after the next build.
 - **A release:** when all tests pass, `python aratasi/tools/version.py --release` turns "Unreleased" into that version with the date. Then this
   state is committed and uploaded, and "aratasi Windows build" is started on it by hand on GitHub, because a changed changelog alone does not
@@ -386,10 +429,19 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 - **Two copies of one version:** the About window, the system report and a bug report also name the build, such as *1.1.0, build feb01ede*.
   That is the commit it was made from. *(program ...)* follows if the program is older than the scripts put into it.
 - 1.1.0 is the first version that is given out, on the Releases page of the project. 1.1.1 puts right a crash while sculpting; 1.1.2 makes films in the background,
-  where they can be taken up again, keeps the assistant's conversations and takes out long freezes. The tag `v1.0.0` is on your PC only.
+  where they can be taken up again, keeps the assistant's conversations and takes out long freezes; 1.2.0 makes what the
+  assistant builds look real. The tag `v1.0.0` is on your PC only.
 
 ## Where things stand
 
+- **1.1.2** came out on 31 December. **1.2.0** is that together with the work of the branch `realism`, joined on 1 January.
+- **Tests of 1.2.0, 31 December:** 4,214 checks in 49 files, 13 of them in a real window with a simulated mouse, all passed. After the last two small
+  repairs the 12 files that they concern were run again, not all 49.
+- Not tested: a real shortage of memory (only a pretended one), a request with a Claude API key, and 1.2.0 on Linux or a Mac.
+- **Three of the ten requests are still to be made anew**: the man, the old woman and the street at night. They need about 2.5 GB of memory, for moments 4, and your
+  open aratasi window held 11 GB. The run of the man was stopped for that reason, 28 seconds before its time was up. They can be made when that window is closed:
+  `aratasi/tools/ten_requests.py`, numbers 4, 5 and 10.
+- What follows is from 1.1.0 and 1.1.1.
 - The third cloud build succeeded on 29 December (2 hours 7 minutes): https://github.com/Esodi/aratasi/actions/runs/52459098925
 - Its programs are in the copy on your PC, together with all changes up to that day. The graphics card kernels there are from the official
   Blender 5.2.6. With this program the tools, the studio's Build part, sculpting, reading 3D files and renders with CUDA and OptiX were
@@ -421,9 +473,9 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 - Windows: the setup was installed on your PC, opened and removed again, and an update over an older version was tried on GitHub. Nothing stays
   behind, and the settings are kept.
 - Mac: GitHub built the disk image, opened it, made a test render and showed the first page in its window, on macOS 26.
-- The trial installers of 1.1.0 for all three systems are on your PC, in the folder `aratasi-installers` beside the project. None
+- The installers of 1.1.1 for all three systems are on your PC, in the folder `aratasi-installers` beside the project. None
   is signed, so Windows and macOS warn at the first start.
-- The website has a page about aratasi with six videos, and guides with six more. Its download buttons say "coming soon" until 1.1.0 is out.
+- The website has a page about aratasi with six videos, and guides with six more. Since 31 December its download buttons lead to 1.1.1, for Macs too.
 - That upload showed that the tests on GitHub's computers failed: four files had faults that only show when each file runs in one piece or
   without the voices of Windows, and all together took longer than the 30 minutes they may take. The faults were put right, and the tests now
   run in four groups side by side. With the next upload, the same day, all passed there: 28 files with 2,950 checks, in 18 minutes.
@@ -473,6 +525,31 @@ I had a separate reviewer read the assistant's code. It found real problems, whi
 
 ## Measured
 
+### The same ten requests, 1.1.0 and 1.2.0
+
+The same words to both versions, nothing else said, Claude Opus as the assistant, at most 25 minutes each, on your PC beside your open window.
+Each request was one start of the program (`aratasi/tools/ten_requests.py`).
+
+| Request | 1.1.0 | 1.2.0 | What came out |
+| --- | --- | --- | --- |
+| a wooden chair | 25 s, 1 object | 872 s, 24 objects | better: joints, grain along each part, floor and light |
+| a car | 457 s, 20 | 1500 s (limit), 159 | clearly better: 1.1.0 left a white shell and one wheel |
+| a kitchen | 436 s, 122 | 1505 s (limit), 142 | more like a photograph; the old one is cosier |
+| a man | 676 s, 21 | stopped at 1472 s | clearly better face and hair; the finished picture is missing |
+| a portrait of an old woman | 966 s, 27 | 1528 s (limit), 16 | far better face; hair like a wig, head cut off. Both put right since, not made anew |
+| a dog | closed by itself | 1012 s, 9 | a real coat; the face is too smooth |
+| a cabin by a lake | 286 s, 281 | 1538 s (limit), 116 | a far more real cabin, less of the lake |
+| a cup of coffee on a table | 203 s, 7 | 917 s, 33 | about equal |
+| a leather armchair in a living room | 200 s, 16 | 1144 s, 33 | clearly better |
+| a street at night after rain | 409 s, 196 | 1500 s (limit), 365 | 1.1.0 is the livelier picture. The cause is put right, not made anew |
+
+So the pictures are mostly much better, and take mostly three to six times as long. Five of the runs reached the limit of 25 minutes; a person has no such limit.
+In 1.1.0 the chair and the car had no camera and light of their own; in 1.2.0 every scene has.
+
+What a request takes in memory, measured with one man: 0.7 GB for the scene, 2.1 GB once a picture was made, 3.9 GB for a moment while it is.
+
+### Render quality
+
 On your i7-12700H, processor only, with the official Blender 5.2.6, 16 threads, one 1280x720 scene, one run each:
 
 | Quality | Time | Against the default settings |
@@ -503,8 +580,12 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 ## Decisions I made for you
 
 - Newcomers first, keeping Blender's familiar shortcuts as the default, with a mouse-first option.
+- 1.1.1 was published while you were away, because 1.1.0 could close by itself while the assistant worked.
+- The new human body comes from MakeHuman, whose data is free of any conditions. Its skin photographs were left out; the skin is worked out.
+- Things from Amazon's library come with an automatic credit. Its pictures for walls were left out, because it is not clear who made them.
+- Animals got their movement in the same version, because the guide for them promised it.
 - The assistant is open at start, as you asked, and uses Claude Opus 5.6. Claude Opus 5.6 needs 30-day data
-  retention on the account. It may take up to 150 steps for one request, which costs more than before on Claude.
+  retention on the account. It may take up to 300 steps for one request, which costs more than before on Claude.
 - Built-in screens are replaced while the program runs, instead of editing Blender's files. If one of ours
   fails, the built-in one is shown.
 - Light by default, an empty scene instead of the grey cube, and new films of 5 seconds instead of 10.
@@ -512,11 +593,10 @@ because your own renders were using it. Measure it with `aratasi/tools/benchmark
 
 ## Waiting for you
 
-1. Try it and tell me what feels wrong.
-2. Say when I may push what is new. A push also starts a new cloud build.
-3. If you want the assistant checked with Claude, add your API key in its panel.
+1. Try 1.2.0 and tell me what feels wrong.
+2. Ask Anthropic whether a program that you give to others may put its own screen over Claude Code, signed in with a person's own plan.
+3. Try the installers on a Linux PC with a graphics card and on a Mac.
 4. Photos and a 3D model for the realistic human, when you have them.
-5. The Mac version: you finish it on a Mac.
 
 Decided on 29 December: the logo and branding are approved. 1.1.0 comes out for Windows and Linux first.
 
@@ -531,6 +611,14 @@ cd aratasi/tests
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_adapt.py              # forgetful, clumsy, busy and picky models
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_scale.py              # a millimetre to 100 km, thousands of parts
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_acting.py             # people that walk, sit, wave and reach
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_beasts.py            # animals that walk, run, sit and lie
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_forms.py             # bodies from soft forms, animals, coats
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_people.py            # the new body, age, face, hands
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_haircuts.py         # fifteen haircuts: no strand in the skin or before the face
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_realism.py           # what gives a thing away as made by a computer
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_surgery.py           # exact changes to one part
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_paper.py             # the photographer's paper
+.\run.ps1 -Exe <blender or aratasi exe> -Test test_ways.py              # guides and ways of working
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_small.py              # blinking, feelings, hair, sweat, tears, wind
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_likeness.py           # faces after a photograph
 .\run.ps1 -Exe <blender or aratasi exe> -Test test_originals.py          # working after a 3D model

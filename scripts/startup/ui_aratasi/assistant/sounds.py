@@ -69,6 +69,8 @@ def _stuff(obj):
 
 def steps_of(rig):
     """When the feet of a figure come down: ``[frame, how hard from 0 to 1, side]``, worked out from its saved movement."""
+    if skeleton.BEAST in rig:
+        return [tuple(row) for row in json.loads(rig.get("aratasi_steps", "[]"))]
     last = acting.last_frame(rig)
     bag = acting._bag(rig)
     if last is None:
@@ -104,7 +106,8 @@ def _underfoot(rig, at):
     try:
         scene.frame_set(int(at))
         if rig.type == 'ARMATURE':
-            places = [rig.matrix_world @ rig.pose.bones["foot." + side].head for side in acting.SIDES]
+            places = [rig.matrix_world @ rig.pose.bones[name].head for name in (("hind toes L bone", "hind toes R bone", "front toes L bone", "front toes R bone") if skeleton.BEAST in rig else
+                                                                                    ["foot." + side for side in acting.SIDES])]
         else:
             low, high = physics.motion._bounds(rig)
             places = [Vector(((low.x + high.x) / 2, (low.y + high.y) / 2, low.z))]
@@ -231,9 +234,9 @@ def _follows(kind, things, args, much, seed):
     if "seconds" in args:
         last = min(last, first + round(args["seconds"] * rate))
     if kind == 'STEPS':
-        rig = skeleton.of(things[0])
+        rig = skeleton.mover(things[0])
         if rig is None:
-            raise ToolError("STEPS need a figure that walks: name, after it was given a way with act")
+            raise ToolError("STEPS need a person or an animal that walks: name, after it was given a way with act")
         steps = [row for row in steps_of(rig) if first <= row[0] <= last]
         if not steps:
             raise ToolError("{:s} takes no steps between frame {:d} and {:d}. Let it walk first, with act".format(one_line(things[0].name), first, last))

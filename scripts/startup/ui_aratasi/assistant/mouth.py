@@ -74,7 +74,9 @@ def _between(form, points):
     row = [ends[1]]
     while row[-1] != ends[0]:
         row.append(before[row[-1]])
-    return row[::-1]
+    row = row[::-1]
+    side = [points[i][0] for i in row]  # At a corner it may go around the fold and come back: the mouth ends where it is widest.
+    return row[side.index(min(side)):side.index(max(side)) + 1]
 
 
 def _with_jaw(p, side):
@@ -124,8 +126,16 @@ def _open(figure, scale):
 
         # The hollow, ring by ring.
         held, mark = form.verts.layers.deform.verify(), form.faces.layers.int.get(_INSIDE) or form.faces.layers.int.new(_INSIDE)
-        across = np.clip(line[:, 0] / np.abs(line[[0, -1], 0]).mean(), -1, 1)
-        round_ = np.sqrt(np.clip(1 - across ** 2, 0, 1))
+
+        def arched(x):
+            """How high the hollow is over its width: nothing at the corners, each of which may be nearer or further."""
+            left, right = sorted((line[0, 0], line[-1, 0]))
+            return np.sqrt(np.clip(1 - np.where(x < 0, x / min(left, -1e-6), x / max(right, 1e-6)) ** 2, 0, 1))
+        round_ = arched(line[:, 0])
+        # The points of the lips may lie close together near the corners; further in they are spread evenly, or faces without any area would be left.
+        far = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+        even = np.stack([np.interp(np.linspace(0, far[-1], len(line)), far, line[:, axis]) for axis in range(3)], axis=1)
+        round_even = arched(even[:, 0])
         rings, sides, stays = [(upper, lower)], {}, {}
         layer = [(vert, side) for one, side in ((upper, -1.0), (lower, 1.0)) for vert in one[1:-1]]
         beside = []
@@ -135,17 +145,18 @@ def _open(figure, scale):
             layer = [(v, side) for vert, side in layer for v in (e.other_vert(vert) for e in vert.link_edges) if v not in sides and abs(v.co.x) < _WIDE * scale * 0.97]
         for _ in range(4):  # The cut was drawn straight; what is next to it must not lie folded over it.
             bmesh.ops.smooth_vert(form, verts=list(dict.fromkeys(beside)), factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-        for back, high, wide, with_lips in _HOLLOW:
-            new = []
+        for number, (back, high, wide, with_lips) in enumerate(_HOLLOW, 1):
+            new, inwards = [], min(number / 2, 1.0)
+            course, arch = line + (even - line) * inwards, round_ + (round_even - round_) * inwards
             for up, before in ((1, upper), (-1, lower)):
                 ring = []
                 for i, first in enumerate(before):
                     if i in {0, len(before) - 1} and up == -1:
                         ring.append(new[0][i])
                         continue
-                    at = line[i] * (wide, 1, 1) + (0, back, up * high * round_[i])
+                    at = course[i] * (wide, 1, 1) + (0, back, up * high * arch[i])
                     vert = form.verts.new(Vector(at) * scale)
-                    stays[vert] = first, with_lips, 0.5 - 0.5 * up * float(round_[i])
+                    stays[vert] = first, with_lips, 0.5 - 0.5 * up * float(arch[i])
                     ring.append(vert)
                 new.append(ring)
             rings.append(tuple(new))

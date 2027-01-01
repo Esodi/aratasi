@@ -29,6 +29,8 @@ cp "$repo/release/freedesktop/icons/scalable/apps/blender.svg" "$app/aratasi.svg
 cp "$here/aratasi.desktop" "$app/aratasi.desktop"
 printf 'aratasi %s\nSource code of this build:\nhttps://github.com/%s/tree/%s\n' \
     "$version" "${GITHUB_REPOSITORY:-Esodi/aratasi}" "$commit" > "$app/SOURCE.txt"
+# Surfaces and skies that come along. They are not in the source code.
+python3 "$here/../library_pack.py" fetch "$app/5.2/scripts/startup/ui_aratasi/assets/library/files"
 cp "$here/linux_install.sh" "$app/install.sh"
 chmod +x "$app/install.sh"
 

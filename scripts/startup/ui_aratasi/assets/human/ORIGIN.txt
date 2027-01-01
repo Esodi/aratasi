@@ -1,0 +1,11 @@
+The body in this folder
+=======================
+
+body.npz is made from the base body of MakeHuman: its mesh, its shapes for age, build, origin and faces, and the weights of its skeleton.
+The MakeHuman team gave these files to everybody under CC0 1.0 (public domain dedication). No credit has to be given; we thank them for it.
+
+Source:  https://github.com/makehumancommunity/makehuman (makehuman/data/3dobjs, targets and rigs)
+Licence: https://creativecommons.org/publicdomain/zero/1.0/ and LICENSE.ASSETS.md in that repository
+Made by: aratasi/tools/human_base.py, which closes the lips, takes the hollow of the mouth out and keeps only what aratasi uses
+
+It is an adult body without private parts, as a shop window figure. Nothing of the program MakeHuman itself is used.

@@ -19,7 +19,7 @@ import weakref
 import bpy
 
 from .. import assistant, progress, project, state
-from ..assistant import checkpoints, journal, keystore, providers
+from ..assistant import checkpoints, journal, keystore, library, providers, style
 from . import look, paint, parts, shell, ui, work
 from .ui import io
 
@@ -668,14 +668,20 @@ def setup_sheet(drawn):
          "After every turn that changes something, for models that can see. Uses a little more of your allowance"),
         ("talk.experts", "Look again as specialists", "assistant_experts",
          "Detailed work is looked at once more as an anatomist, a skin artist and so on would. Uses more requests"),
+        ("talk.library", "Fetch from free libraries", "assistant_library", library.ABOUT),
         ("talk.start", "Open when aratasi starts", "assistant_at_start", ""))
-    asks = 62 * s
-    h = (86 * s + asks + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
+    asks, looks = 62 * s, 62 * s
+    h = (86 * s + asks + looks + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
          status_words + (warning_words + setting if warning else 0) + (40 * s if todo else 0) + (40 * s if access else 0) +
          (40 * s if online and not program else 0) + len(switches) * setting + words + 28 * s)
     right = p.width - (parts.ASSISTANT + parts.MARGIN + 4) * s
+    shown = min(h, p.height - 16 * s)
     x, top, inner = parts._sheet(
-        drawn, right - w, max(p.height - h - 40 * s, 8 * s), w, h, title="Assistant")
+        drawn, right - w, max(p.height - shown - 40 * s, 8 * s), w, shown, title="Assistant")
+    longer = h > shown + 1
+    if longer:  # On a small screen the rest comes up with the wheel.
+        room = shown - 56 * s
+        top = drawn.scrolled("talk.setup", x, top - room, inner + 10 * s, room, h - 56 * s)
 
     # Two to a row, in the short names, so that the sheet fits a small screen.
     for index, (key, _name, tip) in enumerate(assistant.CHOICES):
@@ -737,11 +743,16 @@ def setup_sheet(drawn):
         ('EVERY', "Every change", "Nothing in your scene changes without your yes"),
         ('MATTERS', "Files, scripts", "Before scripts, and before anything beyond the scene, such as files and settings"),
         ('AUTO', "Never (auto)", "Goes ahead by itself. " + _STILL)), assistant.asking(), assistant.set_asking, size=12.5)
+    top -= looks
+    p.text(x + 8 * s, top + 42 * s, "How should things look?", 14, "quiet")
+    drawn.choice("talk.style", x + 8 * s, top + 4 * s, inner - 16 * s, 28 * s, style.CHOICES, style.chosen(), style.choose, size=12.5)
     for id, label, key, tip in switches:
         top -= setting
         drawn.switch(id, x + 8 * s, top, inner - 16 * s, setting, label, state.data[key],
                      lambda c, key=key: state.put(key, not state.data[key]), tip=tip)
     p.paragraph(x + 8 * s, top - 10 * s, note, w - 36 * s, 12.5, "quiet")
+    if longer:
+        drawn.scrolled_end()
 
 
 def _option(drawn, id, x, y, w, h, label, on, click, *, note="", tip=""):

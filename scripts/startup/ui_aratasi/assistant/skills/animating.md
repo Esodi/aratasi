@@ -3,6 +3,7 @@ for: making things and cameras move
 stage: ANIMATE
 words: animat, make it move, moving, movement, bounc, spin, spinning, fly, flying, float, swing, jump, hop, hopping, walk, walking, rolling, falling, shake, shaking, waving, keyframe, loop, orbit, seconds, run, running, runs, walks, drive, driving, drives, dance, dancing, sit down, sits, stairs, chase, travel, ride
 here: move, rotat, turn, roll, fall, slide, grow, open, close, wave
+tools: animate
 ---
 1. get_scene first. Animate the object that is there; do not add another one.
 2. For a usual movement use animate with motion: BOUNCE, HOP, SPIN, SWING, FLOAT, SHAKE or GROW. Give times and seconds

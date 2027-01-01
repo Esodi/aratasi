@@ -82,7 +82,7 @@ def _worn(obj, width):
         edge = w.math('MULTIPLY', bend, w.ramp(near, 0.62, 0.9))  # What bends inwards is a hollow, not an edge.
         both = w.node('ShaderNodeCombineColor', ((0, edge), (1, w.math('SUBTRACT', 1.0, near)), (2, w.math('SUBTRACT', 1.0, far))))
         w.tree.links.new(both.outputs[0], shines)
-        with baking.ready(obj, 12) as shine:
+        with baking.ready(obj, 12, alone=True) as shine:
             obj.data.uv_layers.active = obj.data.uv_layers[_PLACES]
             shine(made, image, max(side // 128, 4))
     except Exception:
@@ -446,7 +446,7 @@ def _scores(obj, image, kind, how):
         up = w.math('GREATER_THAN', where["Looks up"], 0.4)
         w.tree.links.new(w.node('ShaderNodeCombineColor', ((0, w.math('MULTIPLY', w.math('ADD', node.outputs["Score"], 1.0), 0.25)), (1, parts[0]),
                                                            (2, w.math('ADD', w.math('MULTIPLY', parts[1], 0.4), w.math('MULTIPLY', up, 0.5))))).outputs[0], shines)
-        with baking.ready(obj, 1) as shine:
+        with baking.ready(obj, 1, alone=True) as shine:
             obj.data.uv_layers.active = obj.data.uv_layers[_PLACES]
             shine(made, picture, 0)
         found = baking.pixels_of(picture)

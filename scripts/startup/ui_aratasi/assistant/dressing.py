@@ -243,7 +243,32 @@ def _roundness(obj):
     return float(far * np.abs(np.array(obj.matrix_world.to_scale()))[:2].mean()), float(centre[0]), float(centre[1])
 
 
-def _sides(w, obj, size, turn, round_):
+def _runs(image):
+    """Which way the grain of a picture runs: 'ALONG' if up and down, 'ACROSS' if from side to side, '' if it has none."""
+    pixels = _small(image)[:, :3].mean(axis=1)
+    side = int(round(math.sqrt(len(pixels))))
+    if side * side != len(pixels) or side < 32:
+        return ''
+    rows = pixels.reshape(side, side)
+    sideways, upwards = np.abs(np.diff(rows, axis=1)).mean(), np.abs(np.diff(rows, axis=0)).mean()
+    return 'ALONG' if sideways > 1.35 * upwards else 'ACROSS' if upwards > 1.35 * sideways else ''
+
+
+def _by_the_board(w, obj, size, runs):
+    """
+    Boards are cut along the grain. What aratasi's own carpentry made knows the length of each of its parts, and the picture
+    follows that; None if this is not such a thing.
+    """
+    if obj.type != 'MESH' or "grain" not in obj.data.attributes:
+        return None
+    long, wide, thick = w.node('ShaderNodeSeparateXYZ', ((0, w.node('ShaderNodeAttribute', attribute_name="grain").outputs["Vector"]),)).outputs
+    # On each face of a board one of these two stays the same, so that together they go across it.
+    across = w.math('ADD', wide, thick)
+    place = w.node('ShaderNodeCombineXYZ', ((0, across), (1, long)) if runs == 'ALONG' else ((0, long), (1, across))).outputs[0]
+    return [(w.vector('DIVIDE', place, (size[0], size[1], 1.0)), 1.0)]
+
+
+def _sides(w, obj, size, turn, round_, runs=''):
     """Where on the picture each bit of the surface is, from every side it may be seen from: pairs of a place and how much that side counts."""
     if aging.skinned(obj):
         obj.add_rest_position_attribute = True
@@ -262,7 +287,15 @@ def _sides(w, obj, size, turn, round_):
     sharp = [w.math('POWER', w.math('ABSOLUTE', part), 10.0) for part in parts]
     signs = [w.math('SUBTRACT', w.math('MULTIPLY', w.math('GREATER_THAN', part, 0.0), 2.0), 1.0) for part in parts]
 
-    def flat(across, along):
+    # The longest side of a thing is the way its boards are cut.
+    long = -1
+    if runs and not turn and not round_ and obj.type == 'MESH':
+        extent = sorted((abs(v), i) for i, v in enumerate(obj.dimensions))
+        long = extent[2][1] if extent[2][0] > 1.25 * extent[1][0] else -1
+
+    def flat(across, along, axes=None):
+        if axes is not None and long in axes and (axes[1] == long) != (runs == 'ALONG'):
+            across, along = along, across
         place = w.node('ShaderNodeCombineXYZ', ((0, across), (1, along))).outputs[0]
         if turn:
             place = w.node('ShaderNodeVectorRotate', (("Vector", place), ("Angle", -math.radians(turn))), rotation_type='Z_AXIS').outputs[0]
@@ -270,7 +303,7 @@ def _sides(w, obj, size, turn, round_):
 
     def scaled(place):
         return w.vector('DIVIDE', place, (size[0], size[1], 1.0))
-    top = scaled(flat(w.math('MULTIPLY', x, signs[2]), y))
+    top = scaled(flat(w.math('MULTIPLY', x, signs[2]), y, (0, 1)))
     if round_:
         # As often around as fits without a seam.
         quarter = round(turn / 90) % 2 if turn else 0
@@ -281,7 +314,7 @@ def _sides(w, obj, size, turn, round_):
         return [(scaled(flat(angle, z)), w.math('SUBTRACT', 1.0, above)), (top, above)]
     whole = w.math('ADD', w.math('ADD', sharp[0], sharp[1]), sharp[2])
     shares = [w.math('DIVIDE', part, whole) for part in sharp]
-    sides = [(scaled(flat(w.math('MULTIPLY', y, signs[0]), z)), shares[0]), (scaled(flat(w.math('MULTIPLY', w.math('MULTIPLY', x, signs[1]), -1.0), z)), shares[1]), (top, shares[2])]
+    sides = [(scaled(flat(w.math('MULTIPLY', y, signs[0]), z, (1, 2))), shares[0]), (scaled(flat(w.math('MULTIPLY', w.math('MULTIPLY', x, signs[1]), -1.0), z, (0, 2))), shares[1]), (top, shares[2])]
     return sides
 
 
@@ -306,7 +339,9 @@ def _made(obj, pictures, size, turn, relief, round_, color, rough):
         material.diffuse_color = (*(float(v) ** 2.2 for v in pixels.mean(axis=0)), 1.0)
     else:
         material.diffuse_color = (*color, 1.0)
-    sides = _sides(w, obj, size, turn, round_)
+    runs = _runs(pictures['COLOR']) if 'COLOR' in pictures and not turn else ''
+    sides = _by_the_board(w, obj, size, runs) if runs and not round_ else None
+    sides = sides or _sides(w, obj, size, turn, round_, runs)
 
     def number(kind, channel=0):
         return w.node('ShaderNodeSeparateColor', ((0, _seen(w, pictures[kind], sides)),)).outputs[channel]
@@ -344,6 +379,24 @@ def _made(obj, pictures, size, turn, relief, round_, color, rough):
         tree.links.new(w.out('ShaderNodeBump', (("Strength", 1.0), ("Distance", 1.0), ("Height", height))), shader.inputs["Normal"])
         told["deep"], told["turned"] = deep * relief, turned
     return material, told
+
+
+def _tinted(material, color):
+    """Give a photographed surface another colour and keep what is light and dark in it."""
+    tree = material.node_tree
+    shader = next(node for node in tree.nodes if node.type == 'BSDF_PRINCIPLED')
+    if not shader.inputs["Base Color"].links:
+        return
+    seen, wanted, usual = shader.inputs["Base Color"].links[0].from_socket, materials.hex_color(color)[:3], material.diffuse_color[:3]
+    grey = tree.nodes.new('ShaderNodeRGBToBW')
+    tree.links.new(seen, grey.inputs[0])
+    bright = max(0.2126 * usual[0] + 0.7152 * usual[1] + 0.0722 * usual[2], 0.02)
+    mixed = tree.nodes.new('ShaderNodeVectorMath')
+    mixed.operation = 'SCALE'
+    mixed.inputs[0].default_value = [c / bright for c in wanted]
+    tree.links.new(grey.outputs[0], mixed.inputs["Scale"])
+    tree.links.new(mixed.outputs[0], shader.inputs["Base Color"])
+    material.diffuse_color = (*wanted, 1.0)
 
 
 # -----------------------------------------------------------------------------
@@ -386,8 +439,8 @@ def asks(args):
     return False
 
 
-def use_textures(args):
-    """The tool ``use_textures``."""
+def use_textures(args, *, paths=None, title="", tint=None):
+    """The tool ``use_textures``. With ``paths`` it lays on those pictures, which are known, under the name ``title``; ``tint`` colours them."""
     objects = [find(name) for name in args["names"]]
     for obj in objects:
         if obj.data is None or not hasattr(obj.data, "materials"):
@@ -398,7 +451,7 @@ def use_textures(args):
     relief = float(np.clip(args.get("relief", 100), 0, 400)) / 100
     stages.set_mode('OBJECT')
     bpy.context.view_layer.update()
-    pictures, notes = sort_out(_paths(args))
+    pictures, notes = sort_out(paths if paths is not None else _paths(args))
     if not pictures or set(pictures) <= {'NORMAL', 'HEIGHT', 'SHADE'} and "color" not in args and 'COLOR' not in pictures:
         raise ToolError("among these is no picture with the colour ({:s}). Add it, or give color".format(", ".join("{:s}: {:s}".format(one_line(os.path.basename(i.filepath)), _SAID[k]) for k, i in pictures.items()) or "nothing"))
     largest = max(max(obj.dimensions) for obj in objects)
@@ -411,11 +464,19 @@ def use_textures(args):
     kept, made, shapes, told = aging.keep(objects), {}, [], {}
     for obj in objects:
         round_ = _roundness(obj) if args.get("around", True) else None
-        key = (round(round_[0], 5), round(round_[1], 5), round(round_[2], 5)) if round_ else aging.skinned(obj)
+        # A material can be shared by things that lie alike.
+        lies = tuple(int(i) for i in np.argsort(np.array(obj.dimensions)))
+        key = (round(round_[0], 5), round(round_[1], 5), round(round_[2], 5)) if round_ else (
+            aging.skinned(obj), obj.type == 'MESH' and "grain" in obj.data.attributes, lies)
         if key not in made:
             made[key], said = _made(obj, pictures, size, turn, relief, round_, color, 0.6)
             told.update(said)
             made[key][_SET] = ", ".join(sorted(pictures))
+            made[key]["aratasi_laid"] = size[0]
+            if title:
+                made[key].name = title[:50]
+            if tint:
+                _tinted(made[key], tint)
         materials.assign(obj, made[key])
         if round_:
             shapes.append(one_line(obj.name))

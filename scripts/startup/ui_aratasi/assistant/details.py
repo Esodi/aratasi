@@ -13,15 +13,17 @@ import bpy
 import numpy as np
 
 from ..materials import hex_color
+from . import folds, haircuts, human
 from .base import ToolError, find_mesh, one_line
 
-_SKIN = "aratasi_skin"
+_SKIN, COAT = "aratasi_skin", "aratasi_coat"
 MOST_STRANDS = 150000
+MOST_FUR = 400000  # On a body from form_body, which has far more skin than a head.
 
 # kind: strands, length, thickness at the root, how far it lies down (0 stands up), curl, clumps, spread of length, points
 _HAIR = {
     'SCALP': (60000, 0.05, 0.00008, 0.75, 0.15, 0.35, 0.25, 8),
-    'EYEBROWS': (650, 0.009, 0.00008, 0.93, 0.1, 0.1, 0.3, 6),
+    'EYEBROWS': (850, 0.009, 0.0001, 0.93, 0.1, 0.1, 0.3, 6),
     'LASHES': (260, 0.0078, 0.00006, 0.0, 0.0, 0.25, 0.3, 7),
     'BEARD': (9000, 0.012, 0.0001, 0.6, 0.35, 0.2, 0.35, 6),
     'STUBBLE': (9000, 0.0012, 0.00009, 0.45, 0.0, 0.0, 0.4, 3),
@@ -31,8 +33,9 @@ _HAIR = {
 }
 
 
-def _surface(obj):
+def _surface(obj, more=None):
     """Corners, normals and areas of the triangles of the mesh as it is seen, in the object's own space."""
+    from . import forms
     evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     mesh = evaluated.to_mesh()
     try:
@@ -46,6 +49,15 @@ def _surface(obj):
         mesh.vertices.foreach_get("normal", normals)
         corners = np.empty(count * 3, dtype=np.int32)
         mesh.loop_triangles.foreach_get("vertices", corners)
+        if more is not None:  # What the skin itself knows about its coat.
+            for name, field, size in ((forms.FUR, "value", 1), (forms.FLOW, "vector", 3), (forms.COAT, "color", 4)):
+                attribute = mesh.attributes.get(name)
+                if attribute is None or attribute.domain != 'POINT':
+                    more.clear()
+                    break
+                values = np.empty(len(mesh.vertices) * size, dtype=np.float32)
+                attribute.data.foreach_get(field, values)
+                more[name] = values.reshape(-1, size)[corners.reshape(-1, 3)]
         areas = np.empty(count, dtype=np.float32)
         mesh.loop_triangles.foreach_get("area", areas)
         inside = mesh.attributes.get("aratasi_inside")
@@ -86,15 +98,11 @@ def _where(obj, kind, args, middles, facing):
     def soft(value, width):
         return np.clip(value / width, 0, 1)
     if kind == 'SCALP':
-        # Above a line from the forehead over the temples, round the ears and down to the neck.
-        line = np.interp(p[:, 1], [-0.078, -0.055, -0.03, -0.012, -0.004, 0.028, 0.05, 0.09], [1.708, 1.7, 1.672, 1.64, 1.672, 1.668, 1.6, 1.575])
-        line = line - np.where(p[:, 1] < -0.045, soft(side - 0.02, 0.03) * -0.004, 0)
-        ear = (side > 0.0735) & (np.abs(p[:, 1] - 0.012) < 0.024) & (p[:, 2] < 1.672)
-        return soft(p[:, 2] - line, 0.006) * ~ear
+        return soft(haircuts.hairline(p, args.get("style", ""), haircuts.top_of_ears(p)), 0.009) * (1 + np.exp(-(((p - haircuts.CROWN) / 0.024) ** 2).sum(axis=1)))  # Closest where it parts to all sides.
     if kind == 'EYEBROWS':
         along = (side - 0.0095) / 0.041
         height = 1.6645 + 0.0052 * np.sin(np.clip(along, 0, 1) * 2.3) - 0.001 * along
-        thick = 0.0042 * (1 - 0.62 * np.clip(along, 0, 1) ** 1.5)
+        thick = 0.005 * (1 - 0.6 * np.clip(along, 0, 1) ** 1.5)
         return ((along > 0) & (along < 1) & (p[:, 1] < -0.04)) * soft(thick - np.abs(p[:, 2] - height), 0.0015)
     if kind in {'BEARD', 'STUBBLE'}:
         upper = np.interp(side, [0.0, 0.02, 0.03, 0.05, 0.062, 0.08], [1.553, 1.558, 1.565, 1.58, 1.615, 1.64])
@@ -151,10 +159,30 @@ def _lashes(obj, count, length, random):
     return root, way, bend, np.where(upper, 1.0, 0.5) * length
 
 
-def _grown(obj, kind, args, random):
+def _in_locks(root, leaders, cell):
+    """Which of the leaders each strand stands nearest to. Strands within a cell share theirs, which is much quicker than asking for each strand."""
+    from mathutils.kdtree import KDTree
+    tree = KDTree(len(leaders))
+    for i, place in enumerate(root[leaders]):
+        tree.insert(place, i)
+    tree.balance()
+    _cells, first, where = np.unique(np.floor(root / max(cell, 1e-6)).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    return np.array([tree.find(root[i])[1] for i in first])[where.ravel()]
+
+
+def _grown(obj, kind, args, random, known):
     """The points of all strands, ``(strands, points, 3)``, in the object's own space."""
+    from . import forms
     count, length, _thick, lie, curl, clump, spread, steps = _HAIR[kind]
-    count = min(int(args.get("count", count)), MOST_STRANDS)
+    style = args.get("style")
+    if style and (kind != 'SCALP' or _marks(obj)[0] is None):
+        raise ToolError("style is a haircut, for SCALP on a figure from add_person")
+    if style:
+        count = haircuts._CUTS[style][0]
+    coat = {} if kind == 'FUR' and forms.KEPT in obj and "around" not in args and "above" not in args else None
+    if coat is not None:
+        count, lie = 220000, 0.8
+    count = min(int(args.get("count", count)), MOST_STRANDS if coat is None else MOST_FUR)
     if count < 1:
         raise ToolError("count must be at least 1")
     size = max(obj.matrix_world.median_scale, 1e-9)
@@ -168,9 +196,18 @@ def _grown(obj, kind, args, random):
         root, way, bend, long = _lashes(obj, count, length, random)
         long = (long * (1 - spread * random.random(count)))[:, None, None]
         return _as_long(root[:, None] + way[:, None] * long * t + bend[:, None] * long * 0.55 * t ** 2, long)
-    corners, normals, areas = _surface(obj)
+    corners, normals, areas = _surface(obj, coat)
     middles, facing = corners.mean(axis=1), _unit(normals.mean(axis=1))
     weight = areas * _where(obj, kind, args, middles, facing)
+    if coat:  # Short hair stands closer than long hair, and none grows on a nose.
+        each = coat[forms.FUR][:, :, 0].mean(axis=1)
+        longest = float(each.max())
+        if longest <= 0:
+            raise ToolError("no part of {:s} has fur. Give its forms fur, a length in metres, with form_body".format(one_line(obj.name)))
+        usual = float(np.average(each, weights=areas * (each > 0) + 1e-12))
+        weight = weight * (each > min(longest * 0.03, 0.002 / size)) * np.clip(usual / np.maximum(each, 1e-9), 0.5, 2.5) ** 0.5 * np.clip(each / usual / 3, 1, 5)
+        steps = 5 if longest * size < 0.1 else 10
+        t = np.linspace(0, 1, steps, dtype=np.float32)[None, :, None]
     if weight.sum() <= 0:
         raise ToolError("there is no surface where this hair should grow")
     chosen = random.choice(len(weight), count, p=weight / weight.sum())
@@ -178,7 +215,30 @@ def _grown(obj, kind, args, random):
     share = np.stack([1 - a, a * (1 - b), a * b], axis=1)[:, :, None]
     root = (corners[chosen] * share).sum(axis=1)
     normal = _unit((normals[chosen] * share).sum(axis=1))
+    if coat:
+        length = (coat[forms.FUR][chosen] * share).sum(axis=1)[:, 0] * (args["length"] / size / longest if "length" in args else 1.0)
+        known["coat"] = (coat[forms.COAT][chosen] * share).sum(axis=1)
+        if "lie_down" not in args:  # A short coat is sleek.
+            lie = np.interp(length * size, [0.006, 0.03], [0.93, 0.78])[:, None]
+        # A coat is made of locks that lie a little differently and are not equally light. From further away that is all one sees of it.
+        leaders = random.choice(count, max(1, count // 60), replace=False)
+        nearest = _in_locks(root, leaders, float(np.median(length)) * 0.1)
+        from mathutils import noise
+        wide = float(np.ptp(root, axis=0).max()) / 14
+        broad = np.array([noise.noise(place / wide) for place in root[leaders].astype(np.float64)])
+        shade = np.clip(random.normal(1.0, 0.17, len(leaders)) * (1 + 0.28 * broad), 0.55, 1.5)
+        known["coat"] = np.concatenate([np.clip(known["coat"][:, :3] * shade[nearest][:, None], 0, 1), known["coat"][:, 3:]], axis=1)
+        askew = random.normal(0, 0.16, (len(leaders), 3))[nearest]
+        lie = np.clip(lie + random.normal(0, 0.035, len(leaders))[nearest][:, None], 0, 0.97)
     marks, scale = _marks(obj)
+    if style:
+        most = haircuts.MOST_POINTS // haircuts._CUTS[style][2]
+        if count > most:
+            root, normal, count = root[:most], normal[:most], most
+        strands, known["fine"] = haircuts.grow(
+            style, root / scale, normal, corners / scale, random, length=args["length"] / size / scale if "length" in args else None, parting=args.get("parting"),
+            fringe=bool(args.get("fringe")), curl=args.get("curl"), clump=args.get("clump"), frizz=args.get("frizz", 0.1))
+        return strands * scale
 
     down = np.array(obj.matrix_world.to_3x3().inverted() @ _vector((0, 0, -1)), dtype=np.float32)
     down /= max(np.linalg.norm(down), 1e-9)
@@ -196,29 +256,29 @@ def _grown(obj, kind, args, random):
     elif kind == 'EYEBROWS':
         along = np.clip((np.abs(root[:, 0]) / scale - 0.0095) / 0.041, 0, 1)
         comb = np.stack([np.sign(root[:, 0]), np.zeros(count), 1.1 * (1 - along) ** 2 - 0.25 * along], axis=1)
+    elif coat:
+        comb = _unit((coat[forms.FLOW][chosen] * share).sum(axis=1)) + down * 0.12 + askew
     else:
         comb = np.tile(down, (count, 1))
     comb = comb + random.normal(0, 0.12, (count, 3))
     flat = _unit(comb - normal * (comb * normal).sum(axis=1, keepdims=True))
     way = _unit(normal * (1 - lie) + flat * lie)
     long = (length * (1 - spread * random.random(count)))[:, None, None]
+    lie = lie if np.ndim(lie) == 0 else lie[:, :, None]
     # Rises from the skin, turns over to where it is combed, and hangs by its own weight.
     hang = np.clip(length * size / 0.12, 0, 1) * (0 if kind in {'GRASS', 'STUBBLE'} else 1)
+    hang = hang if np.ndim(hang) == 0 else hang[:, None, None]
     strands = root[:, None] + (way[:, None] * t + flat[:, None] * 0.35 * lie * t ** 2 + down * hang * 0.8 * t ** 2) * long
     if falls:
         strands = _fallen(obj, root, normal, comb, length, long, steps, scale, args.get("parting", "MIDDLE"), random)
     if clump > 0 and count > 20:
-        leaders = random.choice(count, max(1, count // 60), replace=False)
-        from mathutils.kdtree import KDTree
-        tree = KDTree(len(leaders))
-        for i, place in enumerate(root[leaders]):
-            tree.insert(place, i)
-        tree.balance()
-        # Strands share a leader within a cell, which is much quicker than asking for each strand.
-        cell = np.floor(root / (0.004 * max(scale, 1e-6) if marks is not None else max(length * 0.1, 1e-6))).astype(np.int64)
-        _cells, first, where = np.unique(cell, axis=0, return_index=True, return_inverse=True)
-        nearest = np.array([tree.find(root[i])[1] for i in first])[where.ravel()]
+        if not coat:
+            leaders = random.choice(count, max(1, count // 60), replace=False)
+            nearest = _in_locks(root, leaders, 0.004 * scale if marks is not None else float(np.median(length)) * 0.1)
         lead = strands[leaders[nearest]]
+        if coat:  # Short hair does not reach over to a tuft that is far away.
+            near = np.clip(1.2 - np.linalg.norm(lead[:, 0] - root, axis=1) / (0.5 * length), 0, 1)[:, None, None]
+            clump = clump * near
         strands = strands + (lead - strands) * (clump * t ** 1.5)
     if curl > 0:
         turns = args.get("curls", 1.0 + 3 * curl)
@@ -231,6 +291,8 @@ def _grown(obj, kind, args, random):
     if frizz > 0:
         wild = np.cumsum(random.normal(0, 1, strands.shape), axis=1) / np.sqrt(steps)
         strands = strands + wild * t * long * 0.12 * frizz
+    if coat:
+        strands = _on_body(corners, _as_long(strands, long), length > max(4 * usual, 0.05 / size), long)
     if marks is not None and kind in {'SCALP', 'BEARD', 'EYEBROWS'}:
         strands = _outside(_as_long(strands, long), scale)
     return _as_long(strands, long)
@@ -303,6 +365,31 @@ def _as_long(strands, long):
     return strands[:, :1] + (strands - strands[:, :1]) * (long / np.maximum(now, 1e-9))
 
 
+def _on_body(corners, strands, which, long):
+    """Long hair, such as a mane, falls over the body and not through it."""
+    which = np.flatnonzero(which)
+    if not len(which):
+        return strands
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons(corners.reshape(-1, 3).tolist(), np.arange(len(corners) * 3).reshape(-1, 3).tolist())
+    strands = strands.copy()
+    rng = np.random.default_rng(3)
+    over = rng.uniform(0.004, 0.03, len(which)) * long[which, 0, 0]
+    some = strands[which]
+    for i in range(1, some.shape[1]):
+        here = some[:, i]
+        for k, place in enumerate(here):
+            found, facing, _index, _far = tree.find_nearest(place, float(long[which[k], 0, 0]))
+            if found is None:
+                continue
+            high = (place[0] - found[0]) * facing[0] + (place[1] - found[1]) * facing[1] + (place[2] - found[2]) * facing[2]
+            if high < over[k]:
+                shift = np.array(facing) * (over[k] - high)
+                some[k, i:] += shift * np.linspace(1, 0.6, some.shape[1] - i)[:, None]
+    strands[which] = some
+    return strands
+
+
 def _outside(strands, scale):
     """Keep hair out of the head: what would run through the skull lies on it instead."""
     centre, radii = np.array((0, 0.014, 1.656)) * scale, np.array((0.0765, 0.0955, 0.0935)) * scale
@@ -313,7 +400,14 @@ def _outside(strands, scale):
     return np.where(inside, centre + away / np.maximum(far, 1e-6) * radii, strands)
 
 
-def _hair_material(name, color, kind):
+def _covering(body, strands):
+    """How thick strands have to be for a coat that lets little skin through, however many there are. Real fur is finer and has a hundred times as many."""
+    areas = _surface(body)[2]
+    lengths = np.linalg.norm(np.diff(strands, axis=1), axis=2).sum()
+    return float(np.clip(1.5 * areas.sum() / max(lengths, 1e-9), 0.00006, 0.0012)) * body.matrix_world.median_scale
+
+
+def _hair_material(name, color, kind, attribute=""):
     material = bpy.data.materials.new(name)
     tree = material.node_tree
     shader = next(node for node in tree.nodes if node.type == 'BSDF_PRINCIPLED')
@@ -322,10 +416,36 @@ def _hair_material(name, color, kind):
     for element, by in zip(ramp.color_ramp.elements, (0.62, 1.45)):
         element.color = (*[min(v * by, 1.0) for v in color[:3]], 1.0)
     tree.links.new(info.outputs["Random"], ramp.inputs["Fac"])
-    tree.links.new(ramp.outputs["Color"], shader.inputs["Base Color"])
-    shader.inputs["Roughness"].default_value = 0.42 if kind != 'GRASS' else 0.6
+    if attribute:  # Every strand has the colour of the place it grows on.
+        for element, by in zip(ramp.color_ramp.elements, (0.55, 1.5)):
+            element.color = (by, by, by, 1.0)
+        own, mix = tree.nodes.new("ShaderNodeAttribute"), tree.nodes.new("ShaderNodeMix")
+        own.attribute_name, mix.data_type, mix.blend_type = attribute, 'RGBA', 'MULTIPLY'
+        mix.inputs[0].default_value = 1.0
+        tree.links.new(own.outputs["Color"], mix.inputs[6])
+        tree.links.new(ramp.outputs["Color"], mix.inputs[7])
+        tree.links.new(mix.outputs[2], shader.inputs["Base Color"])
+    else:
+        tree.links.new(ramp.outputs["Color"], shader.inputs["Base Color"])
+    shader.inputs["Roughness"].default_value = 0.6 if kind == 'GRASS' else 0.52 if attribute else 0.42
+    if attribute:
+        shader.inputs["Specular IOR Level"].default_value = 0.3
     shader.inputs["Anisotropic"].default_value = 0.6
     shader.inputs["Specular IOR Level"].default_value = 0.35
+    if kind != 'GRASS' and not attribute:
+        # In the finished picture light goes through hair and shines twice, once white and once in its colour. The quick view cannot do that.
+        seen = next(node for node in tree.nodes if node.type == 'OUTPUT_MATERIAL')
+        seen.target = 'EEVEE'
+        real, end = tree.nodes.new("ShaderNodeBsdfHairPrincipled"), tree.nodes.new("ShaderNodeOutputMaterial")
+        real.parametrization, end.target = 'COLOR', 'CYCLES'
+        for name, value in (("Roughness", 0.32), ("Radial Roughness", 0.38), ("Coat", 0.0), ("Random Roughness", 0.2), ("IOR", 1.45)):
+            if name in real.inputs:
+                real.inputs[name].default_value = value
+        deeper = tree.nodes.new("ShaderNodeHueSaturation")  # Light that wanders through many strands makes them paler than their colour.
+        deeper.inputs["Saturation"].default_value, deeper.inputs["Value"].default_value = 0.9, 0.68
+        tree.links.new(ramp.outputs["Color"], deeper.inputs["Color"])
+        tree.links.new(deeper.outputs[0], real.inputs["Color"])
+        tree.links.new(real.outputs[0], end.inputs["Surface"])
     material.diffuse_color = (*color[:3], 1.0)
     return material
 
@@ -348,12 +468,13 @@ def add_hair(args):
 
 def _hair_added(args, body, kind, name, old, random):
     from . import skeleton
-    rig = skeleton.of(body)
+    rig = skeleton.mover(body)
     if rig is not None and skeleton.body(rig) != body:
         rig = None
     keep = skeleton._at_rest(rig) if rig is not None else None  # It grows on the body as it stands, and goes along from there.
     try:
-        strands = _grown(body, kind, args, random).astype(np.float32)
+        known = {}
+        strands = _grown(body, kind, args, random, known).astype(np.float32)
     finally:
         if rig is not None:
             skeleton._put_back(rig, keep)
@@ -361,9 +482,15 @@ def _hair_added(args, body, kind, name, old, random):
     data = bpy.data.hair_curves.new(name)
     data.add_curves([steps] * count)
     data.points.foreach_set("position", strands.ravel())
-    thick = args.get("thickness", _HAIR[kind][2]) / max(body.matrix_world.median_scale, 1e-9) / 2
+    usual = _HAIR[kind][2] if "coat" not in known else _covering(body, strands)
+    given = args.get("thickness", usual)
+    if "coat" in known and given < usual * 0.85:  # Skin that shines through makes an animal of plastic.
+        given, note = usual, ", because thinner ones would let the skin through; more strands (count) can be thinner"
+    else:
+        note = ""
+    thick = given / max(body.matrix_world.median_scale, 1e-9) / 2
     taper = np.linspace(1, 0.25 if kind != 'STUBBLE' else 0.8, steps, dtype=np.float32) ** 0.8
-    each = random.uniform(0.8, 1.2, count).astype(np.float32)
+    each = random.uniform(0.8, 1.2, count).astype(np.float32) * np.asarray(known.get("fine", 1.0), np.float32)
     radius = data.attributes.new("radius", 'FLOAT', 'POINT')
     radius.data.foreach_set("value", (each[:, None] * taper[None] * thick).ravel())
     color = _color(args["color"]) if "color" in args else (0.045, 0.024, 0.012) if kind != 'GRASS' else (0.08, 0.2, 0.03)
@@ -372,11 +499,18 @@ def _hair_added(args, body, kind, name, old, random):
         bpy.data.objects.remove(old)
         if not before.users:
             bpy.data.hair_curves.remove(before)
-    data.materials.append(_hair_material(name, color, kind))
+    if "coat" in known and "color" not in args:
+        color = tuple(float(v) for v in known["coat"][:, :3].mean(axis=0))
+        shades = data.attributes.new(COAT, 'FLOAT_COLOR', 'CURVE')
+        shades.data.foreach_set("color", known["coat"].astype(np.float32).ravel())
+        data.materials.append(_hair_material(name, color, kind, COAT))
+    else:
+        data.materials.append(_hair_material(name, color, kind))
     hair = bpy.data.objects.new(name, data)
     hair.parent = body
     data.surface = body
     bpy.context.scene.collection.objects.link(hair)
+    bpy.context.scene.render.hair_type = 'STRIP'  # As thin as it is. The usual way draws no strand under one pixel, which makes stubble a beard.
     if rig is not None:
         keep = skeleton._at_rest(rig)
         try:
@@ -387,7 +521,7 @@ def _hair_added(args, body, kind, name, old, random):
     lengths = np.linalg.norm(np.diff(strands, axis=1), axis=2).sum(axis=1) * body.matrix_world.median_scale
     return "{:s} {:s}: {:d} single strands on {:s}, {:.3g} to {:.3g} m long, {:.2g} mm thick at the root. They move with it".format(
         "replaced" if old is not None else "added", one_line(hair.name), count, one_line(body.name), float(lengths.min()), float(lengths.max()),
-        args.get("thickness", _HAIR[kind][2]) * 1000)
+        given * 1000) + note + (", each part with its own length, colour and direction" if "coat" in known else "")
 
 
 # -----------------------------------------------------------------------------
@@ -515,6 +649,17 @@ def go_along(obj, there):
             nodes["Lips size"].inputs[1].default_value = [float(v) * scale * size for v in (_LIPS[0] * wide, _LIPS[1], _LIPS[2] * high)]
 
 
+def _lines(obj, known):
+    """The folds of a face, as many as its age has or as were asked for. Returns whether there are any."""
+    if not {"aratasi_landmarks", "aratasi_scale"} <= set(obj.keys()):
+        return False
+    if "wrinkles" not in known:
+        known["wrinkles"] = round(folds.usual(float(obj.get("aratasi_age", 30))), 2)
+    from . import likeness
+    shape, points = likeness.shape_of(obj), likeness._read(obj) / float(obj["aratasi_scale"])
+    return folds.lay(obj, min(max(known["wrinkles"], 0.0), 1.2), points if shape is None else shape.back(points)) > 1e-5
+
+
 def add_skin(args):
     """The tool ``add_skin``: give a mesh skin, or change the skin it has."""
     obj = find_mesh(args["name"])
@@ -523,6 +668,7 @@ def add_skin(args):
     for key in ("color", "pores", "wrinkles", "redness", "oiliness", "lips"):
         if key in args:
             known[key] = list(_color(args[key])) if key == "color" else float(args[key])
+    lines = _lines(obj, known)
     random = np.random.default_rng(int(args.get("seed", 1)))
     fresh = _placed(obj, args.get("marks") or (), random)
     known["marks"] = ([] if args.get("clear_marks") else known["marks"]) + fresh
@@ -579,15 +725,50 @@ def add_skin(args):
     link(bent.outputs[0], pores.inputs["Vector"])
     link(bent.outputs[0], net.inputs["Vector"])
     pit = new("MapRange", in_From_Min=0.0, in_From_Max=0.42, in_To_Min=-0.00009 * known.get("pores", 0.5) * 2, in_To_Max=0.0)
-    line = new("MapRange", in_From_Min=0.0, in_From_Max=0.16, in_To_Min=-0.00006 * known.get("wrinkles", 0.2) * 2, in_To_Max=0.0)
+    line = new("MapRange", in_From_Min=0.0, in_From_Max=0.16, in_To_Min=-0.00012 * min(known.get("wrinkles", 0.2), 0.3 + 0.12 * known.get("wrinkles", 0.2)), in_To_Max=0.0)
     link(pores.outputs["Distance"], pit.inputs["Value"])
     link(net.outputs["Distance"], line.inputs["Value"])
     both = new("Math", operation='ADD')
     link(pit.outputs[0], both.inputs[0])
     link(line.outputs[0], both.inputs[1])
     relief = both.outputs[0]
+    if lines:
+        height, crease = folds.relief(new, link, where)
+        deeper = new("Math", operation='ADD')
+        link(relief, deeper.inputs[0])
+        link(height, deeper.inputs[1])
+        relief = deeper.outputs[0]
+        # At the bottom of a fold less light arrives and the skin is redder.
+        dark, share = new("Mix", data_type='RGBA', blend_type='MULTIPLY'), new("Math", operation='MULTIPLY')
+        dark.inputs[7].default_value = (0.72, 0.56, 0.52, 1)
+        share.inputs[1].default_value = 0.6
+        link(crease, share.inputs[0])
+        link(share.outputs[0], dark.inputs[0])
+        link(tint, dark.inputs[6])
+        tint = dark.outputs[2]
     marks, scale = _marks(obj)
-    if marks is not None and known.get("lips", 0.55) > 0:
+    red_lips = min(known.get("lips", 0.55), 1.0)
+    if red_lips > 0 and human.LIPS in obj.data.attributes:
+        there, much = new("Attribute", attribute_name=human.LIPS), new("Math", operation='MULTIPLY')
+        much.inputs[1].default_value = red_lips
+        link(there.outputs["Fac"], much.inputs[0])
+        lips = new("Mix", data_type='RGBA')
+        lips.inputs[7].default_value = (min(color[0] * 0.92, 1), color[1] * 0.42, color[2] * 0.47, 1)
+        link(much.outputs[0], lips.inputs[0])
+        link(tint, lips.inputs[6])
+        tint = lips.outputs[2]
+        # Lips have no pores, but fine furrows from the inside to the outside.
+        across, furrows, deep = new("VectorMath", operation='MULTIPLY'), new("TexNoise", in_Detail=2.0, in_Scale=1.0), new("MapRange", in_From_Min=0.3, in_From_Max=0.6, in_To_Min=-0.00016, in_To_Max=0.0)
+        across.inputs[1].default_value = (1100.0, 260.0, 130.0)
+        link(where, across.inputs[0])
+        link(across.outputs[0], furrows.inputs["Vector"])
+        link(furrows.outputs[0], deep.inputs["Value"])
+        smooth = new("Mix", data_type='FLOAT')
+        link(there.outputs["Fac"], smooth.inputs[0])
+        link(relief, smooth.inputs[2])
+        link(deep.outputs[0], smooth.inputs[3])
+        relief = smooth.outputs[0]
+    elif red_lips > 0 and marks is not None:
         # A flattened ball round the mouth, whose edge follows the lips.
         middle = marks["mouth"] * size
         moved, shaped, away = new("VectorMath", operation='SUBTRACT'), new("VectorMath", operation='DIVIDE'), new("VectorMath", operation='LENGTH')
@@ -596,7 +777,7 @@ def add_skin(args):
         wide, high = likeness.lips(obj)
         moved.inputs[1].default_value = [float(v) for v in middle + np.array((0, 0.004, -0.0003)) * scale * size]
         shaped.inputs[1].default_value = [float(v) * scale * size for v in (_LIPS[0] * wide, _LIPS[1], _LIPS[2] * high)]
-        edge = new("MapRange", interpolation_type='SMOOTHSTEP', in_From_Min=1.04, in_From_Max=0.8, in_To_Min=0.0, in_To_Max=min(known.get("lips", 0.55), 1.0))
+        edge = new("MapRange", interpolation_type='SMOOTHSTEP', in_From_Min=1.04, in_From_Max=0.8, in_To_Min=0.0, in_To_Max=red_lips)
         lips = new("Mix", data_type='RGBA')
         lips.inputs[7].default_value = (min(color[0] * 0.92, 1), color[1] * 0.42, color[2] * 0.47, 1)
         link(where, moved.inputs[0])
@@ -638,6 +819,10 @@ def add_skin(args):
         from . import wet
         wet.again(obj)
     text = "{:s} has skin: pores about 1 mm apart, fine lines, redness in patches".format(one_line(obj.name))
+    if lines:
+        text += ", and the folds of a face at wrinkles {:.2g}".format(known["wrinkles"])
+        if "wrinkles" not in args and "aratasi_age" in obj:
+            text += ", as at the age of {:d}".format(int(obj["aratasi_age"]))
     if known["marks"]:
         text += ", and {:d} marks".format(len(known["marks"]))
     for kind, at, width in fresh[:12]:

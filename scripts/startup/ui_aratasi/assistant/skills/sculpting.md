@@ -2,12 +2,13 @@ title: Sculpting
 for: organic forms such as faces, animals, bodies, rocks and cloth folds
 stage: SCULPT
 words: sculpt, clay, face, head, creature, animal, monster, statue, rock, stone, organic, nose, body, muscle, wrinkle, bust, dragon
+tools: sculpt, form_body
 ---
 From large to small. Do not add detail before the big form reads well from the side.
 
-1. Block out with spheres: for a head, one for the skull (about 0.18 wide, 0.23 high, 0.22 deep), one smaller for the jaw,
-   lower and to the front. Join them with object.join.
-2. Make one skin of it: give the first sculpt call detail, about 1/60 of the height. Points are then that far apart everywhere.
+1. Block out with form_body: paths and eggs that melt into one even skin at once, with every mass where it belongs. A bust: skull egg 0.15 by 0.19 by 0.22,
+   jaw, neck, shoulders, then nose, brow, cheeks. Correct single forms until the outline is right from all sides.
+2. For finer strokes give the first sculpt call detail, about 1/100 of the height. Points are then that far apart everywhere.
 3. Big forms with Grab and a large radius (a quarter of the head). Use symmetry X for faces and bodies.
 4. Middle forms with Clay Strips or Draw at strength 0.3 to 0.5: brow, cheeks, nose, lips. Hollow with the direction
    turned round: eye sockets, below the cheekbones.

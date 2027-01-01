@@ -86,7 +86,10 @@ def whole():
     if os.path.exists(output):
         os.remove(output)
     settings = scene.render.filepath, scene.render.engine, scene.render.image_settings.file_format
+    bpy.data.objects["Cube"]["aratasi_credit"] = "A test cube by A Maker (CC BY 4.0)"  # As a thing from the library has.
     folder = film_job.create(bpy.context, output, width=SIDE, height=SIDE)
+    check("who has to be named goes with the film", film_job.read(folder)["credits"] == ["A test cube by A Maker (CC BY 4.0)"],
+          film_job.read(folder).get("credits"))
     check("the folder holds a copy of the project", os.path.isfile(os.path.join(folder, film_job.SCENE)))
     check("the open project is as it was", bpy.data.filepath == path and
           (scene.render.filepath, scene.render.engine, scene.render.image_settings.file_format) == settings)

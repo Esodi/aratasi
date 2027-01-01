@@ -375,6 +375,12 @@ def _wanted(name, args, before, new):
         thing = args.get("name") or "Person"
         want(thing, "height", float(args.get("height", 1.75 if args["kind"] == 'MAN' else 1.63)), lambda: _obj(thing).dimensions.z)
         place(thing, args.get("location", (0, 0, 0)))
+    elif name == "form_body":
+        thing = args.get("name") or args.get("like", "Body").replace("_", " ").capitalize()
+        if "height" in args and not args.get("like") and bpy.context.scene.objects.get(thing) is None:
+            want(thing, "height", float(args["height"]), lambda: _obj(thing).dimensions.z, near=float(args["height"]) * 0.03)
+        elif bpy.context.scene.objects.get(thing) is None:
+            want(thing, "was made", True, lambda: bpy.context.scene.objects.get(thing) is not None)
     elif name == "add_hair":
         thing = "{:s} {:s}".format(args["name"], args["kind"].lower())
         if "count" in args:
@@ -630,14 +636,25 @@ def _wanted_end(name, args):
 
     def at_last(axis):
         obj = _obj(thing)
-        rig = skeleton.of(obj)
+        rig = skeleton.mover(obj)
         frame = acting.last_frame(rig) if rig is not None and name == "act" else motion.pose_frames(obj)[-1]
         # The place of a figure is between its feet, and that is below its hips.
-        return _at_frame(thing, frame, (lambda _o: (rig.matrix_world @ rig.pose.bones["hips"].head)[axis]) if rig is not None and name == "act" else
+        return _at_frame(thing, frame, (lambda _o: _middle_of(rig)[axis]) if rig is not None and name == "act" else
                          (lambda o: o.matrix_world.translation[axis]))
     axes = 3 if name == "travel" and args.get("ground") is False else 2
     near = 0.12 if name == "act" else None
     return [Expected(thing, "{:s} at the end".format("xyz"[i]), float(ways[0][i]), lambda i=i: at_last(i), near=near) for i in range(axes)]
+
+
+def _middle_of(rig):
+    """Where a figure stands: a person between the feet, an animal between its fore and hind legs."""
+    if skeleton.BEAST in rig:
+        front, back = (rig.pose.bones[name].head for name in ("neck bone", "pelvis bone"))
+        from . import beasts
+        beast = beasts.Beast(rig)
+        ahead = (front - back).xy.normalized()  # At rest its middle is where its forms have y 0.
+        return rig.matrix_world @ Vector((*(back.xy + ahead * beast.back), 0))
+    return rig.matrix_world @ rig.pose.bones["hips"].head
 
 
 def _wanted_movement(args, before):
@@ -669,10 +686,10 @@ def _wanted_movement(args, before):
 
 # Steps that are about the things they name and no others. The rest may rightly change whatever they like.
 _ABOUT_ONE = {"repeat", "add_object", "create_mesh", "create_surface", "update_object", "place", "add_modifier", "delete_objects", "set_material", "use_textures", "weather", "add_label", "bake_textures",
-              "add_light", "animate", "move_vertices", "sculpt", "follow_model", "name_part", "set_render"}
+              "add_light", "animate", "move_vertices", "edit_part", "sculpt", "follow_model", "name_part", "set_render"}
 MAKES = {"add_object", "create_mesh", "create_surface"}
 # Steps whose whole point is a change that can be measured.
-_MUST_CHANGE = {"move_vertices"}
+_MUST_CHANGE = {"move_vertices", "edit_part"}
 
 
 class Watch:

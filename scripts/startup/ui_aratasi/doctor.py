@@ -19,6 +19,7 @@ from . import hardware, lighting, state
 
 _TRIANGLE_LIMITS = {"LIGHT": 600_000, "BALANCED": 3_000_000, "STRONG": 12_000_000}
 _SLOW_SAMPLES = 1500
+MEMORY_NEEDED = 1.5 * 2 ** 30
 
 # The latest result, shown by the health bar.
 issues = []
@@ -148,6 +149,14 @@ def _check_texture_memory(scene, _objects):
     )
 
 
+def _check_memory(scene, _objects):
+    """A picture is worked out beside everything that is open. If the memory ends in the middle of it, aratasi closes."""
+    left = hardware.bytes_left()
+    if left > MEMORY_NEEDED or scene.render.use_simplify and scene.cycles.texture_limit_render in {'128', '256', '512', '1024'}:
+        return None
+    return Issue("memory", "Only {:.1f} GB of memory are left. Save, and close other programs before you make a picture".format(left / 2 ** 30), "Need less")
+
+
 def estimate_triangles(objects, *, level_cap=None):
     """Triangles shown in the view, and the objects ordered by how many they add."""
     total = 0
@@ -253,6 +262,7 @@ _CHECKS = (
     _check_light_inside,
     _check_gpu,
     _check_texture_memory,
+    _check_memory,
     _check_samples,
     _check_heavy,
 )
@@ -294,6 +304,10 @@ def fix(context, key):
     if key == "textures":
         scene.cycles.texture_limit_render = '2048'
         return "Pictures are limited to 2048 pixels while rendering"
+    if key == "memory":
+        scene.render.use_simplify = True
+        scene.cycles.texture_limit_render = '1024'
+        return "Pictures are limited to 1024 pixels while rendering. Closing other programs helps more"
     if key == "heavy":
         scene.render.use_simplify = True
         scene.render.simplify_subdivision = 1

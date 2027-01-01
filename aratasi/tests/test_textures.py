@@ -200,6 +200,23 @@ def turned():
         check("snow lies on top of a thing that is {:s}".format(name.lower()), share[above, 0].mean() > 0.5 and share[below, 0].mean() < 0.02, (share[above, 0].mean(), share[below, 0].mean()))
 
 
+def in_a_full_scene():
+    """What else is there has no say in how a thing ages, and stays as it is."""
+    fresh()
+    cube("Alone")
+    alone = run("weather", names=["Alone"], kind="WORN", amount=20)
+    fresh()
+    cube("Alone")
+    for i in range(40):
+        cube("Other {:d}".format(i), 1.0, (1.02 * (i % 8 - 4 or 9), 1.02 * (i // 8 - 2), 0))
+    bpy.data.objects["Other 3"].hide_render = True
+    world = bpy.context.scene.world
+    among = run("weather", names=["Alone"], kind="WORN", amount=20)
+    check("a thing among many ages as it does alone", among.split("MEASURED")[0] == alone.split("MEASURED")[0], (alone[:200], among[:200]))
+    check("and the others are seen as before", [o.name for o in bpy.context.scene.objects if o.hide_render] == ["Other 3"] and bpy.context.scene.world == world,
+          [o.name for o in bpy.context.scene.objects if o.hide_render])
+
+
 def together():
     """Layers on each other, things that share, another material, another shape, and a film."""
     from ui_aratasi.assistant import aging
@@ -566,7 +583,7 @@ def people():
     check("a curve is refused with a way out", "object.convert" in run("weather", names=["Ring"], kind="RUST", _fails=True))
 
 
-for part in (ago, turned, together, pictures, stickers, finished, people):
+for part in (ago, turned, in_a_full_scene, together, pictures, stickers, finished, people):
     if part.__name__ in os.environ.get("PARTS", part.__name__).split():
         common.section(part)
 common.finish()

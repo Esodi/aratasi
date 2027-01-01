@@ -5,6 +5,7 @@
 """Figures, hair, skin, and the trades that look at finished work. No window needed."""
 
 import json
+import math
 import os
 import sys
 import time
@@ -13,11 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 import common
 from common import check
 from ui_aratasi import desk, state
-from ui_aratasi.assistant import agent, details, experts, person, providers, skills, tools, verify
+from ui_aratasi.assistant import agent, details, experts, face, folds, human, likeness, person, providers, skills, tools, verify
 
 
 def empty():
@@ -74,6 +76,20 @@ def figures():
     check("adults only", failed and "adult" in text, text)
 
 
+def mannequin():
+    """The body is that of a dress maker's dummy, for every build and age."""
+    kept = human.pack()
+    bust, most = kept.of(("breast",))[:, 0], []
+    for kind, build, age in (('WOMAN', 'AVERAGE', 20), ('WOMAN', 'AVERAGE', 45), ('WOMAN', list(human.BUILDS)[-1], 30), ('MAN', 'AVERAGE', 30), ('MAN', list(human.BUILDS)[-1], 50)):
+        points = human.person(kind, build, age, 'MIXED', 1)[0]
+        for side in (1, -1):
+            mine = np.flatnonzero((bust > 0.4) & (points[:, 0] * side > 0.02))
+            _near, flat, high, _up = human._beside(points, points[mine[points[mine, 1].argmin()]])
+            far = np.linalg.norm(flat, axis=1)
+            most.append(float(np.abs(high - human._curve(flat, high, far > 0.02))[far < 0.018].max()))
+    check("nothing stands out at the chest", max(most) < 0.003 and np.median(most) < 0.001, [round(v * 1000, 2) for v in most])
+
+
 def hair():
     empty()
     run("add_person", kind='MAN', name="Omar", location=[1, 0, 0])
@@ -88,7 +104,9 @@ def hair():
     widths = np.empty(len(bpy.data.objects["Omar scalp"].data.points), dtype=np.float32)
     bpy.data.objects["Omar scalp"].data.attributes["radius"].data.foreach_get("value", widths)
     check("as thin as real hair", 0.00002 < widths.max() < 0.00006, float(widths.max()))
-    for kind, low, high in (('EYEBROWS', 1.65, 1.68), ('LASHES', 1.62, 1.665), ('STUBBLE', 1.5, 1.66), ('BEARD', 1.5, 1.66)):
+    marks = {key: list(value) for key, value in bpy.data.objects["Omar"][person.LANDMARKS].items()}
+    eye, chin = marks["eye"][2], marks["chin"][2]
+    for kind, low, high in (('EYEBROWS', eye + 0.008, eye + 0.04), ('LASHES', eye - 0.022, eye + 0.024), ('STUBBLE', chin - 0.045, eye + 0.02), ('BEARD', chin - 0.045, eye + 0.02)):
         text, failed = run("add_hair", name="Omar", kind=kind)
         root = strands("Omar " + kind.lower())[:, 0] if not failed else np.zeros((1, 3))
         check("{:s} in their place".format(kind.lower()), not failed and root[:, 2].min() > low and root[:, 2].max() < high and
@@ -163,8 +181,9 @@ def work(request, *turns, sees=False):
 
 
 def trades():
+    state.data["assistant_style"] = 'REALISTIC'
     names = [key for key, _name, _task in experts.for_request("make a realistic portrait of an old man", made=True)]
-    check("a portrait calls for several trades", names == ["anatomist", "skin", "hair", "maker"], names)
+    check("a portrait calls for several trades", names == ["anatomist", "skin", "hair", "maker", "judge"], names)
     check("a box for none", not experts.for_request("add a box", made=True))
     check("nor a small change", not experts.for_request("make the man 2 cm taller", made=False))
     chosen = [s.key for s in skills.choose("make a man with a beard", "MODEL")]
@@ -177,8 +196,9 @@ def trades():
         [("add_hair", {"name": "Omar", "kind": 'SCALP', "count": 8000}), ("add_hair", {"name": "Omar", "kind": 'EYEBROWS'}), ("add_skin", {"name": "Omar"})],
         "A man.", "ALL RIGHT", "ALL RIGHT", [("add_skin", {"name": "Omar", "marks": [{"kind": 'PIMPLE', "at": [0, -0.095, 1.535]}]})], "With a pimple now.", sees=True)
     print("     a man, looked at by three trades: {:.1f} s".format(time.monotonic() - began))
-    check("each looks once", [line for line in said if line.startswith("Looking at it again")] == [
-        "Looking at it again as an anatomist", "Looking at it again as a skin artist", "Looking at it again as a hair artist"], said)
+    check("each looks once, and last somebody who has never seen it", [line for line in said if line.startswith("Looking at it again")] == [
+        "Looking at it again as an anatomist", "Looking at it again as a skin artist", "Looking at it again as a hair artist",
+        "Looking at it again as somebody who has never seen it"], said)
     check("with the planned details before it", any("Omar: a pimple on the chin" in text for text in session.provider.heard))
     check("a figure with eyes and hair raises no false alarm", said[-1].startswith("Checked: nothing found wrong"), said[-3:])
     session, said = work("make a man", [("add_person", {"kind": 'MAN', "name": "Ben"})], "A man.", [("add_skin", {"name": "Ben"})], "With skin now.", sees=False)
@@ -204,6 +224,94 @@ def _quick():
     return took < 3
 
 
-for part in (figures, hair, skin, trades):
+def persons():
+    """Every person is another one, of the age and origin that was asked for."""
+    empty()
+
+    def made(name, **more):
+        text, failed = run("add_person", name=name, height=1.75, **{"kind": 'WOMAN', **more})
+        check("{:s} is made".format(name), not failed, text[:300])
+        obj = bpy.data.objects[name]
+        found = np.empty(len(obj.data.vertices) * 3, np.float32)
+        obj.data.vertices.foreach_get("co", found)
+        return obj, found.reshape(-1, 3)
+
+    def off(a, b):  # Of the face only, in millimetres.
+        face = (a[:, 2] > 1.5) & (a[:, 1] < 0)
+        return float(np.linalg.norm(a[face] - b[face], axis=1).mean() * 1000)
+    began = time.monotonic()
+    one, first = made("One", face=11)
+    took = time.monotonic() - began
+    check("quickly", took < 8, took)
+    _two, second = made("Two", face=12, location=[2, 0, 0])
+    _same, same = made("Same", face=11, location=[4, 0, 0])
+    check("another number is another face", off(first, second) > 1.2, off(first, second))
+    check("the same number is the same face", off(first, same) < 1e-3, off(first, same))
+    left, right = first[(first[:, 0] > 0.01) & (first[:, 2] > 1.5)], first[(first[:, 0] < -0.01) & (first[:, 2] > 1.5)]
+    uneven = abs(float(left[:, 0].mean() + right[:, 0].mean())) * 1000
+    check("the two sides of a face are a little different", 0.005 < uneven < 1.5, uneven)
+    _old, old = made("Old", face=11, age=85, location=[6, 0, 0])
+    check("age changes the face", off(first, old) > 1.5, off(first, old))
+    _asian, asian = made("Asian", face=11, origin='EAST_ASIAN', location=[8, 0, 0])
+    _african, african = made("African", face=11, origin='AFRICAN', location=[10, 0, 0])
+    check("and so does origin", off(asian, african) > 1.5, off(asian, african))
+    sizes = {}
+    for build in ('SLIM', 'HEAVY', 'MUSCULAR'):
+        obj, points = made(build.title(), build=build, kind='MAN', face=5, location=[12, 0, 0])
+        belly = points[(np.abs(points[:, 2] - 1.08) < 0.02) & (np.abs(points[:, 0]) < 0.25)]
+        sizes[build] = float(np.ptp(belly[:, 1]))
+        marks = {key: np.array(list(value)) for key, value in obj[person.LANDMARKS].items()}
+        inner = points[(points[:, 2] > 0.3) & (points[:, 2] < 0.6) & (points[:, 0] > 0)][:, 0].min()
+        check("{:s}: the legs do not run into each other, and the hips are inside".format(build.lower()), inner > 0.001 and 0.07 < marks["hip"][0] < 0.16, (inner, marks["hip"]))
+    check("a heavy person is thicker than a slim one", sizes['HEAVY'] > sizes['SLIM'] * 1.2, sizes)
+    for age in (12, 130):
+        text, failed = run("add_person", name="No", kind='MAN', age=age)
+        check("nobody of {:d}".format(age), failed and "18" in text and bpy.data.objects.get("No") is None, text)
+    for name in ("One", "Old", "Asian", "African"):
+        obj = bpy.data.objects[name]
+        opened = []
+        for side in (1, -1):
+            eye, ball = likeness.eye(obj, side)
+            angles = np.radians(np.arange(48, -49, -1.0))
+            across = np.linspace(-0.85, 0.85, 35) * ball
+            tree = face._Skin(obj.data).near(eye, 0.05)
+            ways = [Vector((0, -math.cos(a), math.sin(a))) for a in angles]
+            seen = np.array([[tree.ray_cast(eye + Vector((x, 0, 0)) + way * (math.sqrt(ball * ball - x * x) + ball * 0.004), way, 0.04)[0] is None for way in ways] for x in across])
+            opened.append(float(np.degrees(np.ptp(angles[seen[17]]))) if seen[17].any() else 0.0)
+            holes = sum(int((np.diff(np.flatnonzero(row)) > 1).any()) for row in seen)
+            check("{:s}: the ball of the eye shows only between the lids".format(name), holes == 0, holes)
+        check("{:s}: both eyes are open".format(name), all(18 < v < 70 for v in opened) and abs(opened[0] - opened[1]) < 12, opened)
+    # The lines of a face come with its age, end before others begin, and there are none on the body.
+    deepest = {}
+    for name in ("One", "Old"):
+        obj = bpy.data.objects[name]
+        text, failed = run("add_skin", name=name, color="#B98A6E")
+        check("{:s}: its skin says how many folds it has".format(name), not failed and "folds" in text and "as at the age of" in text, text)
+        lines = np.empty(len(obj.data.vertices) * 3, np.float32)
+        obj.data.attributes[folds.NAME].data.foreach_get("vector", lines)
+        lines, points = lines.reshape(-1, 3), np.array([v.co for v in obj.data.vertices])
+        deepest[name] = float(np.quantile(lines[lines[:, 1] > 1e-5, 1], 0.9))
+        check("{:s}: the body has no lines of a face".format(name), lines[points[:, 2] < 1.3, 1].max() == 0 and lines[:, 1].max() < 0.0015, lines[:, 1].max())
+        red = np.empty(len(points), np.float32)
+        obj.data.attributes[human.LIPS].data.foreach_get("value", red)
+        lips = points[red > 0.6]
+        check("{:s}: the red of the lips is as large as lips are".format(name), 0.034 < np.ptp(lips[:, 0]) < 0.062 and 0.010 < np.ptp(lips[:, 2]) < 0.032, np.ptp(lips, axis=0))
+    check("somebody of 85 has much deeper lines than somebody young", deepest["Old"] > 2.5 * deepest["One"], deepest)
+    text, failed = run("add_skin", name="Old", wrinkles=0)
+    lines = np.empty(len(bpy.data.objects["Old"].data.vertices) * 3, np.float32)
+    bpy.data.objects["Old"].data.attributes[folds.NAME].data.foreach_get("vector", lines)
+    check("without wrinkles, no lines", not failed and "folds" not in text and lines.reshape(-1, 3)[:, 1].max() < 1e-5, text)
+    # Another face, and back to the one it was born with.
+    text, failed = run("shape_face", name="One", kind='CHANGE', change=[{"part": 'NOSE_WIDTH', "by": 5}])
+    check("its nose can be made wider", not failed and "nose wide" in text, text[:300])
+    text, failed = run("shape_face", name="One", kind='AS_MADE')
+    now = np.empty(len(one.data.vertices) * 3, np.float32)
+    one.data.vertices.foreach_get("co", now)
+    check("as made is the face it was born with, not that of everybody", not failed and np.abs(now.reshape(-1, 3) - first).max() < 2e-5, (text[:200], float(np.abs(now.reshape(-1, 3) - first).max())))
+    text, failed = run("shape_face", name="One", kind='AS_MADE')
+    check("once is enough", failed and "as it was made" in text, text)
+
+
+for part in (figures, mannequin, hair, skin, trades, persons):
     common.section(part)
 common.finish()

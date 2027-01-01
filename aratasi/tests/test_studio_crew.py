@@ -22,8 +22,9 @@ class Slow:
     """A model that takes its time over each turn."""
     sees_images = False
 
-    def __init__(self, *turns, pause=0.35):
+    def __init__(self, *turns, pause=0.35, after=None):
         self.turns, self.pause, self.heard, self.results = list(turns), pause, [], []
+        self.after, self.taken = after or {}, 0  # Turn number: what has to be so before it is given.
 
     def add_user(self, text):
         self.heard.append(text)
@@ -34,6 +35,10 @@ class Slow:
     def step(self):
         from ui_aratasi.assistant import providers
         time.sleep(self.pause)
+        latest = time.time() + 15
+        while self.taken in self.after and not self.after[self.taken]() and time.time() < latest:
+            time.sleep(0.02)
+        self.taken += 1
         turn = self.turns.pop(0) if self.turns else "ALL RIGHT"
         if isinstance(turn, str):
             return providers.Reply(turn)
@@ -52,9 +57,12 @@ def steps():
     yield from until(lambda: shell.place() == 'SCENE' or has("talk.prompt"), 5)
     models = {
         "chair": Slow(box("Chair", 0), ("select_mesh", {"name": "Chair", "facing": "+Z"}), ("move_vertices", {"name": "Chair", "by": [0, 0, 0.5]}),
-                      ("update_object", {"name": "Lamp", "move_by": [0, 3, 0]}), ("undo", {"steps": 1}), "The chair is ready."),
+                      ("update_object", {"name": "Lamp", "move_by": [0, 3, 0]}), ("undo", {"steps": 1}), "The chair is ready.",
+                      # The lamp is touched while the other works on it. The chair is ready first, with its parts still open.
+                      after={3: lambda: len(models["lamp"].results) > 0, 4: lambda: len(models["lamp"].results) > 3}),
         "lamp": Slow(box("Lamp", 3), ("sculpt", {"name": "Lamp", "brush": "Draw", "strokes": [[[3, -0.5, 0.5], [3, -0.5, 0.7]]], "radius": 0.2}),
-                     ("update_object", {"name": "Lamp", "move_by": [0, 1, 0]}), ("animate", {"name": "Lamp", "motion": "SPIN"}), "The lamp is ready."),
+                     ("update_object", {"name": "Lamp", "move_by": [0, 1, 0]}), ("animate", {"name": "Lamp", "motion": "SPIN"}), "The lamp is ready.",
+                     after={4: lambda: not first.busy}),
         "third": Slow("Hello.")}
     order = iter(models.values())
     assistant.problem_before_sending = lambda choice=None: ""
@@ -97,6 +105,7 @@ def steps():
     check("each finished its work", chair is not None and lamp is not None and abs(chair.dimensions.z - 1.5) < 1e-3 and
           lamp.animation_data is not None, (first.log[-4:], second.log[-4:]))
     held = [t for t in models["chair"].results if "being worked on by the other assistant" in t]
+    check("what each opened is closed, though the other worked in between", bpy.context.mode == 'OBJECT', bpy.context.mode)
     check("one did not touch the other's thing", len(held) == 1 and "Make a lamp" in held[0], models["chair"].results)
     check("undo takes back nothing of the other's", abs(lamp.location.y - 1) < 1e-3 or not second.desk.busy and lamp.location.y > 0.9, lamp.location.y)
     check("neither was blamed for the other", first.log[-1][1].startswith("Checked") and "Lamp" not in first.log[-1][1] and

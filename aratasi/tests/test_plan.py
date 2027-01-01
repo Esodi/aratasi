@@ -306,6 +306,34 @@ def two_at_once():
     check("each keeps its own plan", first.desk.plan is None and first.desk is not second.desk)
 
 
-for part in (planning, held_to_the_plan, places_worked_out, a_second_try, on_the_side, said_loosely, numbered, removed_and_made_again, another_name, cut_with_a_part, planned_where_it_begins, turned_things, two_at_once):
+def closed_behind_them():
+    """What one opened for its work is closed when it is done, also if the other changed something in between and still works."""
+    empty()
+    state.data.update(assistant_check=False, assistant_ask_first=False)
+    turns = ([[box("Box", [1, 1, 1], [0, 0, 0.5])], [("select_mesh", {"name": "Box", "facing": "+Z"})], "Done."],
+             [[box("Ball", [0.5, 0.5, 0.5], [3, 0, 0.25])], [("update_object", {"name": "Ball", "move_by": [0, 1, 0]})], [("get_scene", {})], "Done."])
+    first, second = (agent.Session(Scripted(*each)) for each in turns)
+    first.ask("make a box")
+    second.ask("make a ball")
+
+    def on(session, ready):
+        began = time.monotonic()
+        while not ready() and time.monotonic() - began < 10:
+            session.tick()
+            time.sleep(0.002)
+
+    on(second, lambda: len(second.provider.results) == 1)
+    on(first, lambda: len(first.provider.results) == 2)
+    opened = bpy.context.mode
+    on(second, lambda: len(second.provider.results) == 2)
+    on(first, lambda: not first.busy)
+    state.data["assistant_check"] = True
+    check("closed although the other worked in between", opened == 'EDIT_MESH' and bpy.context.mode == 'OBJECT' and second.busy and
+          bpy.data.objects["Box"].mode == 'OBJECT', (opened, bpy.context.mode, second.busy))
+    on(second, lambda: not second.busy)
+    check("and stays closed", bpy.context.mode == 'OBJECT' and abs(bpy.data.objects["Ball"].location.y - 1) < 1e-4, bpy.context.mode)
+
+
+for part in (planning, held_to_the_plan, places_worked_out, a_second_try, on_the_side, said_loosely, numbered, removed_and_made_again, another_name, cut_with_a_part, planned_where_it_begins, turned_things, two_at_once, closed_behind_them):
     common.section(part)
 common.finish()

@@ -14,7 +14,8 @@ from bpy.app.handlers import persistent
 from mathutils import Vector
 
 from .. import hardware, hooks, lighting, materials, quality, state
-from . import canvas, film, film_job, parts, shell, thumbs, ui, work
+from ..assistant import library, paper
+from . import canvas, film, film_job, paint, parts, shell, thumbs, ui, work
 from .ui import io
 
 SHAPES = (
@@ -23,7 +24,7 @@ SHAPES = (
 
 # What the render thread reports, and what the canvas shows of it.
 _job = {"kind": "", "started": 0.0, "progress": 0.0, "ended": "", "result": None, "sketch": None, "path": "",
-        "note": "", "seconds": 0.0,
+        "note": "", "seconds": 0.0, "credits": [],
         # Of a film, which a second aratasi makes: it, its folder, and the pictures there were when it was started.
         "worker": None, "folder": "", "had": 0, "made": (0, 0), "retries": 0, "left": 0.0, "first": None, "stopped": "",
         "shown": (0.0, 0)}
@@ -101,10 +102,10 @@ def backdrop_of(scene):
 
 def toggle_backdrop(context):
     found = backdrop_of(context.scene)
-    if found is not None:
-        bpy.data.objects.remove(found)
-    else:
+    if found is None:
         add_backdrop(context)
+    elif not paper.clear(context.scene):
+        bpy.data.objects.remove(found)
     ui.undo_step("Backdrop")
 
 
@@ -296,7 +297,7 @@ def _make(folder, *, show=True):
         return
     _job.update(kind='FILM', worker=worker, folder=folder, path=job["output"], started=time.monotonic(),
                 progress=0.95 * made / max(total, 1), ended="", note="", had=made, made=(made, total), left=0.0, first=None, stopped="",
-                shown=(0.0, made))
+                shown=(0.0, made), credits=job.get("credits") or [])
     if show:
         io.open = "picture"
         ui.gone("picture.shown")
@@ -501,6 +502,7 @@ def _finish():
             io.close()
         work.say("Stopped. Nothing was saved.")
         return
+    _job["credits"] = library.credits()
     result = bpy.data.images.get("Render Result")
     path = os.path.join(bpy.app.tempdir, "aratasi_picture_{:d}.png".format(int(time.time())))
     output = scene.render.image_settings
@@ -545,12 +547,13 @@ def sheet(drawn):
     shown = _job["sketch"] if working or film else _job["result"]
     if shown is None:
         shown = _job["sketch"]
-    room_w, room_h = p.width * 0.8, p.height - 190 * s
+    credit = 34 * s if _job["credits"] and not working else 0
+    room_w, room_h = p.width * 0.8, p.height - 190 * s - credit
     ratio = shown[1] / shown[2] if shown else 16 / 9
     w = min(room_w, room_h * ratio)
     h = w / ratio
     border = 14 * s
-    x, y = (p.width - w) / 2, (p.height - h) / 2 + 34 * s
+    x, y = (p.width - w) / 2, (p.height - h) / 2 + 34 * s + credit / 2
     # Paper with a wider lower edge, like a print.
     p.sheet(x - border, y - border * 1.0, w + 2 * border, h + 2 * border, 6 * s)
     drawn.block("print", x - border, y - border, w + 2 * border, h + 2 * border)
@@ -611,6 +614,13 @@ def sheet(drawn):
     note = _job["note"] or ("Film saved as {:s}".format(_job["path"]) if film else "{:d} by {:d}, took {:.0f} s".format(
         shown[1], shown[2], _job["seconds"]) if shown else "")
     p.text(p.width / 2, line - 24 * s, note, 12.5, "quiet", align='CENTER', width=p.width * 0.8)
+    if credit:
+        words = "Name with it: " + "; ".join(_job["credits"])
+        wide = min(paint.text_width(words, 12.5 * s), p.width * 0.8 - 84 * s)
+        left = p.width / 2 - (wide + 84 * s) / 2
+        p.text(left, line - 52 * s, words, 12.5, "ink", width=wide)
+        drawn.button("picture.credits", left + wide + 12 * s, line - 60 * s, 72 * s, 26 * s, "Copy", _copy_credits, size=12.5,
+                     tip="Something in this scene is free under the condition that its maker is named wherever the work is shown")
 
 
 def _small(drawn):
@@ -625,6 +635,11 @@ def _small(drawn):
     p.text(x + 42 * s, y + 20 * s, "Making the film" if _job["kind"] == 'FILM' else "Taking the picture", 12.5, "ink")
     p.rect(x + 42 * s, y + 10 * s, w - 58 * s, 4 * s, "line", 2 * s)
     p.rect(x + 42 * s, y + 10 * s, max((w - 58 * s) * _job["progress"], 4 * s), 4 * s, "accent", 2 * s)
+
+
+def _copy_credits(context):
+    context.window_manager.clipboard = "\n".join(_job["credits"])
+    _job["note"] = "Copied. Put it with the picture or film wherever you show it."
 
 
 def _close():

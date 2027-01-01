@@ -48,10 +48,10 @@ def _chair(kit, w, d, h, o):
     kit.between(o.wood, (-x, front - 0.008, seat - 0.085), (x, front + 0.01, seat - 0.028), 0.003, steps=1)
     kit.between(o.wood, (-x, back - 0.008, seat - 0.085), (x, back + 0.01, seat - 0.028), 0.003, steps=1)
     if o.color:
-        kit.between(o.wood, (-w / 2, -d / 2, seat - 0.03), (w / 2, back - 0.012, seat - 0.014), 0.005)
+        kit.between(o.wood, (-w / 2, -d / 2, seat - 0.03), (w / 2, back + 0.013, seat - 0.014), 0.005)
         kit.box(o.cloth, (0, (back - 0.02 - d / 2) / 2, seat + 0.004), (w - 0.02, back + d / 2 - 0.03, 0.04), 0.016, puff=0.008)
     else:
-        kit.between(o.wood, (-w / 2, -d / 2, seat - 0.028), (w / 2, back - 0.012, seat), 0.009, along=0)
+        kit.between(o.wood, (-w / 2, -d / 2, seat - 0.028), (w / 2, back + 0.013, seat), 0.009, along=0)
 
     def leaning(z):
         return back + (d / 2 - 0.022 - back) * (z - seat) / (h - seat)

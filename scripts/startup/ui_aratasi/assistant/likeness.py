@@ -28,6 +28,7 @@ from . import details, face, skeleton
 from .base import ToolError, find, one_line
 
 TAG = "aratasi_likeness"  # On the skin: the movement, and what it was made from.
+_BORN = "aratasi_born"  # On the skin: the movement it got when it was made. Figures of 1.1 and before have none.
 _FAR = ".aratasi_face"  # On every point: how far it was moved.
 _EYE, _BALL = np.array(face._EYE), face._BALL
 _LOW = 1.47  # Nothing below the neck moves. All lengths here are for a height of 1.75 m, as in person.py.
@@ -163,6 +164,61 @@ def shape_of(figure):
     return Shape(kept["places"], kept["moves"], **kept["eyes"]) if kept else None
 
 
+# Where these places are on the usual face, near enough to tell how far they lie elsewhere on another one.
+_USUALLY = {"NOSE_TIP": (0, -0.113, 1.607), "NOSE_BASE": (0, -0.0924, 1.59), "NOSE_BRIDGE": (0, -0.088, 1.652), "LIP_TOP": (0, -0.095, 1.583), "LIP_LINE": (0, -0.0935, 1.573),
+            "LIP_BOTTOM": (0, -0.0925, 1.561), "CHIN": (0, -0.076, 1.519), "CHIN_FRONT": (0, -0.093, 1.537), "FOREHEAD": (0, -0.085, 1.69), "HAIRLINE": (0, -0.08, 1.705),
+            "HEAD_TOP": (0, 0.0165, 1.75), "BROW_INNER": (0.0125, -0.089, 1.665), "BROW_TOP": (0.036, -0.086, 1.671), "BROW_OUTER": (0.0495, -0.073, 1.6675),
+            "NOSE_SIDE": (0.019, -0.088, 1.598), "MOUTH_CORNER": (0.0243, -0.086, 1.573), "CHEEK": (0.04, -0.082, 1.6), "CHEEK_EDGE": (0.06, 0.0015, 1.593),
+            "MOUTH_EDGE": (0.057, -0.0065, 1.5735), "JAW_CORNER": (0.055, -0.0127, 1.556), "TEMPLE": (0.069, -0.03, 1.675), "EAR": (0.0822, 0.0225, 1.635)}
+
+
+def apart(points, usual, eyes):
+    """By how much the places of a face lie elsewhere than on the usual one, as a movement. The same points of both are given."""
+    def goes(place):
+        far = np.linalg.norm(usual - place, axis=1)
+        near = np.argpartition(far, 5)[:5]
+        share = 1 / (far[near] + 1e-4)
+        return share @ (points[near] - usual[near]) / share.sum()
+    places, moves = [], []
+    for name in (*_HELD, *_HELD_TWICE):
+        if name == "EYE":
+            place, move = _EYE, np.array(eyes, float)
+        else:
+            place = np.array(_USUALLY[name], float)
+            move = (goes(place) + goes(place * _FLIP) * _FLIP) / 2
+        move = move * min(1.0, _FARTHEST / max(float(np.linalg.norm(move)), 1e-9))
+        for side in (np.ones(3), _FLIP) if name in _HELD_TWICE else (np.array((0.0, 1.0, 1.0)),):
+            places.append(place * side)
+            moves.append(move * side)
+    still = [np.array(p, float) * side for p in _STILL for side in ((np.ones(3), _FLIP) if p[0] else (np.ones(3),))]
+    some = usual[(usual[:, 2] > _LOW) & (usual[:, 1] < 0.03)]
+    moves = np.array(moves + [np.zeros(3)] * len(still))
+    for _ in range(8):  # So far that nothing folds over.
+        shape = Shape(places + still, moves)
+        if _least_room(shape, some) > 0.3:
+            break
+        moves = moves * 0.88
+    return shape
+
+
+def born(figure, shape):
+    """Give a figure that was just made the face it is to have. It can be brought back to it at any time."""
+    marks, edges = _found_on(figure)
+    solver = _Solver(marks, edges, [], {})
+    amounts = solver.amounts(shape.moves(solver.places))
+    amounts, shape, _mine, _ready, _off = _solved(marks, edges, {}, {}, {"amounts": amounts}, None, _some(figure))
+    plain = {word: list(place) for word, place in figure[skeleton.LANDMARKS].items()}
+    _told(figure, shape, amounts, {}, {}, plain)
+    figure[_BORN] = figure[TAG]
+    _move(figure, shape, back=False)
+    figure[skeleton.LANDMARKS] = _marks_there(plain, shape, float(figure["aratasi_scale"]))
+
+
+def _told(figure, shape, amounts, photos, changes, marks):
+    figure[TAG] = json.dumps({"places": shape.places.tolist(), "moves": shape.goes.tolist(), "eyes": {"size": shape.size, "tilt": shape.tilt, "open_": shape.open},
+                              "amounts": np.round(amounts, 5).tolist(), "photos": photos, "changes": changes, "marks": marks})
+
+
 def eye(figure, sign):
     """Where the middle of an eye is on the figure at rest, and how large its ball is, in the figure's own space."""
     scale, place, ball = float(figure.get("aratasi_scale", 1.0)), _EYE * (sign, 1, 1), _BALL
@@ -211,6 +267,19 @@ def _write(obj, places):
 def _by(matrix, points):
     matrix = np.array(matrix, float)
     return points @ matrix[:3, :3].T + matrix[:3, 3]
+
+
+def _as_long(obj, places, there):
+    """Strands that were moved, each piece of them as long as before."""
+    many, strands = len(places), len(obj.data.curves)
+    if not strands or many % strands or "stops" in obj.data.attributes or any(curve.points_length != many // strands for curve in obj.data.curves):
+        return there  # The way of a drop lies on the skin all along.
+    before, after = places.reshape(strands, -1, 3), there.reshape(strands, -1, 3)
+    if before.shape[1] < 2:
+        return there
+    was, now = np.diff(before, axis=1), np.diff(after, axis=1)
+    now *= np.linalg.norm(was, axis=2, keepdims=True) / np.maximum(np.linalg.norm(now, axis=2, keepdims=True), 1e-12)
+    return np.concatenate([after[:, :1], after[:, :1] + np.cumsum(now, axis=1)], axis=1).reshape(-1, 3)
 
 
 def _went(obj, many):
@@ -266,7 +335,8 @@ def _move(figure, shape, *, back, known=None):
         if before is not None and len(before[1]) == len(places) and np.abs(before[1] - places).max() < 2e-6:
             return before[0]
         if not back:
-            return shape.there(places / scale) * scale
+            there = shape.there(places / scale) * scale
+            return _as_long(obj, places, there) if obj.type == 'CURVES' else there
         far = _went(obj, len(places))
         return places - far if far is not None else shape.back(places / scale) * scale
     try:
@@ -466,6 +536,11 @@ class _Solver:
         low = np.linalg.cholesky(precise * 0.5 + np.eye(len(rows)) * 1e-9)
         self.usual = np.linalg.inv(low).T  # Amounts of one are as frequent as anybody.
         self.many = len(rows)
+
+    def amounts(self, moves):
+        """The amounts that stand for a movement of the places."""
+        found = np.linalg.lstsq(self.spread, np.asarray(moves).ravel(), rcond=None)[0]
+        return np.concatenate([np.linalg.solve(self.usual, found), np.zeros(3)])
 
     def moves(self, amounts, changed=True):
         found = self.usual @ amounts[:self.many]
@@ -773,12 +848,17 @@ def shape_face(args):
     kept = _kept(figure)
     scale = float(figure.get("aratasi_scale", 1.0))
     if kind == 'AS_MADE':
-        if kept is None:
+        first = figure.get(_BORN)
+        if kept is None or first == figure[TAG]:
             raise ToolError("the face of {:s} is as it was made".format(one_line(figure.name)))
         shape = shape_of(figure)
         with _undone(figure):
-            del figure[TAG]
-        details.go_along(figure, lambda places: shape.back(places / scale) * scale)
+            if first is None:
+                del figure[TAG]
+            else:
+                figure[TAG] = first
+        fresh = shape_of(figure)
+        details.go_along(figure, lambda places: (fresh.there(shape.back(places / scale)) if fresh is not None else shape.back(places / scale)) * scale)
         return "the face of {:s} is again the one it was made with".format(one_line(figure.name))
     photos, changes = dict(kept["photos"]) if kept else {}, dict(kept["changes"]) if kept else {}
     path = ""
@@ -814,8 +894,7 @@ def shape_face(args):
         marks, edges = _found_on(figure)
         amounts, shape, mine, ready, off = _solved(marks, edges, photos, changes, kept, title if kind == 'FROM_PHOTO' else None, _some(figure))
         plain = {word: list(place) for word, place in figure[skeleton.LANDMARKS].items()}
-        figure[TAG] = json.dumps({"places": shape.places.tolist(), "moves": shape.goes.tolist(), "eyes": {"size": shape.size, "tilt": shape.tilt, "open_": shape.open},
-                                  "amounts": np.round(amounts, 5).tolist(), "photos": photos, "changes": changes, "marks": plain})
+        _told(figure, shape, amounts, photos, changes, plain)
     details.go_along(figure, lambda places: shape.there((old.back(places / scale) if old is not None else places / scale)) * scale)
     before = _measures(marks, old)
     now = _measures(marks, shape)

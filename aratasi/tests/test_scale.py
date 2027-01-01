@@ -534,6 +534,25 @@ def rebuilding():
         bpy.data.objects["Lump"].data.remesh_voxel_size = max(c[0] for c in lump.bound_box) / 30
         text, _image, bad = run("run_command", command="object.voxel_remesh", object="Lump")
         check("a width somebody chose stays", not bad and "remesh_voxel_size" not in text, text[-200:])
+    # A nose with cells of half a millimetre once filled the memory, and everything was gone.
+    empty()
+    run("add_object", shape="SPHERE", name="Nose", size=[0.9, 0.9, 0.9])
+    nose = bpy.data.objects["Nose"]
+    text, _image, bad = run("add_modifier", name="Nose", kind="REMESH", settings={"mode": "VOXEL", "voxel_size": 0.0003})
+    check("a skin of far too many points is refused, with the size that goes", bad and "finest here is" in text and not nose.modifiers, text)
+    text, _image, bad = run("add_modifier", name="Nose", kind="REMESH")
+    made = len(nose.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices)
+    check("without a size it gets one that suits it", not bad and 0.002 < nose.modifiers[0].voxel_size < 0.01 and 20_000 < made < 500_000, (text, made))
+    was = nose.modifiers[0].voxel_size
+    text, _image, bad = run("set_settings", changes=[{"path": 'data.objects["Nose"].modifiers["Remesh"].voxel_size', "value": 0.0002}])
+    check("a setting that fills the memory is refused as well, and is as before", bad and "finest here is" in text and nose.modifiers[0].voxel_size == was, text)
+    text, _image, bad = run("set_settings", changes=[{"path": 'data.objects["Nose"].modifiers["Remesh"].voxel_size', "value": 0.006}])
+    check("one that fits is set", not bad and abs(nose.modifiers[0].voxel_size - 0.006) < 1e-6, text)
+    nose.modifiers.clear()
+    text, _image, bad = run("run_command", command="mesh.subdivide", object="Nose", mode="EDIT", arguments={"number_cuts": 100})
+    check("nor is it divided until the memory is full", bad and "million points" in text, text)
+    text, _image, bad = run("run_command", command="object.subdivision_set", object="Nose", mode="OBJECT", arguments={"level": 9})
+    check("with levels neither", bad and "million points" in text and not nose.modifiers, text)
 
 
 def fine_paint():

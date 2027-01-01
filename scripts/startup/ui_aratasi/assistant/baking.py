@@ -21,11 +21,11 @@ _PLACES = "Baked"  # The UV map of finished pictures.
 
 
 @contextlib.contextmanager
-def ready(obj, samples, sources=(), reach=0.0):
+def ready(obj, samples, sources=(), reach=0.0, alone=False):
     """
     Everything as it has to be to bake one object, and as it was afterwards. Gives a function: a material that shines what is to be kept,
     a picture and a margin go in, and the picture is filled. With ``sources``, what is seen on those things is caught by ``obj``, from
-    as far as ``reach``.
+    as far as ``reach``. ``alone`` leaves all other things out, which is quicker by far in a full scene.
     """
     if not hasattr(bpy.types.Scene, "cycles"):
         raise ToolError("this needs the Cycles renderer, which is switched off in the preferences, under add-ons")
@@ -37,6 +37,8 @@ def ready(obj, samples, sources=(), reach=0.0):
             (bake, "use_clear"), (bake, "target"), (bake, "use_selected_to_active"), (bake, "use_pass_direct"), (bake, "use_pass_indirect"), (bake, "use_pass_color"),
             (bake, "normal_space"), (bake, "cage_extrusion"), (bake, "max_ray_distance"), (bake, "use_cage"), (obj, "hide_render"), (obj, "hide_select")]
     kept += [(source, "hide_render") for source in sources]
+    aside = [other for other in scene.objects if other != obj and other not in sources and not other.hide_render] if alone else []
+    kept += [(other, "hide_render") for other in aside] + [(scene, "world")] * alone
     kept = [(owner, name, getattr(owner, name)) for owner, name in kept]
     active, chosen = view.objects.active, [o for o in view.objects if o.select_get()]
     hidden, places = obj.hide_get(), obj.data.uv_layers.active_index
@@ -47,6 +49,10 @@ def ready(obj, samples, sources=(), reach=0.0):
         cycles.use_denoising = cycles.use_adaptive_sampling = False
         bake.use_clear, bake.target, bake.use_selected_to_active, bake.margin_type = True, 'IMAGE_TEXTURES', bool(sources), 'EXTEND'
         bake.cage_extrusion, bake.max_ray_distance, bake.use_cage, bake.normal_space = reach, reach * 2.2, False, 'TANGENT'
+        for other in aside:
+            other.hide_render = True
+        if alone:
+            scene.world = None
         obj.hide_render = obj.hide_select = False
         obj.hide_set(False)
         for other in chosen:

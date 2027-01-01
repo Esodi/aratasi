@@ -1,7 +1,8 @@
 title: Modeling
 for: building objects from shapes, with right sizes and parts that touch
 stage: MODEL
-words: model, build, make a, make an, make me, create, mug, cup, car, robot, box, bevel, round the edge, hole, hollow, extrude, lighthouse, lamp post, toy, bottle, stool
+words: model, build, make a, make an, make me, create, mug, cup, box, bevel, round the edge, hole, hollow, extrude, lighthouse, lamp post, toy, bottle, stool
+tools: create_mesh, add_object
 ---
 Ordinary furniture, rooms, houses, stairs, fences and lamps are ready: call furnish. People: add_person. Trees and rocks: grow.
 Build by hand what those do not have, or what has a design of its own.

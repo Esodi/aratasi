@@ -858,12 +858,31 @@ class _Net:
         return total / self.many
 
 
-def _drawn(points, edges, triangles, skin, farthest, moving, rounds=14, last=0.12, away=0.0, calls=None):
+def _between(points, edges, triangles, some, near):
+    """Which of ``some`` points look at the same body again, nearer than ``near``: in a cleft, where nobody can say how a scan goes on, and at its edges."""
+    found = np.zeros(len(points), bool)
+    those = np.flatnonzero(some)
+    around = some[triangles].any(axis=1)
+    if not len(those) or not around.any():
+        return found
+    known, where = np.unique(triangles[around], return_inverse=True)
+    tree = BVHTree.FromPolygons(points[known].tolist(), where.reshape(-1, 3).tolist())
+    normals = _normals(points, triangles)[those]
+    for i, place, way in zip(those.tolist(), (points[those] + normals * near * 0.01).tolist(), normals.tolist()):
+        found[i] = tree.ray_cast(place, way, near)[0] is not None
+    net = _Net(edges, len(points))
+    for _ in range(12):
+        found |= net.around(found[:, None].astype(float))[:, 0] > 0
+    return found
+
+
+def _drawn(points, edges, triangles, skin, farthest, moving, rounds=14, last=0.12, away=0.0, calls=None, hidden=None):
     """
     Move points onto a surface. At first all go together, so that a form keeps its order; later each goes to its own place. Points without a
     counterpart that faces the same way go with their neighbours. ``moving`` says which may move at all: the others hold on to those beside them. ``last`` is how much neighbours keep
     together in the end. They stop ``away`` metres before the surface. ``calls`` are places on it that must all be reached: where the work has
-    nothing near one, its nearest point is called there, so that a missing nose grows out.
+    nothing near one, its nearest point is called there, so that a missing nose grows out. What is ``hidden``, such as the skin between two
+    legs that touch, only goes with its neighbours.
     """
     net, now, rng = _Net(edges, len(points)), points.copy(), np.random.default_rng(1)
     those, held = np.flatnonzero(moving), ~moving
@@ -879,6 +898,8 @@ def _drawn(points, edges, triangles, skin, farthest, moving, rounds=14, last=0.1
         alike = way * (normals[asked] * facing).sum(axis=1)  # What faces the other way is the far side of something thin, or the next finger.
         trust, want = np.zeros((len(now), 1)), np.zeros_like(now)
         trust[asked, 0] = np.clip((alike - 0.2) / 0.5, 0, 1) * np.clip((1 - far / farthest) / 0.35, 0, 1)
+        if hidden is not None:
+            trust[hidden] = 0.0
         want[asked] = np.where(far[:, None] < farthest, near + way * away * facing - now[asked], 0.0)
         if calls is not None and i < rounds - 2:
             tree = KDTree(len(now))
@@ -988,12 +1009,13 @@ def follow_model(args):
     if figure:
         ends = _ends(obj, points, matrix, skeleton.LANDMARKS)
         moving, now, normals = (mask > 0) & np.all([share < 1 for share, _limb in ends], axis=0), points.copy(), _normals(points, triangles)
-        first = _drawn(points, edges, triangles, before.skin, farthest, moving, rounds=5, last=2.0)
+        hidden = _between(points, edges, triangles, np.abs(upright[:, 0]) < 0.04 * fit, 0.03 * fit)
+        first = _drawn(points, edges, triangles, before.skin, farthest, moving, rounds=5, last=2.0, hidden=hidden)
         for share, limb in ends:
             turn, scale, move = _seat(points, first, normals, share, before.skin, before.span)
             now += (scale * points @ turn.T + move - points) * limb[:, None]
         whole = np.max([share * share * (3 - 2 * share) for share, _limb in ends], axis=0)[:, None]  # No seam where they begin.
-        moved = (_drawn(now, edges, triangles, before.skin, farthest, moving, last=0.6) * (1 - whole) + now * whole - points) * mask[:, None]
+        moved = (_drawn(now, edges, triangles, before.skin, farthest, moving, last=0.6, hidden=hidden) * (1 - whole) + now * whole - points) * mask[:, None]
     else:
         moved = (_drawn(points, edges, triangles, before.skin, farthest, mask > 0) - points) * mask[:, None]
     went = np.linalg.norm(moved, axis=1)

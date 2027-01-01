@@ -377,11 +377,32 @@ def _fitting_voxels():
     if not extent > 0:
         return ""
     area = sum(p.area for p in obj.data.polygons)
-    if size <= extent / 12 and area / (size * size) < 4_000_000:
+    if size <= extent / 12 and 1.5 * area / (size * size) < min(room.points(), 4_000_000):
         return ""
     obj.data.remesh_voxel_size = max(extent / 150, (area / 2_000_000) ** 0.5)
     return " NOTE: remesh_voxel_size was {:.4g}, which does not fit something {:.4g} big; {:.4g} was used instead".format(
         size, extent, obj.data.remesh_voxel_size)
+
+
+def _more_points(command, values):
+    """Refuse a command that divides a shape into more points than this computer can hold, before it begins."""
+    obj = bpy.context.view_layer.objects.active
+    if obj is None or obj.type != 'MESH':
+        return
+    if command == "mesh.subdivide":
+        editing = bmesh.from_edit_mesh(obj.data) if obj.mode == 'EDIT' else None
+        faces = sum(face.select for face in editing.faces) if editing is not None else len(obj.data.polygons)
+        count, less = faces * (int(values.get("number_cuts", 1)) + 1) ** 2, "a smaller number_cuts, or fewer faces selected"
+    elif command == "object.subdivision_set":
+        count, less = len(obj.data.vertices) * 4 ** int(values.get("level", 1)), "a lower level"
+    elif command == "object.multires_subdivide":
+        levels = next((m.total_levels for m in obj.modifiers if m.type == 'MULTIRES'), 0)
+        count, less = len(obj.data.vertices) * 4 ** (levels + 1), "the levels it has"
+    else:
+        return
+    if count > room.points():
+        raise ToolError("{:s} would make about {:.3g} million points of {:s}, and it can be {:s}. Use {:s}".format(
+            command, count / 1e6, one_line(obj.name), room.told(room.points()), less))
 
 
 def _held_by():
@@ -464,6 +485,7 @@ def run_command(command, arguments, object_name="", mode=""):
                 before = _shape()
             _fits(command, values)
             brushed[0] = brushed[0] or group in {"sculpt", "paint"}
+            _more_points(command, values)
             try:
                 result = operator('EXEC_DEFAULT', **values)
             except (RuntimeError, TypeError, ValueError) as ex:
@@ -676,11 +698,26 @@ def quoted(name):
     return "'{:s}'".format(name) if '"' in name else '"{:s}"'.format(name)
 
 
+def _modified(changes):
+    """The meshes whose modifiers are about to be set, each with the values to put back if too much would come of it."""
+    found = {}
+    for change in changes:
+        steps = _steps(change["path"])
+        for i in range(2, len(steps)):
+            if steps[i - 1] == (True, "modifiers") and not steps[i][0] and i == len(steps) - 2 and steps[-1][0]:
+                modifier = _walk(steps[:i + 1])
+                obj, value = modifier.id_data, getattr(modifier, steps[-1][1])
+                if isinstance(obj, bpy.types.Object) and isinstance(value, (bool, int, float, str)):
+                    found.setdefault(obj, []).append((modifier, steps[-1][1], value))
+    return list(found.items())
+
+
 def set_settings(changes):
     if not changes:
         raise ToolError("give at least one change")
     setters = [_setter(change["path"], change.get("value")) for change in changes]  # All, before any is made.
     before = [_show(_walk(_steps(change["path"]))) for change in changes]
+    shaped = _modified(changes)
     done = []
     for change, apply in zip(changes, setters):
         try:
@@ -689,6 +726,13 @@ def set_settings(changes):
             raise ToolError("{:s}: {!s} ({:s} were changed)".format(
                 change["path"], ex, ", ".join(done) or "no settings")) from None
         done.append(change["path"])
+    for obj, was in shaped:
+        try:
+            room.check(obj)
+        except ToolError:
+            for modifier, key, value in was:
+                setattr(modifier, key, value)
+            raise
     bpy.context.view_layer.update()
     return "set " + ", ".join("{:s} = {:s} (was {:s})".format(p, _show(_walk(_steps(p))), old)
                               for p, old in zip(done, before))[:3000]

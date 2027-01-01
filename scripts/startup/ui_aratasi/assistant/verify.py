@@ -12,7 +12,8 @@ find goes back to the model to put right, and the tests run again. When they fin
 nothing, the model compares what is really there with the request once more.
 
 It ends: after :data:`ROUNDS` tries, or as soon as a try changes nothing about what
-was found. What is left over is told to the person, not hidden.
+was found. What was left as it is, is not said to the model again. What is left over
+is told to the person, not hidden.
 """
 
 import contextlib
@@ -28,7 +29,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, lighting, motion, project, state
-from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, repeating, skeleton, timeline, tools
+from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, realism, repeating, skeleton, style, timeline, tools
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -264,7 +265,7 @@ def _items(names, state, changed):
     items = []
     for name in names:
         obj = bpy.context.scene.objects[name]
-        if obj.type != 'MESH' or not obj.data.polygons or obj.get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA"}:
+        if obj.type != 'MESH' or not obj.data.polygons or obj.get(lighting.AROUND) in {"LAND", "FAR LAND", "SEA", "STUDIO"}:
             continue  # The land is what the others are measured from.
         pieces = _pieces(obj) if name in changed else []
         for i, points in enumerate(pieces):
@@ -319,7 +320,7 @@ def _falling_over(items, objects, touching, changed, ground):
         seen |= group
         owners = {items[i].owner for i in group}
         if not owners & changed or any(items[i].points is None for i in group) or \
-                any(objects[name].get("aratasi_landmarks") or _grown(objects[name]) or objects[name].get("aratasi_rooted") or feedback.goes_along(objects[name]) or
+                any(objects[name].get("aratasi_landmarks") or objects[name].get("aratasi_forms") or _grown(objects[name]) or objects[name].get("aratasi_rooted") or feedback.goes_along(objects[name]) or
                     any(m.type in _ADDS_SHAPE for m in objects[name].modifiers) for name in owners):
             continue
         weights = [_weight(objects[name]) for name in owners]
@@ -871,7 +872,7 @@ class Check:
         self.changes = 0
         self._reviewed_at = -1
         self._issues = set()  # Health problems the scene had already.
-        self._sent = None  # What the tests found last time.
+        self._told = {}  # What the tests found before, as it was said. Said again only if it is not the same any more.
         self._ever = set()
         self._pushed = False
         self._script = False
@@ -999,6 +1000,15 @@ class Check:
             found["bare", name] = "{:.0f} % of the surface of {:s} has no material and is plain grey, while the rest has one. Give those faces one too.".format(max(100 * open_, 1), one_line(name))
         return found
 
+    def _unreal(self, new):
+        """What gives new things away as made by a computer, if they are to look real."""
+        if style.of(self.request) != 'REALISTIC' or experts._PLAIN.search(self.request) or experts._COPIED.search(self.request):
+            return {}
+        objects = bpy.context.scene.objects
+        names = [n for n in new if _shows(objects[n]) and not objects[n].hide_render and not objects[n].is_holdout and not objects[n].is_shadow_catcher
+                 and n not in self.cutters and not _NOT_SHOWN.search(n)]
+        return realism.faults(names, surfaces=not _ONLY_FORM.search(self.request))
+
     def _heard(self):
         """What is wrong with what is heard, and what was asked for but is not heard."""
         known, others = mixing.ours(), mixing.others()
@@ -1010,7 +1020,7 @@ class Check:
                         word, {"music": "add_music", "speech": "speak"}.get(word, "add_sound"))
         if not known:
             return found
-        figures = [o.name for o in bpy.context.scene.objects if "aratasi_kind" in o and not o.hide_render]
+        figures = [o.name for o in skeleton.people() if not o.hide_render]
         nobody = [how for _strip, how in known if how["role"] == 'SPEECH' and not how.get("who") and not how.get("speaker")]
         if figures and nobody and _SAYS.search(self.request) and not _NARRATED.search(self.request):
             found["sound", "nobody"] = ("Somebody is to say {!r}, but no mouth moves with it: it is a voice from nowhere. Call speak again with the same text and name, one of {:s}. "
@@ -1043,7 +1053,15 @@ class Check:
         for _strip, how in mixing.ours():
             if how["role"] == 'SPEECH' and how.get("who"):
                 at.setdefault(how["who"], []).append(how["first"] + how["seconds"] * rate / 2)
-        for figure in [o for o in scene.objects if o.type == 'MESH' and "aratasi_kind" in o]:
+        people = skeleton.people()
+        if set(new + altered) and not filming.shots():
+            for figure in [o for o in people if not o.hide_render][:6]:
+                better = filming.cut_head(figure)
+                if better is not None:
+                    found["film", figure.name + " cut"] = (
+                        "The edge of the picture cuts off the top of the head of {:s}. set_camera with look_at {!s} and lens {:.0f} shows all of it, with a little room above, unless it is meant "
+                        "to be cut.".format(one_line(figure.name), rounded(better[0]), better[1]))
+        for figure in people:
             rig = skeleton.of(figure)
             kept = json.loads(rig[face.TAG]) if rig is not None and face.TAG in rig else None
             if kept and kept["faces"]:
@@ -1124,6 +1142,7 @@ class Check:
         found.update(_too_far(now, changed))
         found.update(_doubled({n: now[n] for n in names}, changed))
         found.update(_hidden(names, now, changed))
+        found.update(self._unreal(new))
         found.update(_lying(new, now))
         for name in sorted(self.cutters & set(names)):
             planned = desk.now().plan is not None and name in desk.now().plan.parts and not re.search(r"cut|hole|tool|bool", name, re.I)
@@ -1235,15 +1254,18 @@ class Check:
         self._ever.update(faults)
         failures = self._failures()
         self.failed.clear()  # Said once: whether it was done another way only the model knows.
-        if (faults or failures) and faults != self._sent and self.rounds < ROUNDS:
+        fresh = {key: text for key, text in faults.items() if self._told.get(key) != text}
+        if (fresh or failures) and self.rounds < ROUNDS:
             self.rounds += 1
-            self._sent = faults
-            count = len(faults) + failures.count("\n- ") + failures.startswith("- ")
+            self._told.update(fresh)
+            count = len(fresh) + failures.count("\n- ") + failures.startswith("- ")
             message = _HEAD + "You said the work is finished."
-            if faults:
-                message += "\nMeasuring the scene found this:\n" + "\n".join("- " + f for f in faults.values())
+            if fresh:
+                message += "\nMeasuring the scene found this:\n" + "\n".join("- " + f for f in fresh.values())
             if failures:
                 message += "\nThese steps failed, and nothing shows that they were done another way since:\n" + failures
+            if len(fresh) < len(faults):
+                message += "\nWhat was found before and you left as it is, is not said again."
             message += "\nPut right what is wrong, with the tools and the numbers above, and leave everything else as it is. If " \
                 "something is meant to be that way, leave it. Then give the account of the whole work for the person."
             return message, "Checking the work: {:d} {:s} to look at again".format(count, "thing" if count == 1 else "things")
@@ -1254,7 +1276,8 @@ class Check:
         if self.trades is None:
             _now, new, _altered, _gone = self._compare()
             planned = desk.now().plan is not None and any(part.details for part in desk.now().plan.parts.values())
-            self.trades = experts.for_request(self.request, made=bool(new), sees=sees, planned=planned) \
+            built = any(_shows(bpy.context.scene.objects[name]) for name in new)
+            self.trades = experts.for_request(self.request, made=bool(new), sees=sees, planned=planned, built=built, style=style.of(self.request)) \
                 if state.data.get("assistant_experts", True) else []
         if self.trades and not self.refused:
             _key, name, task = self.trades.pop(0)

@@ -90,7 +90,7 @@ def now():
 def at(desk):
     """Work at ``desk``. Its place of work is taken up again only if another assistant works in the scene too."""
     shared = any(other.busy and other is not desk for other in _all)
-    if shared:
+    if shared and desk is not _current[-1]:  # Who sits there already has the thing in hand; the place kept is from before that.
         desk._return()
     _current.append(desk)
     try:

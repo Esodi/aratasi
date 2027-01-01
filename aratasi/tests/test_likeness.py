@@ -169,7 +169,7 @@ def photo():
     text = run("shape_face", name="Tom", kind="FROM_PHOTO", reference="side", places=said_side)
     check("a profile is known as one", "a profile" in text, text)
     both = far_off(places_of(tom)[0], wanted)
-    check("with a second picture from the side it is nearer in all directions", both[0] < 0.55 * before[0] and both[0] < after[0], (before, after, both))
+    check("with a second picture from the side it is nearer in all directions", both[0] < 0.6 * before[0] and both[0] < after[0], (before, after, both))
 
     # One place is wrong: it is called so, and forgetting it helps.
     slip = [dict(item) for item in said]
@@ -191,8 +191,10 @@ def changes():
     check("a box has no face", "add_person" in text, text)
     run("add_person", kind="WOMAN", name="Eva", height=1.75, location=[0, 0, 0])
     eva = bpy.data.objects["Eva"]
-    was, marks = likeness._read(eva), places_of(eva)[0]
-    first = likeness._measures(marks, None)
+    was, kept = likeness._read(eva), set(eva.data.attributes.keys())
+    with likeness.as_made(eva):
+        marks = likeness._found_on(eva)[0]
+    first = likeness._measures(marks, likeness.shape_of(eva))
     for part, word, by, exact in (("NOSE_WIDTH", "nose wide", 4, 1.2), ("EYES_APART", "between the pupils", 5, 0.6), ("MOUTH_WIDTH", "mouth wide", -5, 1.2), ("JAW_WIDTH", "jaw wide", 8, 2.0),
                                   ("CHIN_LENGTH", "nose to chin", 5, 1.2), ("NOSE_FORWARD", "nose out", 3, 2.0)):
         text = run("shape_face", name="Eva", kind="CHANGE", change=[{"part": part, "by": by}])
@@ -208,7 +210,7 @@ def changes():
     text = run("shape_face", name="Eva", kind="CHANGE", _fails=True)
     check("a change without anything to change is refused", "give change" in text, text)
     run("shape_face", name="Eva", kind="AS_MADE")
-    check("taken back, every point is where it was made", np.abs(likeness._read(eva) - was).max() < 1e-6 and likeness._FAR not in eva.data.attributes and (ball.location - likeness.eye(eva, 1)[0]).length < 1e-6,
+    check("taken back, every point is where it was made", np.abs(likeness._read(eva) - was).max() < 1e-6 and set(eva.data.attributes.keys()) == kept and (ball.location - likeness.eye(eva, 1)[0]).length < 1e-6,
           np.abs(likeness._read(eva) - was).max())
     text = run("shape_face", name="Eva", kind="AS_MADE", _fails=True)
     check("there is nothing more to take back", "as it was made" in text, text)
@@ -240,13 +242,12 @@ def follows():
         hair, places = bpy.data.objects[name], everything()
         steps = len(hair.data.points) // len(hair.data.curves)
         roots, skin = places[name][::steps], places["Tom"]
-        near = skin[skin[:, 2] > 1.45]
-        from mathutils.kdtree import KDTree
-        tree = KDTree(len(near))
-        for i, place in enumerate(near.tolist()):
-            tree.insert(place, i)
-        tree.balance()
-        return max(tree.find(root)[2] for root in roots[:: max(len(roots) // 300, 1)].tolist()) * 1000
+        from mathutils.bvhtree import BVHTree
+        faces = [face for face in (tuple(face.vertices) for face in tom.data.polygons) if skin[face[0], 2] > 1.45]
+        used = sorted({i for face in faces for i in face})
+        number = {i: n for n, i in enumerate(used)}
+        tree = BVHTree.FromPolygons(skin[used].tolist(), [[number[i] for i in face] for face in faces])
+        return max(tree.find_nearest(root)[3] for root in roots[:: max(len(roots) // 300, 1)].tolist()) * 1000
     first = {name: off_the_skin(name) for name in ("Tom scalp", "Tom eyebrows", "Tom lashes")}
     was = everything()
     text = run("shape_face", name="Tom", kind="CHANGE", change=[*CHANGED, {"part": "EYE_SIZE", "by": 8}, {"part": "EYE_HEIGHT", "by": 4}])

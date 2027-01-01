@@ -1,6 +1,7 @@
 title: Physics and weather
 for: things that fall, crash, hang, flow, burn, and weather
 words: physic, simulat, gravity, fall, falls, falling, drop, collaps, crash, collid, knock, domino, topple, throw, cloth, fabric, flag, curtain, tablecloth, drape, jelly, pudding, wobbl, soft body, water, pour, splash, flood, smoke, steam, fire, flame, burn, campfire, rain, snow, storm, wind
+tools: simulate
 ---
 simulate works out what nature does by itself and tells what came of it. Never pose these things by hand.
 

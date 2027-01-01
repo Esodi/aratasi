@@ -3,6 +3,7 @@ for: things in a real video or photograph, green screen, a film on a television
 stage: ANIMATE
 words: real video, real film, footage, my video, this video, video i, into the video, in the video, photo background, into the photo, in this photo, green screen, greenscreen, chroma key, blue screen, cut out of the video, camera tracking, match move, compositing, augmented, television, on the television, on the tv, on the screen, this film, my film, .mp4, .mov
 here: camera
+tools: real_film
 ---
 One tool does it: real_film. Never lay a film on a large plane by hand, and never guess how the camera moved.
 

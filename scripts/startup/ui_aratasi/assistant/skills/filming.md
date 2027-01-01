@@ -3,6 +3,7 @@ for: cameras that move, shots, cuts, and what is sharp
 stage: ANIMATE
 words: film, movie, shot, shots, scene cut, cutscene, camera move, camera movement, cinematic, orbit, dolly, zoom, pan, panning, tracking, follow, crane, drone, handheld, hand-held, vertigo, focus, blurred background, depth of field, trailer, clip, video, storyboard, angle, angles
 here: camera, view, around, closer
+tools: film
 ---
 A film is a row of shots. Each call of film makes one, with a camera of its own; the next begins where it ends.
 

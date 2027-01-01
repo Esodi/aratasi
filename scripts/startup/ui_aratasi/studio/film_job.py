@@ -23,6 +23,7 @@ import time
 import bpy
 
 from .. import hooks
+from ..assistant import library
 
 JOB = "film.json"
 SCENE = "aratasi_film_scene.blend"  # A save by this name is not one of the person's: see physics.keep.
@@ -125,7 +126,7 @@ def create(context, output, *, width, height, engine=""):
     os.makedirs(os.path.join(folder, "frames"))
     job = {"aratasi_film": 1, "output": output, "scene": scene.name, "start": scene.frame_start, "end": scene.frame_end,
            "step": scene.frame_step, "width": width, "height": height, "engine": engine, "source": bpy.data.filepath,
-           "made": time.time()}
+           "made": time.time(), "credits": library.credits()}  # Who has to be named with it, as the scene is now.
     try:
         free = shutil.disk_usage(folder).free
         wanted = room_needed(width, height, len(frames(job)))

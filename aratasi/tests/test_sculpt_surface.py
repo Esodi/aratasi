@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 
 import common
+import ui_aratasi
 from common import check
 
 from ui_aratasi import stages, state
@@ -20,9 +21,12 @@ from ui_aratasi import stages, state
 OUT = common.out_folder()
 # The studio chooses how things are shown by itself; here it has to stay as it is set.
 state.data["studio"] = False
+state.data["interface_chosen"] = True
 prefs = bpy.context.preferences
 prefs.use_preferences_save = False
 prefs.view.use_save_prompt = False
+prefs.view.show_splash = False  # The welcome of a first start would lie over the view,
+ui_aratasi._session.pop("splash", None)  # and aratasi would bring it back.
 
 
 def window():
@@ -82,6 +86,9 @@ def colours(name):
 
 
 def drawn():
+    """Shown with its surfaces. What is entered or added changes how things are shown a moment later, so it is set after that."""
+    yield 1.6
+    view().spaces.active.shading.type = 'MATERIAL'
     for _ in range(4):
         view().tag_redraw()
         yield 0.4
@@ -92,8 +99,6 @@ def sculpting(name, more=None):
     in_view(bpy.ops.object.mode_set, mode='SCULPT')
     if more:
         in_view(more)
-    # Entering a mode may change how things are shown, and the fault is only there with the surfaces on.
-    view().spaces.active.shading.type = 'MATERIAL'
     yield from drawn()
     now = bpy.context.object.mode, view().spaces.active.shading.type
     check(name, now == ('SCULPT', 'MATERIAL'), now)

@@ -31,6 +31,9 @@ python3 "$here/mac_info.py" "$app/Contents/Info.plist" "$version"
 printf 'aratasi %s\nSource code of this build:\nhttps://github.com/%s/tree/%s\n' \
     "$version" "${GITHUB_REPOSITORY:-Esodi/aratasi}" "$commit" > "$resources/SOURCE.txt"
 
+# Surfaces and skies that come along. They are not in the source code. Before signing, which covers every file.
+python3 "$here/../library_pack.py" fetch "$resources/5.2/scripts/startup/ui_aratasi/assets/library/files"
+
 # Not signed with an Apple Developer ID. The free "ad-hoc" signature is what Apple silicon needs to run it at all.
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"

@@ -65,6 +65,7 @@ def _pictures(folder, job, scene):
 
     render, image = scene.render, scene.render.image_settings
     render.resolution_x, render.resolution_y, render.resolution_percentage = job["width"], job["height"], 100
+    hardware.use_gpu_in_scene(scene)  # Only now: what the card can hold beside the scene depends on the size of the film.
     if job.get("engine"):
         render.engine = job["engine"]
     image.media_type, image.file_format = 'IMAGE', 'PNG'
@@ -144,7 +145,6 @@ def main():
     if state.data["use_gpu"] and not hardware.gpu_enabled():
         hardware.enable_gpu()
     scene = bpy.data.scenes.get(job["scene"]) or bpy.context.scene
-    hardware.use_gpu_in_scene(scene)
     _pictures(folder, job, scene)
     _join(folder, job, scene)
     say("done")

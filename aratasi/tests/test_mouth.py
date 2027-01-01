@@ -87,7 +87,7 @@ def letters():
 
 
 def opening():
-    from ui_aratasi.assistant import acting, mouth
+    from ui_aratasi.assistant import acting, likeness, mouth
     for kind, height in (("MAN", 1.8), ("WOMAN", 1.6)):
         figure, skeleton = somebody(kind, height)
         rig, _tied = skeleton.give(figure)
@@ -97,7 +97,8 @@ def opening():
         kept = mouth.give(rig)
         after = skeleton._points(figure.data)
         moved = np.linalg.norm(after[:len(before)] - before, axis=1) * 1000
-        beside = (np.abs(before[:, 2] / scale - mouth._LINE) < 0.006) & (np.abs(before[:, 0] / scale) < 0.024) & (before[:, 1] < -0.07 * scale)
+        made = likeness.shape_of(figure).back(before / scale)  # Where each point is on the face the lips are looked for on.
+        beside = (np.abs(made[:, 2] - mouth._LINE) < 0.006) & (np.abs(made[:, 0]) < 0.024) & (made[:, 1] < -0.07)
         check(kind + ": the closed mouth looks as before", moved.max() < 2.2 and moved[~beside].max() < 1e-3 and moved[beside].mean() < 0.4, (moved.max(), moved[beside].mean()))
         import bmesh
         form = bmesh.new()
