@@ -24,10 +24,25 @@ BENCH = 92
 MARGIN = 16
 SIDE = 136
 PANEL = 288
-ASSISTANT = 348
+ASSISTANT = 348  # The width of the assistant's column to begin with; the person can drag its edge, see talk.column.
+NARROWEST, WIDEST = 300, 760
+_most = [WIDEST]  # What the window has room for, see fit_assistant().
 
 # What the card did last, so that it does not jump while something is dragged.
 _card = {"object": "", "x": None, "y": None, "side": 1}
+
+
+def assistant_width():
+    return min(max(state.data["assistant_width"], NARROWEST), _most[0])
+
+
+def fit_assistant(room):
+    """Some of the scene is always left beside the column, however wide it was made. ``room`` is the width of the window, unscaled."""
+    _most[0] = max(min(WIDEST, int(room) - 520), NARROWEST)
+
+
+def set_assistant_width(width):
+    state.data["assistant_width"] = int(min(max(width, NARROWEST), _most[0]))
 
 
 def assistant_shown():
@@ -54,7 +69,7 @@ def panel_shown():
 def edge(width, s):
     """Where the scene begins: beside the project list, unless that would leave too little of it."""
     taken = (PANEL + MARGIN * 0.5) * s
-    room = width - taken - ((ASSISTANT + MARGIN) * s if assistant_shown() else 0)
+    room = width - taken - ((assistant_width() + MARGIN) * s if assistant_shown() else 0)
     return taken if panel_shown() and room > 560 * s else 0.0
 
 
@@ -62,14 +77,14 @@ def free_area(width, height, s=None):
     """The part of the view that nothing covers, as ``(x, y, width, height)``."""
     s = s or _scale(width, height)
     left = edge(width, s) + SIDE * s
-    right = width - ((ASSISTANT + MARGIN) * s if assistant_shown() else MARGIN * s)
+    right = width - ((assistant_width() + MARGIN) * s if assistant_shown() else MARGIN * s)
     bottom = (BENCH + MARGIN * 2 + _strip_height()) * s
     return left, bottom, max(right - left, 100.0), max(height - bottom - HEADER * s, 100.0)
 
 
 def middle(drawn):
     """The line the bench and the notes are centred on."""
-    right = drawn.p.width - ((ASSISTANT + MARGIN) * drawn.s if assistant_shown() else 0)
+    right = drawn.p.width - ((assistant_width() + MARGIN) * drawn.s if assistant_shown() else 0)
     return (edge(drawn.p.width, drawn.s) + right) / 2 + (30 * drawn.s if assistant_shown() else 0)
 
 
@@ -109,7 +124,7 @@ def header(drawn):
     drawn.button("tools", at + 4 * s, top, 104 * s, 36 * s, "All tools", menus.show, icon="tools", size=13.5,
                  tip="Everything aratasi can do, in menus")
 
-    right = p.width - ((ASSISTANT + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
+    right = p.width - ((assistant_width() + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
     if shell.place() == 'SETTINGS':
         drawn.button("back", right - 178 * s, top, 178 * s, 36 * s, "Back to your scene", lambda c: shell.back(),
                      kind='MAIN', icon="back", size=13)
@@ -331,7 +346,7 @@ def bench(drawn):
     # Beside the bench are the objects on its left and the views on its right.
     before, after = io.zone("objects"), io.zone("view")
     start = before.box[0] + before.box[2] + 10 * s if before else edge(p.width, s) + MARGIN * s
-    end = after.box[0] - 10 * s if after else p.width - MARGIN * s - 100 * s - (ASSISTANT * s if assistant_shown() else 0)
+    end = after.box[0] - 10 * s if after else p.width - MARGIN * s - 100 * s - (assistant_width() * s if assistant_shown() else 0)
     room = max(min(end - start, p.width), 380 * s)
     tile = min(78 * s, (room - gaps - 20 * s) / max(count, 1))
     total = tile * count + gaps + 20 * s
@@ -601,7 +616,7 @@ def view_pill(drawn):
     if io_home() or shell.place() != 'SCENE' or io.open == "picture":
         return
     p, s, context = drawn.p, drawn.s, drawn.context
-    right = p.width - ((ASSISTANT + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
+    right = p.width - ((assistant_width() + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
     size = 44 * s
     x = right - size * 2
     y = MARGIN * s
@@ -616,7 +631,7 @@ def view_sheet(drawn):
     if io.open != "view":
         return
     p, s, context = drawn.p, drawn.s, drawn.context
-    right = p.width - ((ASSISTANT + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
+    right = p.width - ((assistant_width() + MARGIN * 2) * s if assistant_shown() else MARGIN * s)
     through = context.region_data.view_perspective == 'CAMERA'
     has_camera = context.scene.camera is not None
     x, y, w = _sheet(drawn, right - 184 * s, (MARGIN + 54) * s, 184 * s, (230 if has_camera else 196) * s)

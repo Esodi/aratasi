@@ -63,7 +63,7 @@ _CHANGES = {
     'NOSE_TIP_UP': {"NOSE_TIP": (0, 0, 1)},
     'MOUTH_WIDTH': {"MOUTH_CORNER": (0.5, 0, 0)}, 'MOUTH_HEIGHT': {"MOUTH_CORNER": (0, 0, 1), "LIP_TOP": (0, 0, 1), "LIP_LINE": (0, 0, 1), "LIP_BOTTOM": (0, 0, 1)},
     'UPPER_LIP': {"LIP_TOP": (0, -0.3, 1)}, 'LOWER_LIP': {"LIP_BOTTOM": (0, -0.3, -1)},
-    'EARS_OUT': {"EAR": (1, 0, 0)}, 'EAR_HEIGHT': {"EAR": (0, 0, 1)}}
+    'EARS_OUT': {"EAR": (1, 0, 0)}, 'EAR_HEIGHT': {"EAR": (0, 0, 1)}, 'MOUTH_CORNERS': {"MOUTH_CORNER": (0, 0, 1)}}
 _OF_EYE = {'EYE_SIZE': "size", 'EYE_TILT': "tilt", 'EYE_OPEN': "open"}  # In percent, degrees and percent.
 CHANGES = (*_CHANGES, *_OF_EYE)
 # The places that carry the movement. Those with a side come twice.
@@ -842,9 +842,16 @@ def _figure(name):
 
 def shape_face(args):
     """The tool ``shape_face``."""
-    from . import attach, views
+    from . import attach, views, years
     figure = _figure(args["name"])
     kind = args["kind"]
+    if kind == 'CHANGE' and args.get("change"):
+        # Folds, bags and jowls are no proportions: they are made on the skin itself, before or after the rest.
+        single = [item for item in args["change"] if item["part"] in years.FEATURES]
+        if single:
+            others = [item for item in args["change"] if item["part"] not in years.FEATURES]
+            said = shape_face({**args, "change": others}) + ". " if others else ""
+            return said + years.features(args["name"], single) + ". These are taken back by the opposite number or by undo, not by AS_MADE"
     kept = _kept(figure)
     scale = float(figure.get("aratasi_scale", 1.0))
     if kind == 'AS_MADE':

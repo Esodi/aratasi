@@ -250,6 +250,8 @@ def steps():
     yield from click("talk.setup")
     yield 0.4
     shot("crew_when")
+    yield from click("talk.more")
+    yield 0.4
     yield from click("talk.asks.EVERY")
     check("the sheet has all three", assistant.asking() == 'EVERY' and has("talk.asks.AUTO") and has("talk.asks.MATTERS"))
     yield from click("talk.asks.MATTERS")

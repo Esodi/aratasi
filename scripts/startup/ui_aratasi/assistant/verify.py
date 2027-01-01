@@ -29,7 +29,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, lighting, motion, project, state
-from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, realism, repeating, skeleton, style, timeline, tools, wardrobe
+from . import attach, details, effects, experts, face, feedback, filming, folds, footage, healing, labels, land, meshes, mixing, originals, plan, pointing, precision, realism, repeating, skeleton, style, timeline, tools, wardrobe
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -40,6 +40,17 @@ _OF_ONE = {"air", "under", "sunk", "tips", "hidden", "footing"}  # Faults that a
 _MOST = 150_000_000  # Pairs of a changed shape and another one that are compared. That takes a few seconds.
 _BIG_MESH = 60_000  # Points. Of larger ones only the box around them is compared.
 
+# A request to take lines of a face away, and which places of a figure such words mean.
+_TAKE_AWAY = re.compile(r"\b(remov\w+|get rid of|eras\w+|smooth\w*|soften\w*|reduc\w+|tak\w+ (?:away|out|off)|lose|delete|clear|fix|without|no more|less)\b", re.I)
+_LINES = (
+    (r"(cheek|smile|laugh\w*)[ -]?(line|fold|crease|wrinkle)s?|naso-?labial|nose[ -]to[ -]mouth|nose[ -]?folds?", ('NOSE_FOLDS',)),
+    (r"marionette|mouth[ -](line|fold|wrinkle)s?", ('MOUTH_LINES',)),
+    (r"forehead[ -]?(line|fold|crease|wrinkle)s?|(line|wrinkle)s? (on|across) (the |his |her |their )?forehead", ('FOREHEAD_LINES',)),
+    (r"frown[ -]?(line|crease)s?|(line|wrinkle)s? between (the |his |her |their )?(eye)?brows", ('FROWN_LINES',)),
+    (r"under[ -]?eye|eye[ -]?bags?|bags under", ('UNDER_EYES',)),
+    (r"crow'?s?[ -]?feet|eye[ -](line|wrinkle)s", ('CROWS_FEET',)),
+    (r"neck[ -]?(line|fold|crease|wrinkle)s", ('NECK_LINES',)),
+    (r"wrinkles?", ('NOSE_FOLDS', 'MOUTH_LINES', 'FOREHEAD_LINES', 'FROWN_LINES', 'UNDER_EYES', 'CROWS_FEET')))
 _SMALL = re.compile(r"\b(a (little|bit|touch|tad|hair)|slightly|somewhat)\b", re.I)
 _AIRBORNE = re.compile(
     r"\b(float\w*|hover\w*|fl(y|ies|ying)|hang\w*|air|sky|above|ceiling|wall|orbit\w*|space|planets?|clouds?|birds?|moon|"
@@ -859,6 +870,49 @@ def _unmeasured(shaped):
                                        "not matter here.".format(models[-1])}
 
 
+def _asked_away(request):
+    """The places of a face whose lines the request wants gone."""
+    if not _TAKE_AWAY.search(request):
+        return ()
+    found = []
+    for pattern, places in _LINES:
+        if re.search(pattern, request, re.I):
+            # "Wrinkles" alone means all of them; with a place that was named, only those.
+            if pattern == r"wrinkles?" and found:
+                continue
+            found += [place for place in places if place not in found]
+    return tuple(found)
+
+
+def _creased(figure, place):
+    """``(how deep the lines drawn there are, how uneven the shape is there)``, in metres."""
+    # The line itself, not all of the broader strip that is marked to take it away: that one's edge shifts when the skin is healed.
+    chosen, _width = pointing.named_place(figure, place, 0.009 * figure.get("aratasi_scale", 1.0) if place == 'NOSE_FOLDS' else None)
+    if chosen.sum() < 8:
+        return 0.0, 0.0
+    drawn = 0.0
+    mesh = figure.data
+    lines = mesh.attributes.get(folds.NAME)
+    skinned = any(slot.material is not None and details._SKIN in slot.material for slot in figure.material_slots)
+    if lines is not None and skinned and len(lines.data) == len(mesh.vertices):
+        table = numpy.empty(len(mesh.vertices) * 3, numpy.float32)
+        lines.data.foreach_get("vector", table)
+        deep = table.reshape(-1, 3)[:, 1]
+        soft = mesh.attributes.get(healing._SOFTEN)
+        if soft is not None and len(soft.data) == len(mesh.vertices):
+            taken = numpy.empty(len(mesh.vertices), numpy.float32)
+            soft.data.foreach_get("value", taken)
+            deep = deep * (1 - numpy.clip(taken, 0, 1))
+        drawn = float(numpy.percentile(deep[chosen], 98))
+    return drawn, healing.unevenness(figure, chosen)[1]
+
+
+def _figures_meant(request):
+    figures = [o for o in bpy.context.scene.objects if wardrobe.is_figure(o) and not o.hide_render]
+    named = [o for o in figures if o.name.lower() in request.lower()]
+    return named or (figures if len(figures) == 1 else [])
+
+
 class Check:
     """Follows one request, from its first change to the end."""
 
@@ -882,6 +936,7 @@ class Check:
         self.trades = None  # The specialists who have not looked at it yet, once it is their turn.
         self._followed = []  # Sounds that were made again because what they belong to had changed.
         self.refused = False  # The person said no to a step, so nothing is asked for again.
+        self._lines = {}  # (figure, place) -> how deep the lines were there, for a request to take them away.
 
     def starts(self):
         """Before the first change."""
@@ -889,6 +944,9 @@ class Check:
             self.before = feedback.snapshot()
             doctor.scan(bpy.context)
             self._issues = {issue.key for issue in doctor.issues}
+            # How the lines that are to go are now, to see at the end whether they went.
+            self._lines = {(figure.name, place): _creased(figure, place)
+                           for figure in _figures_meant(self.request) for place in _asked_away(self.request)}
 
     def saw(self, name, arguments, text, failed, *, changes):
         """After each step."""
@@ -1118,6 +1176,25 @@ class Check:
                     found["still", name] = "The movement of {:s}: {:s}".format(one_line(name), said.replace("WARNING: ", ""))
         return found
 
+    def _still_lined(self):
+        """Lines that were to be taken away and are still there."""
+        found = {}
+        for (name, place), (drawn, uneven) in self._lines.items():
+            figure = bpy.context.scene.objects.get(name)
+            if figure is None or not wardrobe.is_figure(figure):
+                continue
+            drawn_now, uneven_now = _creased(figure, place)
+            left = []
+            if drawn > 2e-5 and drawn_now > max(0.45 * drawn, 2e-5):
+                left.append("the lines drawn in the skin are still {:.0f} % as deep".format(100 * drawn_now / drawn))
+            if uneven > 3e-4 and uneven_now > max(0.6 * uneven, 3e-4):
+                left.append("the shape there is still {:.2f} mm uneven (it was {:.2f} mm)".format(uneven_now * 1000, uneven * 1000))
+            if left:
+                found["lines", name + " " + place] = (
+                    "The request asks for the {:s} of {:s} to go, but {:s}. Call mark with name {!r} and place {:s}, then edit_part with do HEAL on that part, and look "
+                    "at it close.".format(place.lower().replace("_", " "), one_line(name), " and ".join(left), name, place))
+        return found
+
     def faults(self):
         """Everything the tests find wrong with what this request did."""
         self._followed += mixing.settle()
@@ -1154,6 +1231,7 @@ class Check:
         found.update(self._bare(now, new, altered))
         found.update(self._still(now, new, altered))
         found.update(self._heard())
+        found.update(self._still_lined())
         found.update({("effect", title): text for title, text in effects.faults().items()})
         found.update({("film", what): text for what, text in footage.faults().items()})
         if _FILM.search(self.request) and (new or altered) and bpy.context.scene.camera is None:

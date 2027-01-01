@@ -10,7 +10,8 @@ import weakref
 _TOOLS = {
     "Modeling": ("add_object", "create_mesh", "create_surface", "update_object", "add_modifier", "select_mesh",
                  "move_vertices", "edit_part", "place", "name_part", "combine", "repeat"),
-    "Making a figure": ("add_person",), "Dressing the figure": ("dress",), "Forming a body": ("form_body",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
+    "Marking the place": ("mark",),
+    "Making a figure": ("add_person",), "Changing the age": ("set_age",), "Dressing the figure": ("dress",), "Forming a body": ("form_body",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
     "Painting": ("paint",), "Drawing": ("draw",), "Reading": ("read_reference",),
     "Sculpting": ("sculpt", "follow_model"), "Animating": ("animate",), "Directing": ("act",), "Bringing to life": ("small_motion",), "Letting it drive": ("travel",),
     "Working out the physics": ("simulate",), "Shaping the land": ("landscape",), "Growing plants": ("grow",), "Shaping the face": ("shape_face",), "Furnishing": ("furnish",), "Choosing materials": ("set_material", "edit_nodes"),
@@ -32,7 +33,7 @@ _COMMANDS = {
     "pose": "Animating", "armature": "Rigging", "render": "Making the picture",
 }
 _MOVING = {"Animating", "Directing", "Bringing to life", "Letting it drive", "Working out the physics", "Making effects", "Filming"}
-_LOOKING = {"Planning", "Looking at it", "Checking", "Measuring", "Looking things up", "Making a note"}
+_LOOKING = {"Planning", "Marking the place", "Looking at it", "Checking", "Measuring", "Looking things up", "Making a note"}
 _SHOWN = 6.0  # Seconds a finished step keeps its word, before it is thinking again.
 
 _FRESH = {"request": None, "began": 0.0, "ended": 0.0, "step": 0, "since": 0.0, "words": "Thinking", "results": None,

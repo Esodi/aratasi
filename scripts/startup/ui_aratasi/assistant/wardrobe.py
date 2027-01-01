@@ -34,7 +34,12 @@ ITEMS = {
     'LONG_SLEEVES': (("top",), "long-sleeved top", 0.010, (0.13, 0.22, 0.20)),
     'TROUSERS': (("bottom",), "trousers", 0.007, (0.035, 0.045, 0.075)),
     'SHORTS': (("bottom",), "shorts", 0.007, (0.10, 0.09, 0.07)),
+    'JACKET': (("top",), "jacket", 0.021, (0.055, 0.05, 0.048)),
+    'SKIRT': (("bottom",), "skirt", 0.010, (0.09, 0.07, 0.11)),
+    'DRESS': (("top", "bottom"), "dress", 0.009, (0.22, 0.05, 0.07)),
+    'SHOES': (("feet",), "shoes", 0.007, (0.028, 0.02, 0.016)),
 }
+_AROUND = 48  # Points round a skirt or a shoe.
 USUAL = ('T_SHIRT', 'TROUSERS')
 _FILL = {"top": 'T_SHIRT', "bottom": 'TROUSERS'}
 
@@ -115,18 +120,20 @@ def _wanted(item, figure, points):
     arm, upper, head = _parts(figure, points)
     waist, slack = marks["navel"][2], 0.03 * height
     sleeve = None
-    if item in {'T_SHIRT', 'LONG_SLEEVES'}:
-        low, high = waist - 0.085 * height, 0.838 * height
-        shoulder, end = marks["shoulder"], marks["elbow" if item == 'T_SHIRT' else "wrist"]
-        share = 0.62 if item == 'T_SHIRT' else 0.96
+    if item in {'T_SHIRT', 'LONG_SLEEVES', 'JACKET', 'DRESS'}:
+        low, high = waist - {'JACKET': 0.052, 'DRESS': 0.015}.get(item, 0.085) * height, (0.858 if item == 'JACKET' else 0.838) * height
+        short = item in {'T_SHIRT', 'DRESS'}
+        shoulder, end = marks["shoulder"], marks["elbow" if short else "wrist"]
+        share = 0.62 if item == 'T_SHIRT' else 0.4 if item == 'DRESS' else 0.96
         along = end - shoulder
         length = np.linalg.norm(along)
         along /= length
         sided = np.column_stack((x, points[:, 1], z))
         on_arm = arm > 0.5
-        torso = (~on_arm) & (head < 0.5) & (z > low - slack) & (z < high + slack)
+        # A jacket closes higher round the neck.
+        torso = (~on_arm) & (head < (0.8 if item == 'JACKET' else 0.5)) & (z > low - slack) & (z < high + slack)
         sleeves = on_arm & ((sided - shoulder) @ along < share * length + slack)
-        if item == 'T_SHIRT':
+        if short:
             sleeves &= upper > 0.35
         sleeve = (shoulder + along * share * length, along)
         return torso | sleeves, low, high, sleeve
@@ -135,12 +142,148 @@ def _wanted(item, figure, points):
     return (arm < 0.25) & (z > low - slack) & (z < high + slack), low, high, sleeve
 
 
+def _hull(points):
+    """The outline round some places of a plane, counterclockwise."""
+    ordered = sorted(set(map(tuple, np.round(points, 5).tolist())))
+    if len(ordered) < 3:
+        return ordered
+
+    def half(places):
+        kept = []
+        for p in places:
+            while len(kept) >= 2 and (kept[-1][0] - kept[-2][0]) * (p[1] - kept[-2][1]) - (kept[-1][1] - kept[-2][1]) * (p[0] - kept[-2][0]) <= 0:
+                kept.pop()
+            kept.append(p)
+        return kept[:-1]
+    return half(ordered) + half(ordered[::-1])
+
+
+def _reach(outline, middle):
+    """How far the outline is from ``middle`` in each of the directions round it."""
+    angles = np.linspace(0, 2 * np.pi, _AROUND, endpoint=False)
+    ways = np.column_stack((np.cos(angles), np.sin(angles)))
+    found = np.zeros(_AROUND)
+    ring = np.array(outline) - middle
+    for a, b in zip(ring, np.roll(ring, -1, axis=0)):
+        along = b - a
+        across = ways[:, 0] * along[1] - ways[:, 1] * along[0]
+        with np.errstate(divide='ignore', invalid='ignore'):
+            far = (a[0] * along[1] - a[1] * along[0]) / across
+            share = (a[0] * ways[:, 1] - a[1] * ways[:, 0]) / across
+        met = (np.abs(across) > 1e-12) & (far > 0) & (share >= -1e-6) & (share <= 1 + 1e-6)
+        found[met] = np.maximum(found[met], far[met])
+    return found, ways
+
+
+def _rings(rings, closed=False):
+    """A skin over rings of points, each after the other; ``closed`` shuts both ends."""
+    vertices = [tuple(p) for ring in rings for p in ring]
+    faces = []
+    for i in range(len(rings) - 1):
+        a, b = i * _AROUND, (i + 1) * _AROUND
+        faces += [(a + j, a + (j + 1) % _AROUND, b + (j + 1) % _AROUND, b + j) for j in range(_AROUND)]
+    if closed:
+        faces.append(tuple(range(_AROUND))[::-1])
+        faces.append(tuple(range((len(rings) - 1) * _AROUND, len(rings) * _AROUND)))
+    return vertices, faces
+
+
+def _skirt(figure, points, stand):
+    """One tube from the waist to above the knees, round both legs, which hangs and does not go in again."""
+    marks = {key: np.array(value) for key, value in figure[skeleton.LANDMARKS].items()}
+    height = marks["top of the head"][2]
+    arm = _parts(figure, points)[0]
+    high, low = marks["navel"][2] + 0.005 * height, marks["knee"][2] + 0.035 * height
+    body = points[(arm < 0.25) & (points[:, 2] > low - 0.03 * height) & (points[:, 2] < high + 0.03 * height)]
+    hips = body[np.abs(body[:, 2] - (high + low) / 2) < 0.12 * height]
+    middle = np.array((0.0, (hips[:, 1].min() + hips[:, 1].max()) / 2))
+    rings, before = [], None
+    for step in range(25):
+        share = step / 24
+        z = high + (low - high) * share
+        band = body[np.abs(body[:, 2] - z) < 0.016 * height * min(0.35 + share * 3, 1.0)]  # Close at the waist.
+        if len(band) < 12:
+            continue
+        reach, ways = _reach(_hull(band[:, :2]), middle)
+        reach += stand * min(0.65 + share * 3, 1.0) + 0.022 * height * share ** 1.5
+        if before is not None:
+            reach = np.maximum(reach, before)  # Cloth hangs: it does not follow the body in below the hips.
+        before = reach
+        rings.append([(middle[0] + ways[j, 0] * reach[j], middle[1] + ways[j, 1] * reach[j], z) for j in range(_AROUND)])
+    return _rings(rings)
+
+
+def _shoes(figure, points, stand):
+    """A closed shoe round each foot, without the toes showing through."""
+    marks = {key: np.array(value) for key, value in figure[skeleton.LANDMARKS].items()}
+    height = marks["top of the head"][2]
+    floor, top = points[:, 2].min(), marks["ankle"][2] + 0.004 * height
+    vertices, faces = [], []
+    angles = np.linspace(0, 2 * np.pi, _AROUND, endpoint=False)
+    ways = np.column_stack((np.cos(angles), np.sin(angles)))
+    for side in (1.0, -1.0):
+        foot = points[(points[:, 2] < top) & (points[:, 0] * side > 0)]
+        if len(foot) < 40:
+            continue
+        back, front = foot[:, 1].max(), foot[:, 1].min()
+        slices = []
+        for step in range(25):
+            share = step / 24
+            y = back + (front - back) * share
+            band = foot[np.abs(foot[:, 1] - y) < 0.009 * height]
+            if len(band) < 8:
+                continue
+            flat = band[:, (0, 2)]
+            middle = (flat.min(axis=0) + flat.max(axis=0)) / 2
+            slices.append((step, y, middle, _reach(_hull(flat), middle)[0]))
+        if len(slices) < 4:
+            continue
+        # Evened out from slice to slice, so that no toe shows, and never much inside what it covers.
+        reaches = np.array([reach for _step, _y, _middle, reach in slices])
+        middles = np.array([middle for _step, _y, middle, _reach_ in slices])
+        smooth, centred = reaches.copy(), middles.copy()
+        for _ in range(4):
+            padded = np.vstack((smooth[:1], smooth, smooth[-1:]))
+            smooth = np.maximum((padded[:-2] + 2 * padded[1:-1] + padded[2:]) / 4, reaches * 0.97)
+            smooth = (2 * smooth + np.roll(smooth, 1, axis=1) + np.roll(smooth, -1, axis=1)) / 4
+            padded = np.vstack((centred[:1], centred, centred[-1:]))
+            centred = (padded[:-2] + 2 * padded[1:-1] + padded[2:]) / 4
+        rings = []
+        for (step, y, _middle, _reach_), middle, reach in zip(slices, centred, smooth):
+            # Round at the heel and the toe.
+            end = min(step, 24 - step)
+            reach = (reach + stand) * (1.0 if end >= 2 else 0.62 + 0.19 * end)
+            y_out = y + (stand if step == 0 else -stand * 1.6 if step == 24 else 0.0)
+            rings.append([(middle[0] + ways[j, 0] * reach[j], y_out, max(middle[1] + ways[j, 1] * reach[j], floor)) for j in range(_AROUND)])
+        more, shut = _rings(rings, closed=True)
+        faces += [tuple(i + len(vertices) for i in face) for face in shut]
+        vertices += more
+    return vertices, faces
+
+
+def _shaped(figure, vertices, faces):
+    """A mesh of these, every face outwards."""
+    piece = bpy.data.meshes.new("aratasi garment")
+    piece.from_pydata(vertices, [], faces)
+    form = bmesh.new()
+    form.from_mesh(piece)
+    bmesh.ops.recalc_face_normals(form, faces=form.faces)
+    form.to_mesh(piece)
+    form.free()
+    piece.shade_smooth()
+    return piece
+
+
 def _cut(figure, item):
     """The garment as a mesh, in the figure's own directions."""
     points = _skin(figure)
-    wanted, low, high, sleeve = _wanted(item, figure, points)
     height = figure[skeleton.LANDMARKS]["top of the head"][2]
     stand = ITEMS[item][2] * height / 1.7
+    if item == 'SKIRT':
+        return _shaped(figure, *_skirt(figure, points, stand))
+    if item == 'SHOES':
+        return _shaped(figure, *_shoes(figure, points, stand))
+    wanted, low, high, sleeve = _wanted(item, figure, points)
     mesh = figure.data
     body = BVHTree.FromPolygons([tuple(p) for p in points], [tuple(p.vertices) for p in mesh.polygons])
     faces = [face for face in mesh.polygons if all(wanted[i] for i in face.vertices)]
@@ -173,8 +316,20 @@ def _cut(figure, item):
     def all_of():
         return [*form.verts, *form.edges, *form.faces]
 
+    def of(faces):
+        return list({v for f in faces for v in f.verts}) + list({e for f in faces for e in f.edges}) + faces
+
+    def trunk(face):
+        """Not of an arm: arms hang lower than the waist, and are cut where their sleeve ends."""
+        if sleeve is None:
+            return True
+        place, along = Vector(sleeve[0]), Vector(sleeve[1])
+        c = face.calc_center_median()
+        off = Vector((abs(c.x), c.y, c.z)) - place
+        return not ((off - along * off.dot(along)).length < 0.055 * height and off.dot(along) > -0.2 * height)
+
     halve(all_of(), (0, 0, high), (0, 0, 1))
-    halve(all_of(), (0, 0, low), (0, 0, -1))
+    halve(of([f for f in form.faces if trunk(f)]), (0, 0, low), (0, 0, -1))
     if sleeve is not None:
         place, along = sleeve
         for side in (1.0, -1.0):
@@ -182,8 +337,7 @@ def _cut(figure, item):
             some = [f for f in form.faces if f.calc_center_median().x * side > place[0] * 0.8 and
                     (Vector((abs(f.calc_center_median().x), f.calc_center_median().y, f.calc_center_median().z)) - Vector(place)).length < 0.22 * height]
             if some:
-                geometry = list({v for f in some for v in f.verts}) + list({e for f in some for e in f.edges}) + some
-                halve(geometry, (place[0] * side, place[1], place[2]), (along[0] * side, along[1], along[2]))
+                halve(of(some), (place[0] * side, place[1], place[2]), (along[0] * side, along[1], along[2]))
     form.normal_update()
     for vert in form.verts:
         vert.co += vert.normal * stand
@@ -200,7 +354,15 @@ def _cut(figure, item):
     form.to_mesh(piece)
     form.free()
     piece.shade_smooth()
-    return piece
+    if item != 'DRESS':
+        return piece
+    # The top of it and the skirt, as one thing.
+    vertices = [tuple(v.co) for v in piece.vertices]
+    faces = [tuple(p.vertices) for p in piece.polygons]
+    below, more = _skirt(figure, points, stand * 1.15)
+    faces += [tuple(i + len(vertices) for i in face) for face in more]
+    bpy.data.meshes.remove(piece)
+    return _shaped(figure, vertices + below, faces)
 
 
 def _cloth(figure, item, color):
@@ -210,9 +372,10 @@ def _cloth(figure, item, color):
     shader = next(node for node in material.node_tree.nodes if node.type == 'BSDF_PRINCIPLED')
     color = (*(color if color is not None else ITEMS[item][3]), 1.0)
     shader.inputs["Base Color"].default_value = color
-    shader.inputs["Roughness"].default_value = 0.85
+    rough = 0.42 if item == 'SHOES' else 0.85
+    shader.inputs["Roughness"].default_value = rough
     material.diffuse_color = color
-    material.roughness = 0.85
+    material.roughness = rough
     return material
 
 
@@ -262,6 +425,8 @@ def put_on(figure, item, color=None):
     obj = bpy.data.objects.new(mesh.name, mesh)
     obj[TAG] = item
     obj[_FACES] = len(mesh.polygons)
+    if item in {'SKIRT', 'DRESS'}:
+        obj[skeleton.HANGS] = True
     (figure.users_collection[0] if figure.users_collection else bpy.context.scene.collection).objects.link(obj)
     obj.parent = figure
     bpy.context.view_layer.update()
@@ -316,7 +481,7 @@ def dress(args):
     chosen = [(entry["item"], details._color(entry["color"]) if entry.get("color") else None) for entry in wear]
     covered = [slot for item, _color in chosen for slot in ITEMS[item][0]]
     if len(covered) != len(set(covered)):
-        raise ToolError("two of these are worn in the same place: give one for the top and one for below")
+        raise ToolError("two of these are worn in the same place: give one for the top and one for below, or a dress for both")
     made = [put_on(figure, item, None if color is None else color[:3]) for item, color in chosen]
     keep_dressed()
     return "{:s} now wears {:s}. They are plain, close-fitting clothes of their own: {:s}".format(

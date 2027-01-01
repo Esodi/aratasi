@@ -41,6 +41,7 @@ DEFAULTS = {
     "assistant_check": True,  # Test the work and let the assistant put right what is found, before it is finished.
     "assistant_look": True,  # Show models that can see a picture after each turn that changed something.
     "assistant_keep_history": True,  # Conversations and notes are kept on this computer, to be taken up again.
+    "assistant_width": 348,  # How wide the assistant's column is, see studio/talk.py.
     "assistant_style": "REALISTIC",  # How real what it makes is to look: REALISTIC, STYLISED or QUICK, see assistant/style.py.
     "assistant_library": False,  # Whether the person said yes to fetching things from free libraries, see assistant/library.py.
     "assistant_experts": True,  # Let detailed work be looked at again as one trade after the other would.

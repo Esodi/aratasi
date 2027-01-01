@@ -18,7 +18,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Vector
 
 from .. import stages
-from . import room
+from . import healing, pointing, room
 from .base import ToolError, brushed, figure, find_mesh, rounded, vector
 
 _LIBRARY = "brushes/essentials_brushes-mesh_sculpt.blend/Brush/"
@@ -91,6 +91,63 @@ def _surface(obj, point):
     if not found:
         raise ToolError("{:s} has no surface to sculpt".format(obj.name))
     return matrix @ location, (matrix.to_3x3().inverted_safe().transposed() @ normal).normalized()
+
+
+def _where_aimed(obj, strokes, radius):
+    """Which points lie within the brush of the strokes, before anything is done."""
+    if not len(obj.data.vertices) or len(obj.data.vertices) > 1_500_000:
+        return None
+    points = _positions(obj.data) @ numpy.array(obj.matrix_world.to_3x3(), numpy.float32).T + numpy.array(obj.matrix_world.translation, numpy.float32)
+    chosen = numpy.zeros(len(points), bool)
+    for stroke in strokes:
+        chosen |= pointing._along(points, numpy.array(stroke, float)) <= radius
+    return chosen
+
+
+def _unevenness(obj, chosen):
+    """How far off an even surface those points are on the whole, in metres, or None where that cannot be told."""
+    if chosen is None or not 20 <= chosen.sum() <= 60_000 or not obj.data.edges:
+        return None
+    try:
+        return healing.unevenness(obj, chosen)[1]
+    except (ValueError, IndexError):
+        return None
+
+
+def _told(obj, before, after, strokes, radius, brush, symmetry, there, was):
+    """What the strokes did, beyond how many points went: where, which way, and whether the surface got more or less even."""
+    matrix = numpy.array(obj.matrix_world.to_3x3(), numpy.float32)
+    change = (after - before) @ matrix.T
+    steps = numpy.linalg.norm(change, axis=1)
+    moved = steps > min(1e-6, radius * 1e-4)
+    if not moved.any():
+        return ""
+    words = ""
+    mesh = obj.data
+    normals = numpy.empty(len(mesh.vertices) * 3, numpy.float32)
+    mesh.vertex_normals.foreach_get("vector", normals)
+    normals = normals.reshape(-1, 3) @ numpy.linalg.inv(numpy.array(obj.matrix_world.to_3x3()))
+    normals /= numpy.maximum(numpy.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+    way = float((change[moved] * normals[moved]).sum(axis=1).sum() / steps[moved].sum())
+    words += ". Mostly {:s}".format("outwards" if way > 0.35 else "inwards" if way < -0.35 else "along the surface")
+    if brush not in _DRAGS and not symmetry:
+        # Measured from where the points were, and to whichever stroke is nearest.
+        places = before[moved] @ matrix.T + numpy.array(obj.matrix_world.translation, numpy.float32)
+        away = numpy.min([pointing._along(places, numpy.array(stroke, float)) for stroke in strokes], axis=0)
+        off = float((away * steps[moved]).sum() / steps[moved].sum())
+        words += ", on average {:s} m from your stroke".format(figure(off))
+        if off > radius * 0.9:
+            words += ". WARNING: that is not where you aimed; mark the place on a picture and use its points"
+    if brush in _DRAGS:
+        dragged = float((strokes[0][-1] - strokes[0][0]).length)
+        if float(steps.max()) < 0.35 * dragged:
+            words += ". WARNING: you dragged {:s} m but it went {:s} m only: raise strength, or use a larger radius".format(figure(dragged), figure(float(steps.max())))
+    elif float(steps.max()) < 0.03 * radius:
+        words += ". WARNING: almost nothing changed. Raise strength, go over it several times, or for taking a crease or bump away use mark and edit_part with do HEAL"
+    now = _unevenness(obj, there)
+    if was is not None and now is not None:
+        words += ". Unevenness under the brush: {:.2f} mm before, {:.2f} mm now".format(was * 1000, now * 1000)
+    return words
 
 
 def _facing(obj, brush, points, radius):
@@ -215,11 +272,16 @@ def sculpt(args):
             setattr(obj.data, name, axis in symmetry)
 
         before = _positions(obj.data)
+        # How the surface is where the brush is to go, to say afterwards what the strokes did to it.
+        there = _where_aimed(obj, strokes, radius)
+        was = _unevenness(obj, there)
         done = 0
+        gone = []  # The strokes as they really went, on the surface.
         try:
             for points in strokes:
                 bpy.context.view_layer.update()
                 direction, points = _facing(obj, brush_name, points, radius)
+                gone.append(points)
                 if _stroke(obj, area, region, brush_name, direction, points, radius, pressure) == {'FINISHED'}:
                     done += 1
         finally:
@@ -250,6 +312,8 @@ def sculpt(args):
         return result + (". Nothing moved: either the mesh is too coarse for this radius (give detail {:s}, which rebuilds it with points that "
                          "far apart) or this brush has nothing to do on such a surface".format(figure(radius / 8)))
     result += ". {:d} of {:d} points moved, the furthest by {:s} m".format(moved, len(after), figure(furthest))
+    if len(after) == len(before):
+        result += _told(obj, before, after, gone, radius, brush_name, symmetry, there, was)
     if moved < 40 * len(strokes):
         result += ". WARNING: that is too few points for a clean form. detail {:s} rebuilds the mesh with points that far apart".format(
             figure(radius / 8))

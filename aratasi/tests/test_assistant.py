@@ -350,7 +350,8 @@ def every_tool_in_a_conversation():
             check("{:s} gets through a conversation".format(tool["name"]), not problem, problem)
     finally:
         tools.execute = real
-    check("and nearly all were run", len(set(ran)) >= len(tools.TOOLS) - 19, sorted({t["name"] for t in tools.TOOLS} - set(ran)))
+    # Those that need something to be there are not run on an empty scene.
+    check("and nearly all were run", len(set(ran)) >= len(tools.TOOLS) - 21, sorted({t["name"] for t in tools.TOOLS} - set(ran)))
 
 
 def every_tool():
@@ -422,6 +423,8 @@ def every_tool():
         ("add_person", {"kind": "MAN", "name": "Walker", "height": 1.8, "location": [6, 6, 0]}),
         ("form_body", {"name": "Worm", "forms": [{"part": "body", "path": [[9, 9, 0.1, 0.05], [9, 9.3, 0.1, 0.08], [9, 9.6, 0.1, 0.03]]}]}),
         ("shape_face", {"name": "Walker", "kind": "CHANGE", "change": [{"part": "JAW_WIDTH", "by": -4}]}),
+        ("set_age", {"name": "Walker", "age": 55}),
+        ("mark", {"name": "Walker", "place": "NOSE_FOLDS"}),
         ("act", {"name": "Walker", "motion": "NOD"}),
         ("small_motion", {"kind": "BLINK", "name": "Walker"}),
         ("film", {"subject": "Walker", "framing": "FACE", "seconds": 1, "blur": 40}),

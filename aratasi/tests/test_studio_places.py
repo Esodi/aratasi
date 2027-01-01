@@ -219,6 +219,10 @@ def steps():
     before = kept.data["assistant_library"]
     pointer.scrolls["talk.setup"] = 1e5
     yield 0.3
+    check("the rest of the settings are one press away", has("talk.more") and not has("talk.library"))
+    yield from click("talk.more")
+    pointer.scrolls["talk.setup"] = 1e5
+    yield 0.4
     check("its last switches are within reach", has("talk.library") and has("talk.start"))
     shot("place_setup_end")
     yield from click("talk.library")

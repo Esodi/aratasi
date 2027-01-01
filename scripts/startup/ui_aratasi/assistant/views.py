@@ -19,7 +19,7 @@ import numpy as np
 from mathutils import Euler, Vector
 
 from .. import copies, doctor, hardware, lighting, materials, motion, project, quality, stages
-from . import picture
+from . import picture, pointing
 from .base import ToolError, find, one_line, rounded, vector
 
 _DIRECTIONS = {
@@ -603,6 +603,8 @@ def look(args):
             _aim(camera, direction, centre, span, size)
             if eye is not None:
                 _stand(camera, eye, centre, width or (span if focus else None))
+        # How it is taken, so that a place seen on it can be followed back into the scene. Lines drawn by the window have their own eye.
+        number = None if style == "WIREFRAME" else pointing.remember(scene.camera, wide, high)
         if style == "WIREFRAME":
             scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = _WIDTH, _HEIGHT, 100
             scene.render.filepath = path
@@ -613,6 +615,11 @@ def look(args):
             with _lit(style == "RENDERED") as dark:
                 _taken(path, 'BLENDER_EEVEE' if style == "RENDERED" else 'BLENDER_WORKBENCH', wide, high)
     words = "picture from {!s}".format(rounded(eye)) if eye is not None else "picture through the camera" if view == "CAMERA" else "picture from the {:s}".format(view.lower())
+    if number is not None:
+        words = "picture {:d}: {:s}".format(number, words)
+    if args.get("rulers"):
+        _ruled(path)
+        words += ", with rulers in shares from its left and its top"
     if surfaces:
         words += ", with its textures (style SOLID shows the form alone)"
     if style != "WIREFRAME" and dark:
@@ -663,6 +670,26 @@ def _finished(args, view, focus):
 
 # -----------------------------------------------------------------------------
 # Pictures as numbers
+
+def _ruled(path):
+    """Lines at every tenth of a picture, numbered, written over it."""
+    rows = pixels(path)
+    high, wide = rows.shape[:2]
+    for step in range(1, 10):
+        share = step / 10
+        for line in (rows[:, int(share * wide), :3], rows[int(share * high), :, :3]):
+            line[:] = line * 0.6 + (0.0 if line.mean() > 0.45 else 0.4)
+        _write_number(rows, "{:.1f}".format(share), int(share * wide) + 3, 4)
+        _write_number(rows, "{:.1f}".format(share), 4, int(share * high) + 3)
+    image = bpy.data.images.new("Assistant ruled", wide, high, alpha=True)
+    try:
+        image.pixels.foreach_set(np.ascontiguousarray(rows[::-1], dtype=np.float32).ravel())
+        image.filepath_raw = path
+        image.file_format = 'PNG'
+        image.save()
+    finally:
+        bpy.data.images.remove(image)
+
 
 def pixels(path, largest=None):
     """The picture as rows from the top, of red, green, blue and alpha."""

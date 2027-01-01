@@ -17,7 +17,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProp
 
 from .. import column, desk, hooks, progress, state
 from . import (agent, antigravity, attach, checkpoints, claude_code, codex, files, journal, keystore, library, physics, programs,
-               providers, skills, tools, views, style, ways)
+               providers, skills, spot, tools, views, style, ways)
 
 _SCRIPT_ROWS = 40  # Of a script shown in the panel before it has to be opened.
 
@@ -68,6 +68,11 @@ def chosen():
 
 def chosen_model():
     return state.data["assistant_model_" + chosen()]
+
+
+def local_models_known():
+    """The models of Ollama on this computer, or None where it has not been asked: asking takes a moment."""
+    return _session["local_models"]
 
 
 def model_choices():
@@ -255,6 +260,7 @@ def reset_all():
         _session["value"] = current
         reset()
     _draft.references.clear()
+    spot.forget()
 
 
 def resume(key):
@@ -409,7 +415,11 @@ def send(text):
     if way:
         notes.append(way)
     notes += ["<skill name=\"{:s}\">\n{:s}\n</skill>".format(skill.key, skill.text) for skill in fitting]
+    place = spot.note()
+    if place:
+        notes.append(place)
     if current.ask(text, note="\n".join(notes)):
+        spot.forget()
         current.skills.update([skill.key for skill in fitting] + new_ways)
         if fitting:
             current.log.append(("action", "Working by the guide for {:s}".format(
@@ -858,12 +868,22 @@ def _paragraph(layout, width, text, icon='NONE'):
             first = False
 
 
+# The ways of working, by how they are paid.
+_GROUPS = (("With a plan you already have", ('claude_code', 'codex', 'antigravity')),
+           ("With a key, paid as you use it", ('anthropic', 'openrouter', 'kilo')),
+           ("Free and private", ('ollama',)))
+
+
 def _draw_settings(context, layout, width):
     box = layout.box()
     choice = chosen()
-    column = box.column(align=True)
-    for key, name, _description in CHOICES:
-        column.operator("aratasi.assistant_provider", text=name, depress=key == choice).provider = key
+    names = {key: name for key, name, _description in CHOICES}
+    for heading, keys in _GROUPS:
+        column = box.column(align=True)
+        column.label(text=heading)
+        for key in keys:
+            column.operator("aratasi.assistant_provider", text=names[key], depress=key == choice).provider = key
+    box.label(text="Which model")
     box.menu("ARATASI_MT_assistant_models", text=model_name())
     if choice != 'ollama' and not bpy.app.online_access:
         box.prop(context.preferences.system, "use_online_access", text="Allow online access")
@@ -885,6 +905,10 @@ def _draw_settings(context, layout, width):
         have = bool(keystore.api_key(choice))
         box.operator("aratasi.assistant_key", text="API key saved, change" if have else "Add API key",
                      icon='CHECKMARK' if have else 'LOCKED').service = choice
+    _paragraph(box, width - 2, privacy_note())
+    box.prop(context.window_manager, "aratasi_more", text="More settings", icon='DOWNARROW_HLT' if context.window_manager.aratasi_more else 'RIGHTARROW')
+    if not context.window_manager.aratasi_more:
+        return
     box.prop(context.window_manager, "aratasi_auto", text="Auto mode: go ahead without asking")
     row = box.row()
     row.enabled = asking() != 'AUTO'
@@ -894,7 +918,6 @@ def _draw_settings(context, layout, width):
     box.prop(context.window_manager, "aratasi_check", text="Check its own work")
     box.prop(context.window_manager, "aratasi_library", text="Fetch from the free libraries")
     box.prop(context.window_manager, "aratasi_at_start", text="Open when aratasi starts")
-    _paragraph(box, width - 2, privacy_note())
 
 
 def _fitting(line, max_width):
@@ -1017,6 +1040,9 @@ def draw_panel(layout, context):
         row.operator("aratasi.assistant_reference_clear", text="", icon='X')
     else:
         row.operator("aratasi.assistant_reference", icon='IMAGE_DATA')
+    row = col.row(align=True)
+    row.operator("aratasi.point_at", icon='BRUSH_DATA', text="Point at It" if not spot.pending else
+                 ", ".join("{:s} on {:s}".format(part, name) for name, part in spot.pending))
     if problem:
         _paragraph(layout, width - 2, problem, 'INFO')
 
@@ -1223,7 +1249,7 @@ classes = (
 
 
 def register():
-    for cls in classes:
+    for cls in classes + spot.classes:
         bpy.utils.register_class(cls)
     bpy.types.WindowManager.aratasi_prompt = StringProperty(name="Request", options={'SKIP_SAVE'})
     bpy.types.WindowManager.aratasi_assistant_settings = BoolProperty(
@@ -1242,6 +1268,7 @@ def register():
     bpy.types.WindowManager.aratasi_at_start = BoolProperty(
         name="Open when aratasi starts", get=_get_at_start, set=_set_at_start)
     bpy.types.WindowManager.aratasi_accept = BoolProperty(name="I accept this risk", get=_get_accept, set=_set_accept)
+    bpy.types.WindowManager.aratasi_more = BoolProperty(name="More settings", description="Asking, looks, checking and the free libraries", options={'SKIP_SAVE'})
     bpy.types.WindowManager.aratasi_keep_history = BoolProperty(
         name="Keep conversations and notes", get=_get_keep_history, set=_set_keep_history,
         description="On this computer, so that a conversation can be taken up again after aratasi is closed or stops")
@@ -1264,8 +1291,9 @@ def unregister():
     del bpy.types.WindowManager.aratasi_style
     del bpy.types.WindowManager.aratasi_at_start
     del bpy.types.WindowManager.aratasi_accept
+    del bpy.types.WindowManager.aratasi_more
     del bpy.types.WindowManager.aratasi_keep_history
     del bpy.types.WindowManager.aratasi_check
     del bpy.types.WindowManager.aratasi_assistant_settings
-    for cls in reversed(classes):
+    for cls in reversed(classes + spot.classes):
         bpy.utils.unregister_class(cls)

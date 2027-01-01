@@ -19,7 +19,7 @@ import weakref
 import bpy
 
 from .. import assistant, progress, project, state
-from ..assistant import checkpoints, journal, keystore, library, providers, style
+from ..assistant import checkpoints, journal, keystore, library, providers, spot, style
 from . import look, paint, parts, shell, ui, work
 from .ui import io
 
@@ -156,15 +156,32 @@ def _code_lines(code, size, width):
     return lines
 
 
+def _grip(drawn, x, bottom, top):
+    """The edge of the column, to drag it wider or narrower."""
+    p, s = drawn.p, drawn.s
+
+    def drag(_context, start, dx, _dy, _event):
+        parts.set_assistant_width(start - dx / s)
+
+    def toggle(_context):
+        parts.set_assistant_width(parts.ASSISTANT if parts.assistant_width() > parts.ASSISTANT + 40 else 600)
+        state.save()
+    hover = drawn.zone("talk.width", x - 8 * s, bottom + 24 * s, 16 * s, top - bottom - 72 * s, drag=drag, release=lambda c: state.save(), click=toggle,
+                       field=parts.assistant_width(), tip="Drag to make the assistant wider or narrower")
+    middle = (top + bottom) / 2
+    p.rect(x - 3 * s, middle - 24 * s, 6 * s, 48 * s, "accent" if hover or drawn.pressed("talk.width") else "line", 3 * s)
+
+
 def column(drawn):
     if not parts.assistant_shown() or io.open == "picture":
         return
     p, s, context = drawn.p, drawn.s, drawn.context
-    w = parts.ASSISTANT * s
+    w = parts.assistant_width() * s
     x = p.width - w - parts.MARGIN * s / 2
     bottom, top = parts.MARGIN * s / 2, p.height - parts.MARGIN * s / 2
     p.sheet(x, bottom, w, top - bottom, 20 * s)
     drawn.block("talk", x, bottom, w, top - bottom)
+    _grip(drawn, x, bottom, top)
     inner, width = x + 18 * s, w - 36 * s
     current = assistant.session()
 
@@ -205,9 +222,10 @@ def column(drawn):
 def _auto(drawn, x, y, w):
     """Whether it goes ahead by itself: always in sight, as it decides what happens without a yes."""
     when = assistant.asking()
+    narrow = w < 290 * drawn.s  # No room for the words beside the switch: they are in the tip then.
     drawn.switch("talk.auto", x, y, w, 24 * drawn.s, "Auto mode", when == 'AUTO',
                  lambda c: assistant.set_asking('AUTO' if when != 'AUTO' else 'EVERY' if state.data["assistant_ask_first"] else 'MATTERS'),
-                 note={'AUTO': "Goes ahead without asking", 'EVERY': "Asks before every change", 'MATTERS': "Asks before scripts and files"}[when],
+                 note="" if narrow else {'AUTO': "Goes ahead without asking", 'EVERY': "Asks before every change", 'MATTERS': "Asks before scripts and files"}[when],
                  last=True, tip="Goes ahead without a yes for each step. " + _STILL)
 
 
@@ -259,6 +277,14 @@ def _attached(drawn, x, y, w):
     """The files the conversation works from, above the box. Returns the y above them."""
     from ..assistant import attach
     p, s = drawn.p, drawn.s
+    if spot.pending:  # The places pointed at, which go with the next request.
+        y += 6 * s
+        words = ", ".join("{:s} on {:s}".format(part, name) for name, part in spot.pending)
+        p.rect(x, y, w, 26 * s, "well", 10 * s)
+        p.icon("pin", x + 7 * s, y + 6 * s, 14 * s)
+        p.text(x + 27 * s, y + 9 * s, words, 12, "ink", width=w - 54 * s)
+        drawn.sign("talk.unmark", x + w - 24 * s, y + 2 * s, 22 * s, "close", lambda c: spot.forget(), tip="Forget what was pointed at")
+        y += 26 * s
     paths = attach.all_of(assistant.workplace())
     if not paths:
         return y
@@ -516,7 +542,7 @@ def _prompt(drawn, x, y, w, current):
     busy = current is not None and current.busy
     typing = io.focus == "talk.prompt"
     size, line = round(14 * s, 1), 19 * s
-    room = w - 62 * s
+    room = w - 96 * s
     text = io.text if typing else context.window_manager.aratasi_prompt
     lines = paint.wrap(text, size, room) if text else ("",)
     visible = min(max(len(lines), 1), 6)
@@ -551,7 +577,7 @@ def _prompt(drawn, x, y, w, current):
     base = y + h - 12 * s - size
     left = x + 38 * s
     if not text:
-        p.text(left, base + 2 * s, "What would you like? @ to point", 14, "quiet", width=room)
+        p.text(left, base + 2 * s, "What would you like?", 14, "quiet", width=room)
     first = max(len(lines) - visible, 0)
     if typing:
         # Which line the caret is on.
@@ -574,6 +600,8 @@ def _prompt(drawn, x, y, w, current):
     drawn.sign("talk.picture", x + 5 * s, y + h - 36 * s, 28 * s, "file", _picture,
                tip="Attach files to work from: pictures, notes, models. Several at once if you like")
     ready = bool(text.strip()) and not problem and not busy
+    drawn.sign("talk.point", x + w - 68 * s, y + 6 * s, 29 * s, "pin", _point, on=bool(spot.pending),
+               tip="Point at it: circle the place you mean on the model, then say what to change there")
 
     def send(context):
         words = io.text if io.focus == "talk.prompt" else context.window_manager.aratasi_prompt
@@ -588,6 +616,10 @@ def _prompt(drawn, x, y, w, current):
 
 def _picture(_context):
     shell.later(lambda: bpy.ops.aratasi.assistant_reference('INVOKE_DEFAULT'), 0.02)
+
+
+def _point(_context):
+    shell.later(lambda: bpy.ops.aratasi.point_at('INVOKE_DEFAULT'), 0.02)
 
 
 def _question(drawn, x, y, w, ceiling, current):
@@ -642,25 +674,129 @@ def _question(drawn, x, y, w, ceiling, current):
     return y + h
 
 
+# Who can do the work, in the order shown: (heading, ((key, name, what to know), ...)).
+_WHO = (
+    ("With a plan you already have", (
+        ('claude_code', "Claude", "Your Claude plan, through Claude Code"),
+        ('codex', "ChatGPT", "Your ChatGPT plan, through Codex"),
+        ('antigravity', "Google Gemini", "Your Google account, through Antigravity"))),
+    ("With a key, paid as you use it", (
+        ('anthropic', "Claude API key", "Best results"),
+        ('openrouter', "OpenRouter", "Many models, some of them free"),
+        ('kilo', "Kilo", "Many models, some of them free"))),
+    ("Free and private", (
+        ('ollama', "On this computer", "Much less capable. Needs Ollama"),)))
+_KEYS_AT = {'anthropic': "https://platform.claude.com/settings/keys", 'openrouter': "https://openrouter.ai/keys", 'kilo': "https://app.kilo.ai/profile"}
+_more = {"open": False}
+
+
+def _ready(key):
+    """How far a way of working is set up: ``(words, whether it is ready)``."""
+    if key in assistant.PROGRAMS:
+        # Programs are asked only where the person uses aratasi, never where it is being tested.
+        known = assistant.programs.known.get(key) if bpy.app.factory_startup else assistant.program_status(key)
+        if known is None:
+            return "", False
+        if not known["installed"]:
+            return "Not installed", False
+        return ("Ready", True) if known["signed_in"] else ("Sign in", False)
+    if key == 'ollama':
+        found = assistant.local_models_known()
+        return ("", False) if found is None else ("Ready", True) if found else ("Not running", False)
+    return ("Ready", True) if keystore.api_key(key) else ("Needs a key", False)
+
+
+def _who(drawn, x, y, w, h, key, name, words, on):
+    """One way of working: its name, what to know, and whether it is ready."""
+    p, s = drawn.p, drawn.s
+    hover = drawn.zone("talk.where." + key, x, y, w, h, click=lambda c, key=key: _provider(key))
+    if on:
+        p.rect(x, y, w, h, "well", 12 * s, edge="accent", edge_width=1.5 * s)
+    elif hover:
+        p.rect(x, y, w, h, "hover", 12 * s)
+    dot = 14 * s
+    p.rect(x + 11 * s, y + (h - dot) / 2, dot, dot, "paper", dot / 2, edge="accent" if on else "quiet", edge_width=(4.5 if on else 1.5) * s)
+    status, ready = _ready(key)
+    used = p.text(x + w - 11 * s, y + h / 2 - 4 * s, status, 11.5, "accent" if ready else "quiet", bold=ready, align='RIGHT') if status else 0
+    p.text(x + 36 * s, y + h - 19 * s, name, 13.5, "ink", bold=on, width=w - 60 * s - used)
+    p.text(x + 36 * s, y + 8 * s, words, 11.5, "quiet", width=w - 60 * s - used)
+
+
+def _next_step(choice):
+    """
+    What is still to do before the chosen way can work, as ``[(kind, ...)]``, drawn under its line: nothing where all is set.
+    """
+    steps = []
+    program = assistant.PROGRAMS.get(choice)
+    if program is not None and program.warning and not state.data["assistant_accepted_" + choice]:
+        steps.append(("words", program.warning))
+    if program is not None and program.warning:
+        steps.append(("accept",))
+    if choice != 'ollama' and not bpy.app.online_access:
+        steps.append(("online",))
+    if program is not None:
+        words, todo = assistant.program_summary(choice)
+        if todo:
+            steps.append(("words", words))
+            steps.append((todo,))
+        elif words.startswith("Looking"):
+            steps.append(("words", words))
+    elif choice != 'ollama':
+        steps.append(("key", bool(keystore.api_key(choice))))
+    return steps
+
+
+def _step_height(p, s, step, w):
+    if step[0] == "words":
+        return p.paragraph_height(step[1], w - 20 * s, 12.5) + 12 * s
+    return {"accept": 36, "online": 38, "install": 40, "sign_in": 40, "key": 40}[step[0]] * s
+
+
+def _draw_step(drawn, choice, step, x, top, w):
+    p, s = drawn.p, drawn.s
+    high = _step_height(p, s, step, w)
+    y, kind = top - high, step[0]
+    program = assistant.PROGRAMS.get(choice)
+    half = (w - 8 * s) / 2
+    if kind == "words":
+        p.paragraph(x + 8 * s, top - 6 * s, step[1], w - 20 * s, 12.5, "ink")
+    elif kind == "accept":
+        key = "assistant_accepted_" + choice
+        drawn.switch("talk.accept", x + 8 * s, y, w - 16 * s, high, "I accept this risk", state.data[key], lambda c: state.put(key, not state.data[key]))
+    elif kind == "online":
+        drawn.switch("talk.online", x + 8 * s, y, w - 16 * s, high, "Allow aratasi to go online", False,
+                     lambda c: setattr(c.preferences.system, "use_online_access", True))
+    elif kind in {"install", "sign_in"}:
+        if kind == "install":
+            drawn.button("talk.install", x, y + 3 * s, half, 34 * s, "Get " + program.title, lambda c: bpy.ops.wm.url_open(url=program.install_url),
+                         kind='MAIN', size=13)
+        else:
+            drawn.button("talk.signin", x, y + 3 * s, half, 34 * s, "Sign in", _sign_in, kind='MAIN', size=13,
+                         tip="{:s}'s own page opens in your browser. aratasi never sees your password".format(program.title))
+        drawn.button("talk.recheck", x + half + 8 * s, y + 3 * s, half, 34 * s, "Check again",
+                     lambda c: bpy.ops.aratasi.assistant_check_sign_in(), kind='SOFT', size=13)
+    else:
+        have = step[1]
+        drawn.button("talk.key", x, y + 3 * s, half, 34 * s, "Change key" if have else "Add your key", _key,
+                     kind='SOFT' if have else 'MAIN', size=13, tip="It is kept encrypted on this computer")
+        drawn.button("talk.get_key", x + half + 8 * s, y + 3 * s, half, 34 * s, "Where to get one",
+                     lambda c: bpy.ops.wm.url_open(url=_KEYS_AT[choice]), kind='QUIET', size=13)
+    return y
+
+
 def setup_sheet(drawn):
-    """Where the assistant runs and when it asks."""
+    """Who does the work, with which model; and, under More settings, how."""
     if io.open != "talk":
         return
-    p, s, context = drawn.p, drawn.s, drawn.context
+    p, s = drawn.p, drawn.s
     choice = assistant.chosen()
-    online = choice != 'ollama'
     service = choice in providers.SERVICES
-    models = assistant.model_choices()[:7]
+    models = assistant.model_choices()[:6]
     note = assistant.privacy_note()
-    program = assistant.PROGRAMS.get(choice)
-    status, todo = assistant.program_summary(choice) if program else ("", "")
-    warning = program.warning if program else ""
     w = 380 * s
-    place, line, setting = 32 * s, 34 * s, 36 * s
-    access = online and not bpy.app.online_access
-    words = p.paragraph_height(note, w - 36 * s, 12.5)
-    status_words = p.paragraph_height(status, w - 36 * s, 13) + 12 * s if status else 0
-    warning_words = p.paragraph_height(warning, w - 36 * s, 12.5) + 12 * s if warning else 0
+    row, heading, line, setting = 44 * s, 24 * s, 32 * s, 36 * s
+    steps = _next_step(choice)
+    inner_width = w - 36 * s
     switches = (
         ("talk.check", "Check its own work", "assistant_check",
          "Tests what it made and lets it put right what is wrong. Uses a few more requests"),
@@ -671,27 +807,30 @@ def setup_sheet(drawn):
         ("talk.library", "Fetch from free libraries", "assistant_library", library.ABOUT),
         ("talk.start", "Open when aratasi starts", "assistant_at_start", ""))
     asks, looks = 62 * s, 62 * s
-    h = (86 * s + asks + looks + (len(assistant.CHOICES) + 1) // 2 * place + max(len(models), 1) * line + (line if service else 0) +
-         status_words + (warning_words + setting if warning else 0) + (40 * s if todo else 0) + (40 * s if access else 0) +
-         (40 * s if online and not program else 0) + len(switches) * setting + words + 28 * s)
-    right = p.width - (parts.ASSISTANT + parts.MARGIN + 4) * s
+    words = p.paragraph_height(note, inner_width, 12)
+    more = asks + looks + len(switches) * setting if _more["open"] else 0
+    h = (66 * s + sum(heading + len(group) * (row + 2 * s) for _title, group in _WHO) + sum(_step_height(p, s, step, inner_width) for step in steps) +
+         heading + max(len(models), 1) * line + (line if service else 0) + words + 16 * s + 40 * s + more)
+    right = p.width - (parts.assistant_width() + parts.MARGIN + 4) * s
     shown = min(h, p.height - 16 * s)
-    x, top, inner = parts._sheet(
-        drawn, right - w, max(p.height - shown - 40 * s, 8 * s), w, shown, title="Assistant")
+    x, top, inner = parts._sheet(drawn, right - w, max(p.height - shown - 40 * s, 8 * s), w, shown, title="Assistant")
     longer = h > shown + 1
     if longer:  # On a small screen the rest comes up with the wheel.
         room = shown - 56 * s
         top = drawn.scrolled("talk.setup", x, top - room, inner + 10 * s, room, h - 56 * s)
 
-    # Two to a row, in the short names, so that the sheet fits a small screen.
-    for index, (key, _name, tip) in enumerate(assistant.CHOICES):
-        if index % 2 == 0:
-            top -= place
-        _option(drawn, "talk.where." + key, x + index % 2 * inner / 2, top, inner / 2, place - 2 * s,
-                assistant.SHORT[key], key == choice, lambda c, key=key: _provider(key), tip=tip)
-    top -= 10 * s
-    p.rect(x + 8 * s, top + 4 * s, inner - 16 * s, 1 * s, "quiet", alpha=0.3)
+    for title, group in _WHO:
+        top -= heading
+        p.text(x + 4 * s, top + 7 * s, title, 12, "quiet", bold=True)
+        for key, name, words_ in group:
+            top -= row + 2 * s
+            _who(drawn, x, top + 2 * s, inner, row, key, name, words_, key == choice)
+            if key == choice:
+                for step in steps:
+                    top = _draw_step(drawn, choice, step, x, top, inner)
 
+    top -= heading
+    p.text(x + 4 * s, top + 7 * s, "Which model", 12, "quiet", bold=True)
     current = assistant.chosen_model()
     for index, (key, label, text) in enumerate(models):
         top -= line
@@ -699,58 +838,32 @@ def setup_sheet(drawn):
                 lambda c, key=key: bpy.ops.aratasi.assistant_model(model=key), note=text)
     if not models:
         top -= line
-        p.text(x + 10 * s, top + 12 * s, "Ollama is not running here, or has no models yet.", 13, "quiet",
-               width=inner - 20 * s)
+        p.text(x + 10 * s, top + 11 * s, "Ollama is not running here, or has no models yet.", 12.5, "quiet", width=inner - 20 * s)
     if service:
         top -= line
         drawn.row("talk.models", x + 8 * s, top, inner - 16 * s, line - 2 * s, "All models", "Search", _models,
                   arrow=True, tip="Every model there that can use aratasi's tools, with its price")
+    top -= 8 * s
+    p.paragraph(x + 4 * s, top, note, inner_width, 12, "quiet")
+    top -= words + 8 * s
 
-    if warning:
-        p.paragraph(x + 8 * s, top - 8 * s, warning, w - 36 * s, 12.5, "ink")
-        top -= warning_words + setting
-        key = "assistant_accepted_" + choice
-        drawn.switch("talk.accept", x + 8 * s, top, inner - 16 * s, setting, "I accept this risk", state.data[key],
-                     lambda c, key=key: state.put(key, not state.data[key]))
-    if status:
-        p.paragraph(x + 8 * s, top - 8 * s, status, w - 36 * s, 13, "ink")
-        top -= status_words
-    if todo:
-        top -= 40 * s
-        half = (inner - 24 * s) / 2
-        if todo == "install":
-            drawn.button("talk.install", x + 8 * s, top + 3 * s, half, 34 * s, "Get " + program.title,
-                         lambda c: bpy.ops.wm.url_open(url=program.install_url), kind='MAIN', size=13)
-        else:
-            drawn.button("talk.signin", x + 8 * s, top + 3 * s, half, 34 * s, "Sign in",
-                         _sign_in, kind='MAIN', size=13,
-                         tip="{:s}'s own page opens in your browser. aratasi never sees your password".format(program.title))
-        drawn.button("talk.recheck", x + 16 * s + half, top + 3 * s, half, 34 * s, "Check again",
-                     lambda c: bpy.ops.aratasi.assistant_check_sign_in(), kind='SOFT', size=13)
-    if access:
-        top -= 40 * s
-        drawn.switch("talk.online", x + 8 * s, top, inner - 16 * s, 38 * s, "Allow aratasi to go online", False,
-                     lambda c: setattr(c.preferences.system, "use_online_access", True))
-    if online and not program:
-        top -= 40 * s
-        have = bool(keystore.api_key(choice))
-        where = providers.SERVICES[choice][2] if service else "platform.claude.com"
-        drawn.row("talk.key", x + 8 * s, top, inner - 16 * s, 38 * s, "Key", "Saved" if have else "Add it", _key,
-                  arrow=True, tip="Create one at {:s}. It is kept encrypted on this computer".format(where))
-    top -= asks
-    p.text(x + 8 * s, top + 42 * s, "When should it ask you first?", 14, "quiet")
-    drawn.choice("talk.asks", x + 8 * s, top + 4 * s, inner - 16 * s, 28 * s, (
-        ('EVERY', "Every change", "Nothing in your scene changes without your yes"),
-        ('MATTERS', "Files, scripts", "Before scripts, and before anything beyond the scene, such as files and settings"),
-        ('AUTO', "Never (auto)", "Goes ahead by itself. " + _STILL)), assistant.asking(), assistant.set_asking, size=12.5)
-    top -= looks
-    p.text(x + 8 * s, top + 42 * s, "How should things look?", 14, "quiet")
-    drawn.choice("talk.style", x + 8 * s, top + 4 * s, inner - 16 * s, 28 * s, style.CHOICES, style.chosen(), style.choose, size=12.5)
-    for id, label, key, tip in switches:
-        top -= setting
-        drawn.switch(id, x + 8 * s, top, inner - 16 * s, setting, label, state.data[key],
-                     lambda c, key=key: state.put(key, not state.data[key]), tip=tip)
-    p.paragraph(x + 8 * s, top - 10 * s, note, w - 36 * s, 12.5, "quiet")
+    top -= 40 * s
+    drawn.button("talk.more", x, top + 4 * s, inner, 32 * s, "Fewer settings" if _more["open"] else "More settings",
+                 lambda c: _more.update(open=not _more["open"]), kind='SOFT', size=13, icon="up" if _more["open"] else "down")
+    if _more["open"]:
+        top -= asks
+        p.text(x + 8 * s, top + 42 * s, "When should it ask you first?", 14, "quiet")
+        drawn.choice("talk.asks", x + 8 * s, top + 4 * s, inner - 16 * s, 28 * s, (
+            ('EVERY', "Every change", "Nothing in your scene changes without your yes"),
+            ('MATTERS', "Files, scripts", "Before scripts, and before anything beyond the scene, such as files and settings"),
+            ('AUTO', "Never (auto)", "Goes ahead by itself. " + _STILL)), assistant.asking(), assistant.set_asking, size=12.5)
+        top -= looks
+        p.text(x + 8 * s, top + 42 * s, "How should things look?", 14, "quiet")
+        drawn.choice("talk.style", x + 8 * s, top + 4 * s, inner - 16 * s, 28 * s, style.CHOICES, style.chosen(), style.choose, size=12.5)
+        for id, label, key, tip in switches:
+            top -= setting
+            drawn.switch(id, x + 8 * s, top, inner - 16 * s, setting, label, state.data[key],
+                         lambda c, key=key: state.put(key, not state.data[key]), tip=tip)
     if longer:
         drawn.scrolled_end()
 

@@ -241,6 +241,13 @@ def grow(style, root, normal, corners, random, *, length=None, count=None, parti
         bend = random.normal(0, 1, (n, 1, 3)) * t ** 2 + random.normal(0, 0.5, (n, 1, 3)) * np.sin(t * 5 + random.random((n, 1, 1)) * 6) * t
         strands = strands + bend * (np.minimum(own, 0.16) * 0.10 * (0.5 + 5 * frizz) * loose)[:, None, None]
     strands = _off_the_skin(strands, skin, 0.0006, 1)
+    if style not in TIED:
+        # No single hair trails far beyond the cut: one that lost its way is as long as the longest of the others.
+        own = np.linalg.norm(np.diff(strands, axis=1), axis=2).sum(axis=1)
+        limit = np.percentile(own, 95) * 1.25
+        stray = own > limit
+        if stray.any():
+            strands[stray] = _resampled(strands[stray], limit / own[stray], strands.shape[1])
     # The first hairs at the edge are thin and short.
     edge = np.clip(hairline(root, style, top_of_ears(corners[:, 0])) / 0.011, 0, 1)
     baby = (random.random(n) > 0.25 + 0.75 * edge) & (style not in TIED | {'BUZZ'})

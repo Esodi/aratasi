@@ -22,10 +22,11 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 from .. import project, stages
+from . import healing
 from .base import ToolError, figure, find_mesh, in_viewport, one_line, rounded, vector
 from .meshes import _FACING, _extent, _matcher, _open, _span
 
-MOVES = ('MOVE', 'RESIZE', 'TURN', 'PUSH', 'STRETCH', 'FLATTEN', 'SMOOTH')  # The points stay the same ones.
+MOVES = ('MOVE', 'RESIZE', 'TURN', 'PUSH', 'STRETCH', 'FLATTEN', 'SMOOTH', 'HEAL')  # The points stay the same ones.
 CUTS = ('EXTRUDE', 'INSET', 'ROUND', 'CREASE', 'LINE', 'DELETE', 'FILL', 'DETACH')
 WHAT = MOVES + CUTS
 _WHERE = ("part", "facing", "angle", "box_min", "box_max", "near", "radius", "indices", "all", "selected", "piece")
@@ -304,7 +305,7 @@ def _moved(obj, mesh, args):
     else:
         if where is None:
             raise ToolError("say which region is meant: part, near with radius, box_min and box_max, facing, piece with near, indices, selected or all")
-        soft = max(float(args.get("soft", 0.0)), 0.0)
+        soft = max(float(args.get("soft", 0.0)), 0.0) if do != 'HEAL' else 0.0
         sides = [(where, False)] + ([(_mirrored(obj, where), True)] if args.get("mirror") else [])
         ways, inside = [], set()
         for described, other in sides:
@@ -313,6 +314,8 @@ def _moved(obj, mesh, args):
                 raise ToolError("no point of {:s} is there{:s}; read_mesh with points finds places on its surface".format(obj.name, " on the other side" if other else ""))
             weights = _around(verts, matrix, soft)
             inside.update(verts)
+            if do == 'HEAL':
+                continue
             if do == 'SMOOTH':
                 ways.append(({**weights, **dict.fromkeys(verts, 1.0)}, _smoothed(verts, weights, matrix, args)))
                 continue
@@ -333,6 +336,16 @@ def _moved(obj, mesh, args):
                 else:
                     targets[vert] = place, shares.get(vert, 1.0)
         targets = {vert: place for vert, (place, _share) in targets.items()}
+        if do == 'HEAL':
+            mesh.verts.ensure_lookup_table()
+            chosen = np.zeros(len(mesh.verts), bool)
+            chosen[[vert.index for vert in inside]] = True
+            numbers, where_, move, height = healing.faired(obj, chosen)
+            amount = min(max(float(args.get("strength", 1.0)), 0.0), 1.0)
+            # Only those that really move: far from the middle of the scene, writing a point back as it was still rounds it.
+            targets = {mesh.verts[i]: Vector(place + way * amount) for i, place, way in zip(numbers.tolist(), where_, move)
+                       if np.abs(way * amount).max() > 5e-7 * max(1.0, float(np.abs(place).max()))}
+            args["_healed"] = chosen, float(np.percentile(np.abs(height), 99)) if len(height) else 0.0
     faces = {face for vert in targets for face in vert.link_faces}
     faced = {face: face.normal.copy() for face in faces}
     layers = list(mesh.verts.layers.shape.values())
@@ -347,7 +360,7 @@ def _moved(obj, mesh, args):
     for face in faces:
         face.normal_update()
     turned = [face for face, before in faced.items() if before.length > 0.5 and face.normal.length > 0.5 and before.dot(face.normal) < -0.2]
-    if do not in {'TURN'} and len(turned) > max(2, len(faces) // 200):
+    if do not in {'TURN', 'HEAL'} and len(turned) > max(2, len(faces) // 200):
         raise ToolError("not done: {:d} faces would turn over, because that is too far for the room there. Make it smaller, choose a larger region, or give soft, so that the "
                         "surface around it goes along".format(len(turned)))
     return far, inside
@@ -484,8 +497,8 @@ def _taken_along(obj, before, after):
         if len(near) < 8:
             continue
         old, new = before[near], after[near]
-        if np.abs(new - old).max() < 1e-7:
-            continue
+        if (np.abs(new - old).max(axis=1) > 1e-7).mean() < 0.25:
+            continue  # Only a small patch near it changed: it stays, as a shirt does when a face is worked on.
         from_, to = old.mean(axis=0), new.mean(axis=0)
         left, _sizes, right = np.linalg.svd((old - from_).T @ (new - to))
         turn = right.T @ np.diag((1, 1, np.sign(np.linalg.det(right.T @ left.T)))) @ left.T
@@ -523,11 +536,11 @@ def edit_part(args):
         was = _extent([Vector(place) for place in places.values()])
         if do in MOVES:
             far, inside = _moved(obj, mesh, args)
-            if max(far.values(), default=0.0) < 1e-9:
+            if max(far.values(), default=0.0) < 1e-9 and do != 'HEAL':
                 raise ToolError("nothing would move: the region is as asked already")
             region = [matrix @ vert.co for vert in inside]
             text = "{:s} {:d} points{:s}; the furthest went {:s} m. The region now spans {:s}".format(
-                {'MOVE': "moved", 'RESIZE': "resized", 'TURN': "turned", 'PUSH': "pushed", 'STRETCH': "moved on", 'FLATTEN': "levelled", 'SMOOTH': "smoothed"}[do], len(inside),
+                {'MOVE': "moved", 'RESIZE': "resized", 'TURN': "turned", 'PUSH': "pushed", 'STRETCH': "moved on", 'FLATTEN': "levelled", 'SMOOTH': "smoothed", 'HEAL': "evened out"}[do], len(inside),
                 " and {:d} around them by less".format(len(far) - len(set(far) & inside)) if len(far) > len(inside) else "", figure(max(far.values())), _span(region))
             touched = {vert for vert, way in far.items() if way > 1e-9}
         else:
@@ -538,18 +551,25 @@ def edit_part(args):
             raise ToolError("not done: it would leave {:d} edges tangled. Choose the region or the amount differently".format(after["tangled edges"] - before["tangled edges"]))
         # What was not meant has to be where it was.
         others = [vert for vert in places if vert not in touched]
-        strayed = sum(1 for vert in others if vert.is_valid and (matrix @ vert.co - Vector(places[vert])).length > 1e-7)
+        strayed = sum(1 for vert in others if vert.is_valid and (matrix @ vert.co - Vector(places[vert])).length > 1e-7 * max(1.0, Vector(places[vert]).length))
         gone = sum(1 for vert in others if not vert.is_valid)
         if strayed:
             raise ToolError("not done: {:d} points outside the region would have moved".format(strayed))
         now = _extent([matrix @ vert.co for vert in mesh.verts])
         along = []
-        if do in MOVES and any(child.type == 'MESH' for child in obj.children):
+        if do in MOVES and do != 'HEAL' and any(child.type == 'MESH' for child in obj.children):
             along = np.array(list(places.values())), np.array([matrix @ vert.co for vert in places])
         opened = after["open edges"] - before["open edges"]
     along = _taken_along(obj, *along) if along else ()
     if along:
         text += ". {:s} went along".format(" and ".join(along))
+    if do == 'HEAL':
+        chosen, was_off = args["_healed"]
+        text += ". Unevenness there: {:.2f} mm before, {:s} now".format(was_off * 1000, healing.measured(obj, chosen))
+        if args.get("skin", True):
+            drawn = healing.soften_relief(obj, chosen, min(max(float(args.get("strength", 1.0)), 0.0), 1.0))
+            if drawn:
+                text += ". The fine lines that {:s} draws on the surface were taken away there too (skin false leaves them)".format(" and ".join(drawn))
     text += ". Outside it all {:d} points are exactly where they were".format(len(others) - gone)
     if gone:
         text += ", except {:d} that were merged into the new faces".format(gone)

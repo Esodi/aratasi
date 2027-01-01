@@ -1,5 +1,24 @@
 # aratasi changes
 
+## 1.3.0 (2027-01-01)
+
+- **Exact edits, down to small ones.** The assistant has less to guess. It can point at a picture it took and get exactly that part of the
+  surface, and on a figure it can take a place by name: the folds from nose to mouth, the lines of the mouth, forehead, frown or neck, under
+  the eyes and the crow's feet.
+- **You can point too.** With **Point at It** in the panel, or the pin in the Studio, you show the place in the scene and say what is to change there.
+- After a change the assistant sees that place close up, before and after. If you asked for a line to be gone and it is still there, as a
+  drawing on the skin or in its shape, the last check says so and the assistant goes on.
+- **Taking things away.** A crease, wrinkle, scratch, dent or bump can be removed, leaving the surface as even as what is round it. On skin the
+  drawn lines go with it.
+- **Another age** for a figure you already have, from 18 to 100, with the same face and height.
+- **More of the face**: the corners of the mouth, the folds from nose to mouth, bags under the eyes and a sagging jaw, each more or less.
+- **A jacket, a skirt, a dress and shoes**, besides the T-shirt, long sleeves, trousers and shorts.
+- A brush stroke reports where it landed and what it did, and says so when it missed the place or did next to nothing.
+- **Choosing your AI is simpler**: the ways are grouped by what you have, a plan, a key, or nothing but this computer, and the rest is behind
+  *More settings*.
+- **The column of the assistant can be made wider or narrower** by dragging its edge.
+- Long haircuts no longer leave single strands far longer than asked.
+
 ## 1.2.0 (2027-01-01)
 
 - What the assistant makes looks real by default. It gives edges the width they have in the real thing, photographed surfaces, shapes that are

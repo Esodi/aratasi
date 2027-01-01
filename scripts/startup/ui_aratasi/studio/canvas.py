@@ -66,6 +66,8 @@ def _draw():
     if not shell.shown(context) or thumbs.busy["value"]:
         return
     region = context.region
+    from . import parts as pieces  # ``parts`` is the list of what is drawn here.
+    pieces.fit_assistant(region.width / scale(region))
     painter = paint.Painter(region.width, region.height, scale(region))
     drawn = ui.Ui(painter, context)
     io.restless = False

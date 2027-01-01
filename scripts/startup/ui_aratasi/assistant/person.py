@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import details, human, likeness, wardrobe
+from . import details, human, likeness, wardrobe, years
 from .base import ToolError, one_line
 
 LANDMARKS = "aratasi_landmarks"
@@ -204,6 +204,7 @@ def add_person(args):
     body["aratasi_scale"] = fit
     body["aratasi_kind"] = kind
     body["aratasi_age"] = age
+    years.born_as(body, build, origin, face)
     body[human.NET] = len(mesh.vertices)
     likeness.born(body, shape)
     marks = {word: [round(float(v), 4) for v in place] for word, place in body[LANDMARKS].items()}

@@ -1,7 +1,7 @@
 title: Exact changes
 for: altering one thing on finished work and leaving everything else as it was
-words: only change, change only, just change, slightly, a little, a bit, exactly, precisely, adjust, tweak, modify, correct the, longer by, shorter by, wider by, move it by, millimetre, millimeter, percent, surgical, without changing
-tools: edit_part, move_vertices
+words: only change, change only, just change, slightly, a little, a bit, exactly, precisely, adjust, tweak, modify, correct the, longer by, shorter by, wider by, move it by, millimetre, millimeter, percent, surgical, without changing, cheek lines, smooth out, crease, wrinkles, scratch, dent
+tools: edit_part, move_vertices, mark
 ---
 A surgeon's work: find the place, cut small, count everything afterwards.
 
@@ -19,6 +19,9 @@ A surgeon's work: find the place, cut small, count everything afterwards.
 7. Both sides: mirror true, unless it was said for one.
 8. What hangs on it goes along: a lamp on a table made higher, a wheel of a longer car, hair on a head. Move them by the same amount.
 9. Copies: things that share one mesh change together. edit_part makes this one its own; all_copies true if all are meant.
+10. Not sure where it is? Never guess numbers: look, then mark with points on that picture, or on a figure by the name of the place.
+11. Taking away a line, crease, scar, dent or bump: mark all of it and a little round it, then edit_part do HEAL. Too little stays behind
+    as a groove beside the place. On a figure, folds, bags and jowls are more or less with shape_face CHANGE, and another age is set_age.
 
 Give expect with the new measure, and one for something that must stay. The answer proves that nothing outside moved: read it. If it says otherwise, undo and choose
 a narrower place; never repair a wrong cut with a second one.

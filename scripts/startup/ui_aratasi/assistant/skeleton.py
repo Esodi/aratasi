@@ -28,6 +28,7 @@ from .base import ToolError, one_line
 
 TAG = "aratasi_skeleton"  # On the skeleton: the name of its figure.
 BEAST = "aratasi_beast"  # The same on the skeleton of an animal, which beasts.py makes.
+HANGS = "aratasi_hangs"  # On a garment that hangs round both legs, as a skirt does.
 LANDMARKS = "aratasi_landmarks"
 SIDES = ("L", "R")
 FACING = Vector((0.0, -1.0, 0.0))  # Where a figure looks that has not been turned.
@@ -472,6 +473,8 @@ def wear(rig, others, low=None):
                 span = max(obj.dimensions)
                 if np.median(near) < 0.022 * rig["aratasi_height"] and span > 0.12 * rig["aratasi_height"]:
                     _worn(rig, low, obj)
+                    if obj.get(HANGS):
+                        _drape(figure, obj)
                     said.append("{:s} bends with the body".format(one_line(obj.name)))
                     continue
             middle = place @ (sum((Vector(c) for c in obj.bound_box), Vector()) / 8 if obj.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} else Vector())
@@ -494,6 +497,44 @@ def _worn(rig, low, obj):
     obj.matrix_parent_inverse = Matrix()
     bpy.context.view_layer.update()
     obj.matrix_world = place
+
+
+def _drape(figure, obj):
+    """
+    A skirt is no skin: weighted as the skin nearest to it, it would tear between the legs. Each side goes with its own leg, the
+    middle with both, and the nearer the hips, the less with either, so that it swings as one piece of cloth.
+    """
+    marks = figure[LANDMARKS]
+    height, hip = marks["top of the head"][2], marks["hip"][2]
+    for name in ("hips", "thigh.L", "thigh.R"):
+        if name not in obj.vertex_groups:
+            obj.vertex_groups.new(name=name)
+    names = {group.index: group.name for group in obj.vertex_groups}
+    legs = {index for index, name in names.items() if name.startswith(("thigh", "shin", "foot", "toes"))}
+
+    def smooth(p):
+        p = max(0.0, min(1.0, p))
+        return p * p * (3 - 2 * p)
+
+    for vertex in obj.data.vertices:
+        x, _y, z = vertex.co
+        if z > hip + 0.08 * height:
+            continue
+        held = {g.group: g.weight for g in vertex.groups}
+        leg = smooth((hip + 0.035 * height - z) / (0.09 * height))
+        left = smooth((x / (0.05 * height) + 1) / 2)
+        rest = {index: weight for index, weight in held.items() if index not in legs and weight > 0}
+        total = sum(rest.values())
+        if total < 1e-4:
+            rest, total = {obj.vertex_groups["hips"].index: 1.0}, 1.0
+        wanted = {index: weight / total * (1 - leg) for index, weight in rest.items()}
+        wanted[obj.vertex_groups["thigh.L"].index] = leg * left
+        wanted[obj.vertex_groups["thigh.R"].index] = leg * (1 - left)
+        for index in held:
+            if index not in wanted:
+                obj.vertex_groups[index].remove([vertex.index])
+        for index, weight in wanted.items():
+            obj.vertex_groups[index].add([vertex.index], weight, 'REPLACE')
 
 
 def _off(point, a, b):

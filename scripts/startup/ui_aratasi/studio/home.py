@@ -249,7 +249,7 @@ def draw(drawn):
     arrive = ui.appear("home")
     p.rect(0, 0, p.width, p.height, "backdrop")
     drawn.zones.append(ui.Zone("home", (0, 0, p.width, p.height)))
-    room = p.width - ((parts.ASSISTANT + parts.MARGIN) * s if parts.assistant_shown() else 0)
+    room = p.width - ((parts.assistant_width() + parts.MARGIN) * s if parts.assistant_shown() else 0)
     w = min(room - 96 * s, 1060 * s)
     x = (room - w) / 2
     files = recent()

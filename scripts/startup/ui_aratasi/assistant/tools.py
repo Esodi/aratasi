@@ -23,7 +23,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, haircuts, human, journal, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, wardrobe, ways, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, closeup, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, haircuts, human, journal, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, pointing, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, wardrobe, ways, wet, years
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -95,21 +95,36 @@ TOOLS = [
          "location": _VECTOR, "eye_color": _COLOR, "skin_color": _COLOR}, ["kind"])},
     {"name": "dress", "description": (
         "Give a figure from add_person its clothes. wear lists what it is to wear from now on, each with a colour if wanted: one thing for the top "
-        "and one for below. Whatever was worn in the same place is taken off. A figure is never left without clothes. Use this for clothes; "
+        "and one for below, or a DRESS for both, and SHOES if wanted. Whatever was worn in the same place is taken off. A figure is never left without clothes. Use this for clothes; "
         "never delete them or build a figure without any."),
      "parameters": _object({
          "name": _OBJECT, "wear": _list(_object({"item": _choice(*wardrobe.ITEMS), "color": _COLOR}, ["item"]))}, ["name", "wear"])},
+    {"name": "mark", "description": (
+        "Point at a place and get exactly that part of the surface: the sure way to say where, instead of guessing numbers. Give points on a picture you took with look "
+        "(picture: its number; rulers true on look shows where the shares are), each [from the left, from the top] from 0 to 1: one is a SPOT, several a LINE along "
+        "the thing meant, such as a crease or a seam, or an OUTLINE round an area. width is how wide in millimetres. On a figure, place does it without a picture: "
+        "NOSE_FOLDS, MOUTH_LINES, FOREHEAD_LINES, FROWN_LINES, UNDER_EYES, CROWS_FEET or NECK_LINES, both sides; leave width out, which takes in all of what is there, "
+        "so that none of it stays beside the place. It answers with a close picture with the place in red: check it. "
+        "The place becomes a named part (as) for every tool that takes part; name with part shows one that is there already, such as a place the person pointed at."),
+     "parameters": _object({
+         "name": _OBJECT, "part": _TEXT, "picture": _INTEGER, "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
+         "shape": _choice(*pointing.SHAPES), "place": _choice(*pointing.places()), "width": _NUMBER, "mirror": {"type": "boolean"}, "as": _TEXT}, [])},
     {"name": "shape_face", "description": (
         "Change the face of a figure from add_person. FROM_PHOTO gives it the proportions of a face in a photograph the person attached: look at it with view REFERENCE and "
         "region [left, top, right, bottom] close around the face, which shows rulers, then give places, each a part and at [from the left, from the top] as shares of the "
         "whole photograph from 0 to 1. LEFT and RIGHT are sides of the picture. Give all that can be seen, 20 to 30; EYE is the middle of the pupil, CHEEK_EDGE and "
         "MOUTH_EDGE where the face ends at the height of the nose and the mouth. expression says how the face looks there. It answers with a picture: correct "
         "the places it calls off, with only those in places, or forget them. Another photograph, from the side, adds what the first cannot tell. CHANGE: change, a list of "
-        "part and by in millimetres (NOSE_WIDTH 2, JAW_WIDTH -4); EYE_SIZE and EYE_OPEN in percent, EYE_TILT in degrees. AS_MADE takes it all back."),
+        "part and by in millimetres (NOSE_WIDTH 2, JAW_WIDTH -4); EYE_SIZE and EYE_OPEN in percent, EYE_TILT in degrees; MOUTH_CORNERS up or down. "
+        "NOSE_FOLDS, EYE_BAGS and JOWLS (a sagging jaw) are more with a number above 0 and less with one below, up to 6. AS_MADE takes the proportions back."),
      "parameters": _object({
          "name": _OBJECT, "kind": _choice('FROM_PHOTO', 'CHANGE', 'AS_MADE'), "reference": _TEXT,
          "places": _list(_object({"part": _choice(*likeness.PLACES), "at": _PLACE}, ["part", "at"])), "expression": _choice('NEUTRAL', 'SMILE', 'LAUGHING'),
-         "forget": _list(_choice(*likeness.PLACES)), "change": _list(_object({"part": _choice(*likeness.CHANGES), "by": _NUMBER}, ["part", "by"]))}, ["name", "kind"])},
+         "forget": _list(_choice(*likeness.PLACES)), "change": _list(_object({"part": _choice(*likeness.CHANGES, *years.FEATURES), "by": _NUMBER}, ["part", "by"]))}, ["name", "kind"])},
+    {"name": "set_age", "description": (
+        "Make a figure from add_person older or younger, from 18 to 100: its face, body and the lines in its skin change with it, and what was "
+        "shaped or sculpted stays. Use it instead of building the figure again. build and origin are only for figures of an earlier version."),
+     "parameters": _object({"name": _OBJECT, "age": _INTEGER, "build": _choice("SLIM", "AVERAGE", "MUSCULAR", "HEAVY"), "origin": _choice(*human.ORIGINS), "face": _INTEGER}, ["name", "age"])},
     {"name": "form_body", "description": (
         "Build a body out of forms that melt into one closed skin: animals, creatures, statues, bones, roots, anything grown or moulded. Always begin such things here, not with single balls. like gives a "
         "finished animal with muscles, paws, face, eyes and the lengths, colours and direction of its coat; then change only what differs. forms, each with part (its name): either path, points [x, y, z, radius] that "
@@ -483,12 +498,12 @@ TOOLS = [
         "are straight-on views without perspective; REFERENCE is a picture, film, page or 3D model the person attached (reference: its number or name; of a film, frame or moments; of a PDF, page; "
         "region [left, top, right, bottom] in shares from 0 to 1 shows a part of it large, with rulers). style SOLID shows only the "
         "form, RENDERED shows materials, textures and light, WIREFRAME shows the mesh, FINAL works the picture out like the finished one, beside the photo the person attached: slower, for the last judgement. focus frames one object; around (a "
-        "point) and width (metres across the picture) zoom in on a detail; from (a point) looks at them from there, as a person who stands there, round corners and under roofs. frame looks at another moment; moments (2 to 12) puts "
+        "point) and width (metres across the picture) zoom in on a detail; from (a point) looks at them from there, as a person who stands there, round corners and under roofs. rulers true draws lines at every tenth with their shares, to read places off for mark. frame looks at another moment; moments (2 to 12) puts "
         "that many from frame to last_frame side by side, to judge a movement by."),
      "parameters": _object({
          "frame": _INTEGER, "last_frame": _INTEGER, "moments": _INTEGER,
          "view": _choice(*views.VIEWS), "style": _choice('SOLID', 'RENDERED', 'WIREFRAME', 'FINAL'), "focus": _TEXT,
-         "around": _THREE, "width": _NUMBER, "from": _THREE, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
+         "around": _THREE, "width": _NUMBER, "from": _THREE, "rulers": {"type": "boolean"}, "reference": _TEXT, "page": _INTEGER, "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}})},
     {"name": "compare_picture", "description": (
         "Measure the model against a picture the person attached: how far the outlines agree in percent, and where the model is too "
         "wide or too narrow, in metres. For a picture with a plain or transparent background that shows the thing straight from one side. "
@@ -568,13 +583,13 @@ TOOLS = [
         "facing, piece (true, with near: the loose piece there), indices, selected or all; conditions combine. Then what to do. MOVE (by), RESIZE (size of the region in metres, 0 leaves a side, or "
         "scale), TURN (rotate), PUSH (amount along the surface's own direction, below 0 inwards), STRETCH (longer without distortion: axis, amount or the wanted size, at = where it is drawn "
         "apart, a place in a long even part; side MIN moves the lower end), FLATTEN, SMOOTH (strength, times), EXTRUDE (amount), INSET (amount, depth), ROUND (sharp edges there, amount, "
-        "segments), CREASE (strength), LINE (a new line of edges at axis, at), DELETE, FILL (closes openings), DETACH (new_name). soft (metres) lets the surface around go along, measured along the "
+        "segments), CREASE (strength), HEAL (takes away a crease, wrinkle, scratch, dent or bump in the region and leaves the surface as even as what is round it, and on skin the drawn lines too; strength 1 is all of it; mark the place first), LINE (a new line of edges at axis, at), DELETE, FILL (closes openings), DETACH (new_name). soft (metres) lets the surface around go along, measured along the "
         "surface; mirror does the same on the other side. What would tear or turn the shape over is refused, and it says that all else is where it was."),
      "parameters": _object({
          "name": _OBJECT, "do": _choice(*surgery.WHAT), "part": _TEXT, "near": _THREE, "radius": _NUMBER, "box_min": _THREE, "box_max": _THREE, "facing": _choice("+X", "-X", "+Y", "-Y", "+Z", "-Z"),
          "angle": _NUMBER, "piece": {"type": "boolean"}, "indices": _list(_INTEGER), "selected": {"type": "boolean"}, "all": {"type": "boolean"}, "by": _THREE, "size": _THREE, "scale": _THREE,
          "rotate": {**_THREE, "description": "[x, y, z] degrees"}, "pivot": _THREE, "amount": _NUMBER, "axis": _choice('X', 'Y', 'Z'), "at": _NUMBER, "to": _NUMBER, "side": _choice('MIN', 'MAX'),
-         "soft": _NUMBER, "mirror": {"type": "boolean"}, "strength": _NUMBER, "times": _INTEGER, "segments": _INTEGER, "depth": _NUMBER, "sharper_than": _NUMBER, "new_name": _TEXT,
+         "soft": _NUMBER, "mirror": {"type": "boolean"}, "strength": _NUMBER, "times": _INTEGER, "skin": {"type": "boolean"}, "segments": _INTEGER, "depth": _NUMBER, "sharper_than": _NUMBER, "new_name": _TEXT,
          "all_copies": {"type": "boolean"}, "expect": _EXPECT}, ["name", "do"])},
     {"name": "sculpt", "description": (
         "Sculpt with a real brush. Each stroke is a list of points on the surface, in scene metres; the brush "
@@ -1589,7 +1604,7 @@ def _remember(args):
 
 
 _RUN = {
-    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "dress": wardrobe.dress, "form_body": forms.form_body, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
+    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "set_age": years.set_age, "dress": wardrobe.dress, "mark": pointing.mark, "form_body": forms.form_body, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "find_in_library": library.find_in_library, "use_from_library": library.use_from_library, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
@@ -1759,7 +1774,9 @@ def _instead(wanted, before):
 
 
 # Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
-_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "edit_part", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part", "dress"}
+# After these, what was changed is shown close up, before and after.
+_SEEN_CLOSE = {"edit_part", "sculpt", "move_vertices", "shape_face"}
+_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "edit_part", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part", "dress", "mark", "set_age"}
 
 
 def execute(name, arguments):
@@ -1799,6 +1816,12 @@ def execute(name, arguments):
             traceback.print_exc()
             told = ""
         return adapt.cap(told, adapt.cap(message)).lstrip("\n"), None, True, partial
+
+    try:
+        shapes = closeup.watch([arguments.get("name"), *(arguments.get("names") or ())]) if name in _SEEN_CLOSE else {}
+    except Exception:
+        traceback.print_exc()
+        shapes = {}
 
     try:
         # Sizes and positions of just-changed objects are stale until this.
@@ -1847,6 +1870,15 @@ def execute(name, arguments):
     put_back = _dressed()
     if put_back:
         text += "\n" + put_back
+    if shapes and image is None:
+        try:
+            shown = closeup.changed(shapes)
+        except Exception:
+            traceback.print_exc()
+            shown = None
+        if shown is not None:
+            text += "\n" + shown[0]
+            image = shown[1]
     return adapt.cap(text, measured), image, False, False
 
 
@@ -1942,7 +1974,7 @@ def describe(name, arguments, exact=False):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Looking up a command: " + one_line(args.get("command", "")),
         "get_settings": "Reading " + (one_line(args.get("path", "")) if exact else _spoken_paths([one_line(args.get("path", ""))]) or "settings"), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "form_body": "Forming the body of", "add_person": "Making a figure", "dress": "Dressing", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "form_body": "Forming the body of", "add_person": "Making a figure", "set_age": "Changing the age of", "dress": "Dressing", "mark": "Marking a place on", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {
