@@ -1,6 +1,6 @@
 # aratasi changes
 
-## Unreleased
+## 1.2.0 (2027-01-01)
 
 - What the assistant makes looks real by default. It gives edges the width they have in the real thing, photographed surfaces, shapes that are
   not all alike, light with a direction, and a floor to stand on. Measuring now also finds what gives a thing away as made by a computer:

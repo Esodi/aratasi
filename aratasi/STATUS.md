@@ -435,8 +435,7 @@ aratasi has a version of its own, apart from the Blender it is built on (5.2.6).
 ## Where things stand
 
 - **1.1.2** came out on 31 December. **1.2.0** is that together with the work of the branch `realism`, joined on 1 January.
-- **Tests of 1.2.0, 31 December:** 4,214 checks in 49 files, 13 of them in a real window with a simulated mouse, all passed. After the last two small
-  repairs the 12 files that they concern were run again, not all 49.
+- **Tests of 1.2.0 as joined, 1 January:** 4,312 checks in 51 files, 13 of them in a real window with a simulated mouse, all passed.
 - Not tested: a real shortage of memory (only a pretended one), a request with a Claude API key, and 1.2.0 on Linux or a Mac.
 - **Three of the ten requests are still to be made anew**: the man, the old woman and the street at night. They need about 2.5 GB of memory, for moments 4, and your
   open aratasi window held 11 GB. The run of the man was stopped for that reason, 28 seconds before its time was up. They can be made when that window is closed:

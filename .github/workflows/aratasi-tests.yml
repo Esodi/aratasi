@@ -27,11 +27,11 @@ jobs:
   tests:
     name: tests ${{ matrix.group }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4]
+        group: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,15 +74,15 @@ jobs:
         run: |
           # About how many minutes the slow ones take here; all others less than one. The longest first, each goes to
           # the group that has the least to do, so that the four end at about the same time.
-          $minutes = @{ scale = 7; real_film = 5.5; effects = 5.5; originals = 3.5; likeness = 3; textures = 2.5; small = 2; assistant = 1.5
-                        furnish = 1.5; filming = 1.5; mouth = 1; people = 1; sound = 1; verify = 0.6 }
+          $minutes = @{ forms = 8; scale = 7; haircuts = 6; beasts = 6; real_film = 5.5; effects = 5.5; originals = 3.5; likeness = 3; people = 3
+                        textures = 2.5; small = 2; surgery = 2; assistant = 1.5; furnish = 1.5; filming = 1.5; mouth = 1; sound = 1; realism = 1; verify = 0.6 }
           # The first lines of a test say whether it needs a window.
           $tests = Get-ChildItem aratasi/tests/test_*.py | Where-Object { -not ((Get-Content $_ -TotalCount 20) -match '-Window') } |
               ForEach-Object {
                   $weight = $minutes[$_.BaseName.Substring(5)]
                   [pscustomobject]@{ Name = $_.Name; Weight = $(if ($weight) { $weight } else { 0.4 }) }
               } | Sort-Object @{ Expression = "Weight"; Descending = $true }, Name
-          $load = @(0.0) * 4
+          $load = @(0.0) * 6
           $mine = foreach ($test in $tests) {
               $least = [array]::IndexOf($load, ($load | Measure-Object -Minimum).Minimum)
               $load[$least] += $test.Weight
