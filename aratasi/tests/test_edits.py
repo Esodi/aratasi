@@ -16,7 +16,10 @@ from mathutils import Vector
 import common
 from common import check
 from ui_aratasi import desk
-from ui_aratasi.assistant import pointing, skeleton, tools, verify
+from ui_aratasi.assistant import closeup, pointing, skeleton, tools, verify
+
+# The pictures shown before and after a change are tried in test_precise.py. Here they would only take time: four for every edit.
+closeup.watch = lambda names: {}
 
 _done = [0, 0]
 

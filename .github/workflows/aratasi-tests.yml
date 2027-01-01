@@ -73,9 +73,10 @@ jobs:
         shell: pwsh
         run: |
           # About how many minutes the slow ones take here; all others less than one. The longest first, each goes to
-          # the group that has the least to do, so that the four end at about the same time.
-          $minutes = @{ forms = 8; scale = 7; haircuts = 6; beasts = 6; real_film = 5.5; effects = 5.5; originals = 3.5; likeness = 3; people = 3
-                        textures = 2.5; small = 2; surgery = 2; assistant = 1.5; furnish = 1.5; filming = 1.5; mouth = 1; sound = 1; realism = 1; verify = 0.6 }
+          # the group that has the least to do, so that all end at about the same time.
+          $minutes = @{ haircuts = 20; edits = 8; real_film = 6.5; scale = 6.5; years = 5.5; effects = 5; likeness = 4; people = 4; textures = 3
+                        precise = 3; beasts = 3; forms = 2.5; originals = 2; assistant = 2; filming = 1.5; small = 1.5; mouth = 1; furnish = 1
+                        sound = 0.6; verify = 0.5 }
           # The first lines of a test say whether it needs a window.
           $tests = Get-ChildItem aratasi/tests/test_*.py | Where-Object { -not ((Get-Content $_ -TotalCount 20) -match '-Window') } |
               ForEach-Object {
