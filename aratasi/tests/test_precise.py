@@ -156,4 +156,9 @@ if image:
     with open(os.path.join(common.out_folder(), "healed_face.png"), "wb") as out:
         out.write(base64.b64decode(image))
 
+# What is even already: healing it moves nothing, and says so without failing.
+run("add_object", shape='PLANE', name="Flat", size=[1, 1, 0], location=[3, 0, 0])
+text, _image, failed = run("edit_part", name="Flat", do='HEAL', all=True)
+check("healing what is even already is no error", not failed and "went 0 m" in text, text[:300])
+
 common.finish()

@@ -541,7 +541,7 @@ def edit_part(args):
             region = [matrix @ vert.co for vert in inside]
             text = "{:s} {:d} points{:s}; the furthest went {:s} m. The region now spans {:s}".format(
                 {'MOVE': "moved", 'RESIZE': "resized", 'TURN': "turned", 'PUSH': "pushed", 'STRETCH': "moved on", 'FLATTEN': "levelled", 'SMOOTH': "smoothed", 'HEAL': "evened out"}[do], len(inside),
-                " and {:d} around them by less".format(len(far) - len(set(far) & inside)) if len(far) > len(inside) else "", figure(max(far.values())), _span(region))
+                " and {:d} around them by less".format(len(far) - len(set(far) & inside)) if len(far) > len(inside) else "", figure(max(far.values(), default=0.0)), _span(region))
             touched = {vert for vert, way in far.items() if way > 1e-9}
         else:
             text, touched = _worked(obj, mesh, args)
