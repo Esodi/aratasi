@@ -25,7 +25,7 @@ _SAID = (
         r"\b(cartoon\w*|styli[sz]ed|low[- ]?poly|anime|manga|voxels?|pixel[- ]art|chibi|claymation|comic\w*|toon\w*|isometric|minimalist\w*|abstract|"
         r"(?:not|un|isn'?t|without being) ?(?:photo)?realistic|like a (?:toy|drawing))\b", re.I)),
     ('QUICK', re.compile(
-        r"\b(block(?:ed|ing)?[- ]?out|placeholders?|mock[- ]?up|greybox\w*|(?:quick|rough|simple|basic) (?:draft|sketch|shapes?|version|model|test|idea|one)|"
+        r"\b(draft(?![- ](?:beer|horse|stopper|excluder))|block(?:ed|ing)?[- ]?out|placeholders?|mock[- ]?up|greybox\w*|(?:quick|rough|simple|basic) (?:draft|sketch|shapes?|version|model|test|idea|one)|"
         r"roughly|only (?:a )?rough|just (?:a )?(?:draft|test))\b", re.I)),
     ('REALISTIC', re.compile(r"\b((?:photo|hyper|ultra)?-?realis\w*|lifelike|life-like|true to life|like a photo\w*|like in real life)\b", re.I)),
 )

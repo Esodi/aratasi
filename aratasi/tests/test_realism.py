@@ -34,7 +34,7 @@ def found(**how):
 
 def styles():
     state.data["assistant_style"] = 'REALISTIC'
-    for request, wanted in (("make a wooden chair", 'REALISTIC'), ("a cartoon dog", 'STYLISED'), ("a low-poly tree", 'STYLISED'), ("a rough draft of a house", 'QUICK'),
+    for request, wanted in (("make a wooden chair", 'REALISTIC'), ("a cartoon dog", 'STYLISED'), ("a low-poly tree", 'STYLISED'), ("a rough draft of a house", 'QUICK'), ("draft: make a chair", 'QUICK'), ("make a draft chair", 'QUICK'), ("a glass of draft beer", 'REALISTIC'),
                             ("a photorealistic apple", 'REALISTIC'), ("an unrealistic apple", 'STYLISED')):
         check("{:s} is {:s}".format(request, wanted.lower()), style.of(request) == wanted, style.of(request))
     style.choose('QUICK')
