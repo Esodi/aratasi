@@ -18,7 +18,7 @@ import numpy as np
 from mathutils import Euler, Quaternion, Vector
 
 from .. import lighting, motion, stages
-from . import acting, breeze, land, skeleton
+from . import acting, breeze, land, skeleton, wardrobe
 from .base import ToolError, find, one_line, rounded, vector
 
 MOVES = ('STAY', 'PAN', 'ORBIT', 'PUSH_IN', 'PULL_OUT', 'FOLLOW', 'ALONGSIDE', 'CRANE', 'FLY', 'ZOOM', 'VERTIGO')
@@ -341,7 +341,7 @@ def _blocked(subject, eye, target, others=()):
             return 1.0, None
         thing = obj.original if obj is not None else None
         if thing is not None and thing not in subject.family and thing.get("aratasi_plant") not in {'GRASS', 'FLOWERS'}:
-            return (place - target).length / far, thing
+            return (place - target).length / far, wardrobe.wearer(thing)
         at = place + way * 1e-3
         left = far - (at - target).length
         if left <= 0:
@@ -737,7 +737,7 @@ def _through(places, frames, subject):
             continue
         hit, at, _n, _i, thing, _m = scene.ray_cast(depsgraph, start, way.normalized(), distance=way.length)
         if hit and thing.original.get("aratasi_plant") not in {'GRASS', 'FLOWERS'} and thing.original not in subject.family:
-            name = "the water" if thing.original.get(lighting.AROUND) == "SEA" else "the ground" if thing.original.get(lighting.AROUND) else one_line(thing.original.name)
+            name = "the water" if thing.original.get(lighting.AROUND) == "SEA" else "the ground" if thing.original.get(lighting.AROUND) else one_line(wardrobe.wearer(thing.original).name)
             met.setdefault(name, []).append((int(frames[a]), at.z))
     return ["WARNING: the camera flies through {:s} at frame{:s} {!s}{:s}. Give path points beside or above that.".format(
         name, "" if len(rows) == 1 else "s", [row[0] for row in rows[:6]], ", where it reaches z {:.3g}".format(max(row[1] for row in rows)) if name == "the ground" else "") for name, rows in list(met.items())[:4]]

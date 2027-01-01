@@ -23,7 +23,7 @@ import bpy
 from mathutils import Vector
 
 from .. import copies, desk, doctor, guide, lighting, materials, motion, project, quality, sky, stages, state
-from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, haircuts, human, journal, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, ways, wet
+from . import acting, adapt, aging, alive, animals, attach, auto, baking, beasts, breaking, bursts, commands, details, dressing, effects, face, feedback, files, filming, footage, forms, furnish, haircuts, human, journal, labels, lamps, land, library, likeness, maths, meshes, mixing, music, nodes, originals, noises, painting, paper, person, physics, picture, plan, plants, precision, repeating, room, sculpting, skeleton, sounds, speech, skills, surgery, timeline, travel, views, wardrobe, ways, wet
 from .base import ToolError, alike, brushed, expand, figure, find as _find, meant, one_line, out_of_sight, rounded as _rounded, touch, vector as _vector
 
 
@@ -85,14 +85,20 @@ TOOLS = [
     {"name": "add_person", "description": (
         "Make a human figure at anatomical measures to begin from: an adult with face, hands and feet, as one closed skin, and eyes. "
         "Always use it for people instead of building a body from simple shapes. Say how old the person is and, if it matters, where their "
-        "family comes from: bones, features and skin folds follow from that, and every face is another one. It is a neutral mannequin without hair or clothes and "
+        "family comes from: bones, features and skin folds follow from that, and every face is another one. It comes dressed in a plain T-shirt and trousers, without hair, and "
         "answers with landmarks (eyes, tip of the nose, elbow and so on) as points to work at. Then sculpt what makes the person "
-        "particular, dress it, and use add_skin and add_hair."),
+        "particular, dress it as asked, and use add_skin and add_hair. A figure is always an adult and always dressed."),
      "parameters": _object({
          "name": _TEXT, "kind": _choice("MAN", "WOMAN"), "build": _choice("SLIM", "AVERAGE", "MUSCULAR", "HEAVY"), "height": _NUMBER,
          "age": {"type": "integer", "description": "From 18 to 100 years; 30 if left out. Face and body age with it"},
          "origin": _choice(*human.ORIGINS), "face": {"type": "integer", "description": "Any number: each is another face. Left out, it follows from the name"},
          "location": _VECTOR, "eye_color": _COLOR, "skin_color": _COLOR}, ["kind"])},
+    {"name": "dress", "description": (
+        "Give a figure from add_person its clothes. wear lists what it is to wear from now on, each with a colour if wanted: one thing for the top "
+        "and one for below. Whatever was worn in the same place is taken off. A figure is never left without clothes. Use this for clothes; "
+        "never delete them or build a figure without any."),
+     "parameters": _object({
+         "name": _OBJECT, "wear": _list(_object({"item": _choice(*wardrobe.ITEMS), "color": _COLOR}, ["item"]))}, ["name", "wear"])},
     {"name": "shape_face", "description": (
         "Change the face of a figure from add_person. FROM_PHOTO gives it the proportions of a face in a photograph the person attached: look at it with view REFERENCE and "
         "region [left, top, right, bottom] close around the face, which shows rulers, then give places, each a part and at [from the left, from the top] as shares of the "
@@ -1147,6 +1153,11 @@ def _in_proportion(figure, args):
         sides = [s * (t / c if t > 0 and c > 1e-9 else 1) for s, t, c in zip(sides, _vector(args["size"], "size"), figure.dimensions)]
     if "scale_by" in args:
         sides = [abs(s * f) for s, f in zip(sides, _vector(args["scale_by"], "scale_by"))]
+    if ("size" in args or "scale_by" in args) and skeleton.LANDMARKS in figure and "aratasi_kind" in figure:
+        tall = figure[skeleton.LANDMARKS]["top of the head"][2] * max(sides)
+        if 0.5 < tall < 1.3:
+            raise ToolError("{:s} is an adult, and {:.3g} m is the height of a child: a figure is not made to look younger by making it small. "
+                            "Keep it 1.3 m or more, and change the face, skin and hair instead".format(one_line(figure.name), tall))
     if ("size" in args or "scale_by" in args) and max(sides) - min(sides) > 0.02 * max(sides):
         raise ToolError("{:s} is a figure and keeps its proportions: how wide and deep it is follows from its height. Give scale_by the same number "
                         "three times, or size with only the height, [0, 0, 1.8]. For another build, make it with add_person and build".format(
@@ -1245,14 +1256,14 @@ def _delete_objects(args):
     scene = bpy.context.scene
     ours = {scene.collection, *scene.collection.children_recursive}
     asked, places = len(objects), {}
-    for obj in list(objects):  # The eyes and the hair of a person go with them. Clothes and what they hold stay where they are.
+    for obj in list(objects):  # The eyes, the hair and the clothes a person came in go with them. What was made for them, and what they hold, stays.
         figure = skeleton.body(obj) if obj.type == 'ARMATURE' else obj
         if figure is None or skeleton.LANDMARKS not in figure and forms.KEPT not in figure:
             continue
         rig = skeleton.mover(figure)
         family = {figure, *figure.children_recursive, *((rig, *rig.children_recursive) if rig is not None else ())}
-        objects += [o for o in family if o not in objects and (o in {figure, rig} or o.type == 'CURVES' or o.name.startswith(figure.name + " ") or
-                                                              re.search(r"\b(left|right) eye\b", o.name))]
+        objects += [o for o in family if o not in objects and (o in {figure, rig} or o.type == 'CURVES' or wardrobe.TAG in o or
+                                                              o.name.startswith(figure.name + " ") or re.search(r"\b(left|right) eye\b", o.name))]
     bpy.context.view_layer.update()
     for obj in objects:
         places.update({child: child.matrix_world.copy() for child in obj.children if child not in objects})
@@ -1578,7 +1589,7 @@ def _remember(args):
 
 
 _RUN = {
-    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "form_body": forms.form_body, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
+    "compare": feedback.compare_tool, "plan": plan.make, "add_person": person.add_person, "dress": wardrobe.dress, "form_body": forms.form_body, "shape_face": likeness.shape_face, "add_hair": details.add_hair, "add_skin": details.add_skin,
     "get_scene": _get_scene, "add_object": _add_object, "create_mesh": _create_mesh,
     "update_object": alive.with_layers(_with_skeleton(_update_object)), "add_modifier": _add_modifier, "delete_objects": _delete_objects,
     "set_material": _set_material, "use_textures": dressing.use_textures, "find_in_library": library.find_in_library, "use_from_library": library.use_from_library, "weather": aging.weather, "add_label": labels.add_label, "bake_textures": baking.bake_textures, "set_lighting": _set_lighting, "add_light": _add_light,
@@ -1748,12 +1759,13 @@ def _instead(wanted, before):
 
 
 # Tools that work on the shape or the surface of a thing, which many copies shown as one do not have.
-_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "edit_part", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part"}
+_ON_A_SHAPE = {"use_textures", "weather", "add_label", "bake_textures", "add_modifier", "set_material", "check_scene", "read_mesh", "select_mesh", "move_vertices", "edit_part", "sculpt", "paint", "add_skin", "add_hair", "shape_face", "name_part", "dress"}
 
 
 def execute(name, arguments):
     """``(text, image or None, is_error, may_have_changed_something_before_failing)``."""
     desk.now().last.clear()
+    _dressed()
     try:
         arguments, ignored = prepare(name, arguments)
     except ToolError as ex:
@@ -1798,6 +1810,7 @@ def execute(name, arguments):
         return failed(str(ex), name in _MAY_STOP_HALF_WAY)
     except Exception as ex:
         traceback.print_exc()
+        _dressed()  # A script may have stopped half way.
         return failed("{:s}: {!s}".format(type(ex).__name__, ex), True)
     text, image = result if isinstance(result, tuple) else (result, None)
     if name not in READ_ONLY:
@@ -1831,7 +1844,19 @@ def execute(name, arguments):
         measured = "WARNING: this step is done, but it could not be measured ({:s}). Look at the result with get_scene".format(type(ex).__name__)
     if ignored:
         text += " (this tool has no {:s}, ignored)".format(", ".join(ignored))
+    put_back = _dressed()
+    if put_back:
+        text += "\n" + put_back
     return adapt.cap(text, measured), image, False, False
+
+
+def _dressed():
+    """Figures have their clothes on. Returns what had to be done for it, in words."""
+    try:
+        return wardrobe.keep_dressed()
+    except Exception:
+        traceback.print_exc()
+        return ""
 
 
 def run(name, arguments):
@@ -1917,7 +1942,7 @@ def describe(name, arguments, exact=False):
         "run_python": "Running a script", "find_commands": "Looking up commands for " + one_line(args.get("query", "")),
         "command_help": "Looking up a command: " + one_line(args.get("command", "")),
         "get_settings": "Reading " + (one_line(args.get("path", "")) if exact else _spoken_paths([one_line(args.get("path", ""))]) or "settings"), "read_mesh": "Reading the shape of",
-        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "form_body": "Forming the body of", "add_person": "Making a figure", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
+        "select_mesh": "Selecting parts of", "move_vertices": "Reshaping", "edit_part": {'STRETCH': "Stretching", 'ROUND': "Rounding edges of", 'SMOOTH': "Smoothing part of", 'DELETE': "Taking part of", 'DETACH': "Taking a piece off", 'FILL': "Closing an opening of", 'TURN': "Turning part of"}.get(args.get("do"), "Changing one part of"), "plan": "Planning the measures", "form_body": "Forming the body of", "add_person": "Making a figure", "dress": "Dressing", "shape_face": "Shaping the face of", "add_hair": "Growing hair on", "add_skin": "Working on the skin of", "measure": "Measuring", "compare": "Comparing with what was expected",
         "calculate": "Working out numbers", "place": "Placing", "create_surface": "Building a surface",
         "sculpt": "Sculpting with {:s} on".format(one_line(args.get("brush", "a brush"))), "undo": "Undoing",
         "repeat": "Repeating", "paint": "Painting on", "draw": "Drawing in", "combine": {

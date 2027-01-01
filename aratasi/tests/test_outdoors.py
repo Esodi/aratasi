@@ -234,9 +234,10 @@ def figures():
     man = bpy.data.objects["Man"]
     check("a person is not squashed", "proportions" in refused("update_object", name="Man", scale_by=[0.1, 1, 1]) and max(man.scale) - min(man.scale) < 1e-6)
     check("nor by a size", "proportions" in refused("update_object", name="Man", size=[0.1, 0.3, 1.8]) and max(man.scale) - min(man.scale) < 1e-6)
-    run("update_object", name="Man", size=[0, 0, 0.9])
-    check("a height alone makes it smaller as a whole", abs(man.dimensions.z - 0.9) < 1e-3 and max(man.scale) - min(man.scale) < 1e-6, man.dimensions)
-    run("update_object", name="Man", scale_by=[2, 2, 2])
+    check("a person is not made the size of a child", "child" in refused("update_object", name="Man", size=[0, 0, 0.9]) and man.dimensions.z > 1.7, man.dimensions)
+    run("update_object", name="Man", size=[0, 0, 1.5])
+    check("a height alone makes it smaller as a whole", abs(man.dimensions.z - 1.5) < 1e-3 and max(man.scale) - min(man.scale) < 1e-6, man.dimensions)
+    run("update_object", name="Man", scale_by=[1.2, 1.2, 1.2])
     text = run("update_object", name="Man", location=[0, 0, 0.9])
     check("feet in the air are told", "0.9 m above the ground" in text, text)
     check("feet on the ground are not", "NOTE" not in run("update_object", name="Man", location=[1, 0, 0]))

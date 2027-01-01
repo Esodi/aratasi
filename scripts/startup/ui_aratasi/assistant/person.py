@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import details, human, likeness
+from . import details, human, likeness, wardrobe
 from .base import ToolError, one_line
 
 LANDMARKS = "aratasi_landmarks"
@@ -209,10 +209,12 @@ def add_person(args):
     marks = {word: [round(float(v), 4) for v in place] for word, place in body[LANDMARKS].items()}
     if "skin_color" in args:
         details.add_skin({"name": body.name, "color": args["skin_color"]})
+    for item in wardrobe.USUAL:  # A figure is never without clothes.
+        names.append(wardrobe.put_on(body, item).name)
     bpy.context.view_layer.update()
     base = body.matrix_world.translation
-    return "made {:s}, an adult {:s} {:g} m tall, {:d} years old, as one closed skin of {:d} points, with {:s} and {:s}. It is a neutral mannequin " \
-        "without hair or clothes, standing with the arms a little away from the body, facing -Y. Its face is number {:d}: another number is another person. Landmarks (x, y, z), those off the " \
+    return "made {:s}, an adult {:s} {:g} m tall, {:d} years old, as one closed skin of {:d} points, with {:s} and {:s}. It wears a plain T-shirt and " \
+        "trousers (other clothes: dress), has no hair yet, and is standing with the arms a little away from the body, facing -Y. Its face is number {:d}: another number is another person. Landmarks (x, y, z), those off the " \
         "middle for its left side, the right side has -x:\n{:s}".format(
             one_line(body.name), kind.lower(), height, age, len(mesh.vertices), one_line(names[1]), one_line(names[2]), face,
             "\n".join("- {:s}: {!s}".format(word, [round(v + b, 4) for v, b in zip(place, base)]) for word, place in marks.items())) + (

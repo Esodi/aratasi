@@ -10,7 +10,7 @@ import weakref
 _TOOLS = {
     "Modeling": ("add_object", "create_mesh", "create_surface", "update_object", "add_modifier", "select_mesh",
                  "move_vertices", "edit_part", "place", "name_part", "combine", "repeat"),
-    "Making a figure": ("add_person",), "Forming a body": ("form_body",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
+    "Making a figure": ("add_person",), "Dressing the figure": ("dress",), "Forming a body": ("form_body",), "Growing hair": ("add_hair",), "Working on the skin": ("add_skin",),
     "Painting": ("paint",), "Drawing": ("draw",), "Reading": ("read_reference",),
     "Sculpting": ("sculpt", "follow_model"), "Animating": ("animate",), "Directing": ("act",), "Bringing to life": ("small_motion",), "Letting it drive": ("travel",),
     "Working out the physics": ("simulate",), "Shaping the land": ("landscape",), "Growing plants": ("grow",), "Shaping the face": ("shape_face",), "Furnishing": ("furnish",), "Choosing materials": ("set_material", "edit_nodes"),

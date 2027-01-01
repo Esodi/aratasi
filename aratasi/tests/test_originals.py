@@ -312,6 +312,10 @@ def figures():
     points[:, :2] *= (1 + 0.22 * stout)[:, None]
     other.data.vertices.foreach_set("co", points.astype(np.float32).ravel())
     other.data.update()
+    from ui_aratasi.assistant import wardrobe
+    for obj in list(bpy.data.objects):  # A scan of the body itself, without the plain clothes it comes in.
+        if wardrobe.TAG in obj:
+            bpy.data.objects.remove(obj)
     saved("scan.obj")
     run("add_person", kind="MAN", name="Tom", height=1.8, location=[0, 0, 0])
     tom = bpy.data.objects["Tom"]

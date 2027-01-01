@@ -1,0 +1,323 @@
+# SPDX-FileCopyrightText: 2026 aratasi authors
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+"""
+Clothes for figures.
+
+A figure from add_person is never without them. It is made dressed, and whatever takes the clothes away, by a tool, a command or a
+script, they are on again before the model sees the scene (see :func:`keep_dressed`). That does not depend on what any model decides.
+
+A garment is cut out of the figure's own skin, stood off from it and smoothed, so that it fits every build, age and height. It is a
+child of the figure, and bends with it once there is a skeleton.
+"""
+
+import functools
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
+
+from . import human, skeleton
+from .base import ToolError, find, one_line
+
+TAG = "aratasi_garment"  # On a garment: which item it is.
+_FACES = "aratasi_garment_faces"  # How many faces it was made with.
+_KIND = "aratasi_kind"  # On a figure from add_person.
+
+# Item: what it covers, its word, how far it stands off the skin in metres at a height of 1.7 m, and its colour.
+ITEMS = {
+    'T_SHIRT': (("top",), "T-shirt", 0.009, (0.16, 0.27, 0.36)),
+    'LONG_SLEEVES': (("top",), "long-sleeved top", 0.010, (0.13, 0.22, 0.20)),
+    'TROUSERS': (("bottom",), "trousers", 0.007, (0.035, 0.045, 0.075)),
+    'SHORTS': (("bottom",), "shorts", 0.007, (0.10, 0.09, 0.07)),
+}
+USUAL = ('T_SHIRT', 'TROUSERS')
+_FILL = {"top": 'T_SHIRT', "bottom": 'TROUSERS'}
+
+
+def is_figure(obj):
+    return obj.type == 'MESH' and _KIND in obj and skeleton.LANDMARKS in obj
+
+
+# -----------------------------------------------------------------------------
+# Which part of the body each point of a skin is
+
+@functools.lru_cache(maxsize=1)
+def _net_parts():
+    """For each point of the finer net, in its order: how much it is arm, upper arm and head; and where the usual one has it."""
+    kept, weights = human.pack(), human.weights()
+    sides = (".L", ".R")
+    arm = sum(weights[bone + side] for bone in ("upper arm", "forearm", "hand", "fingers") for side in sides)
+    upper = sum(weights["upper arm" + side] for side in sides)
+    usual = sum(human._usual(False)[:2])[:kept.skin]
+    coarse = bpy.data.meshes.new("aratasi wardrobe")
+    coarse.from_pydata(usual.tolist(), [], kept.faces)
+    names = ("arm", "upper", "head")
+    for name, values in zip(names, (arm, upper, weights["head"] + weights["neck"])):
+        coarse.attributes.new(name, 'FLOAT', 'POINT').data.foreach_set("value", np.asarray(values, np.float32).ravel())
+    obj = bpy.data.objects.new("aratasi wardrobe", coarse)
+    bpy.context.scene.collection.objects.link(obj)
+    try:
+        finer = obj.modifiers.new("Finer", 'SUBSURF')
+        finer.levels = finer.render_levels = 2
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
+        found = {}
+        for name in names:
+            values = np.empty(len(mesh.vertices), np.float32)
+            mesh.attributes[name].data.foreach_get("value", values)
+            found[name] = values
+        where = np.empty(len(mesh.vertices) * 3, np.float32)
+        mesh.vertices.foreach_get("co", where)
+        found["where"] = where.reshape(-1, 3).astype(float)
+        bpy.data.meshes.remove(mesh)
+    finally:
+        bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(coarse)
+    return found
+
+
+def _parts(figure, points):
+    """The same for the points of one figure, also when its skin has since been built anew."""
+    net = _net_parts()
+    if figure.get(human.NET) == len(points) == len(net["arm"]):
+        return net["arm"], net["upper"], net["head"]
+    where = net["where"]
+    scale = (points[:, 2].max() - points[:, 2].min()) / (where[:, 2].max() - where[:, 2].min())
+    tree = KDTree(len(where))
+    for i, place in enumerate((where - (0, 0, where[:, 2].min())) * scale):
+        tree.insert(place, i)
+    tree.balance()
+    low = points[:, 2].min()
+    near = np.fromiter((tree.find(point - (0, 0, low))[1] for point in points), int, len(points))
+    return net["arm"][near], net["upper"][near], net["head"][near]
+
+
+# -----------------------------------------------------------------------------
+# Cutting a garment
+
+def _skin(figure):
+    mesh = figure.data
+    points = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", points)
+    return points.reshape(-1, 3).astype(float)
+
+
+def _wanted(item, figure, points):
+    """Which points the garment is cut around, where its hems are, and where its sleeves end."""
+    marks = {key: np.array(value) for key, value in figure[skeleton.LANDMARKS].items()}
+    height = marks["top of the head"][2]
+    z, x = points[:, 2], np.abs(points[:, 0])
+    arm, upper, head = _parts(figure, points)
+    waist, slack = marks["navel"][2], 0.03 * height
+    sleeve = None
+    if item in {'T_SHIRT', 'LONG_SLEEVES'}:
+        low, high = waist - 0.085 * height, 0.838 * height
+        shoulder, end = marks["shoulder"], marks["elbow" if item == 'T_SHIRT' else "wrist"]
+        share = 0.62 if item == 'T_SHIRT' else 0.96
+        along = end - shoulder
+        length = np.linalg.norm(along)
+        along /= length
+        sided = np.column_stack((x, points[:, 1], z))
+        on_arm = arm > 0.5
+        torso = (~on_arm) & (head < 0.5) & (z > low - slack) & (z < high + slack)
+        sleeves = on_arm & ((sided - shoulder) @ along < share * length + slack)
+        if item == 'T_SHIRT':
+            sleeves &= upper > 0.35
+        sleeve = (shoulder + along * share * length, along)
+        return torso | sleeves, low, high, sleeve
+    ankle, knee = marks["ankle"][2], marks["knee"][2]
+    low, high = (ankle + 0.005 * height if item == 'TROUSERS' else knee + 0.045 * height), waist
+    return (arm < 0.25) & (z > low - slack) & (z < high + slack), low, high, sleeve
+
+
+def _cut(figure, item):
+    """The garment as a mesh, in the figure's own directions."""
+    points = _skin(figure)
+    wanted, low, high, sleeve = _wanted(item, figure, points)
+    height = figure[skeleton.LANDMARKS]["top of the head"][2]
+    stand = ITEMS[item][2] * height / 1.7
+    mesh = figure.data
+    body = BVHTree.FromPolygons([tuple(p) for p in points], [tuple(p.vertices) for p in mesh.polygons])
+    faces = [face for face in mesh.polygons if all(wanted[i] for i in face.vertices)]
+    if not faces:
+        raise ToolError("{:s} has no skin where that would be worn".format(one_line(figure.name)))
+    order = {}
+    cut_faces = [[order.setdefault(i, len(order)) for i in face.vertices] for face in faces]
+    piece = bpy.data.meshes.new("aratasi garment")
+    piece.from_pydata([tuple(points[i]) for i in order], [], cut_faces)
+    # Fewer faces than the skin: cloth has no pores.
+    if len(cut_faces) > 9000:
+        obj = bpy.data.objects.new("aratasi garment", piece)
+        bpy.context.scene.collection.objects.link(obj)
+        try:
+            fewer = obj.modifiers.new("Fewer", 'DECIMATE')
+            fewer.ratio = 9000 / len(cut_faces)
+            depsgraph = bpy.context.evaluated_depsgraph_get()
+            thinned = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
+        finally:
+            bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(piece)
+        piece = thinned
+    form = bmesh.new()
+    form.from_mesh(piece)
+
+    def halve(geometry, place, normal):
+        """Take away what lies beyond the plane, of the faces given."""
+        bmesh.ops.bisect_plane(form, geom=geometry, dist=1e-5, plane_co=place, plane_no=normal, clear_outer=True, clear_inner=False)
+
+    def all_of():
+        return [*form.verts, *form.edges, *form.faces]
+
+    halve(all_of(), (0, 0, high), (0, 0, 1))
+    halve(all_of(), (0, 0, low), (0, 0, -1))
+    if sleeve is not None:
+        place, along = sleeve
+        for side in (1.0, -1.0):
+            # Only what is on that arm: the plane would else cut through the body further down.
+            some = [f for f in form.faces if f.calc_center_median().x * side > place[0] * 0.8 and
+                    (Vector((abs(f.calc_center_median().x), f.calc_center_median().y, f.calc_center_median().z)) - Vector(place)).length < 0.22 * height]
+            if some:
+                geometry = list({v for f in some for v in f.verts}) + list({e for f in some for e in f.edges}) + some
+                halve(geometry, (place[0] * side, place[1], place[2]), (along[0] * side, along[1], along[2]))
+    form.normal_update()
+    for vert in form.verts:
+        vert.co += vert.normal * stand
+    inner = [v for v in form.verts if not v.is_boundary and v.link_edges]
+    for _ in range(5):
+        moved = [sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges) for v in inner]
+        for vert, place in zip(inner, moved):
+            vert.co = vert.co.lerp(place, 0.6)
+    # Never inside the skin.
+    for vert in form.verts:
+        near, normal, _index, _far = body.find_nearest(vert.co)
+        if near is not None and (vert.co - near).dot(normal) < stand * 0.8:
+            vert.co = near + normal * stand
+    form.to_mesh(piece)
+    form.free()
+    piece.shade_smooth()
+    return piece
+
+
+def _cloth(figure, item, color):
+    name = "{:s} {:s} cloth".format(figure.name, ITEMS[item][1])
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    shader = next(node for node in material.node_tree.nodes if node.type == 'BSDF_PRINCIPLED')
+    color = (*(color if color is not None else ITEMS[item][3]), 1.0)
+    shader.inputs["Base Color"].default_value = color
+    shader.inputs["Roughness"].default_value = 0.85
+    material.diffuse_color = color
+    material.roughness = 0.85
+    return material
+
+
+def garments(figure):
+    """What the figure wears that counts: there, seen in the picture, and whole."""
+    rig = skeleton.mover(figure)
+    found = []
+    for obj in {*figure.children, *(rig.children if rig is not None and rig != figure else ())}:
+        if TAG not in obj or obj.type != 'MESH' or obj.hide_render or obj.hide_viewport:
+            continue
+        if len(obj.data.polygons) < 0.8 * obj.get(_FACES, 1) or min(abs(s) for s in obj.scale) < 0.9:
+            continue
+        found.append(obj)
+    return found
+
+
+def _take_off(obj):
+    mesh = obj.data
+    materials = [m for m in mesh.materials if m is not None]
+    bpy.data.objects.remove(obj)
+    if not mesh.users:
+        bpy.data.meshes.remove(mesh)
+    for material in materials:
+        if not material.users:
+            bpy.data.materials.remove(material)
+
+
+def wearer(obj):
+    """Who wears it, for a garment, so that a person is named and not their shirt; otherwise the thing itself."""
+    parent = obj.parent
+    if TAG not in obj or parent is None:
+        return obj
+    return (skeleton.body(parent) or parent) if parent.type == 'ARMATURE' else parent
+
+
+def put_on(figure, item, color=None):
+    """One garment on the figure, in place of what covers the same. Returns the object."""
+    rig = skeleton.mover(figure)
+    covers = set(ITEMS[item][0])
+    for obj in list({*figure.children, *(rig.children if rig is not None and rig != figure else ())}):
+        if TAG in obj and covers & set(ITEMS[obj[TAG]][0]):
+            _take_off(obj)
+    mesh = _cut(figure, item)
+    mesh.name = "{:s} {:s}".format(figure.name, ITEMS[item][1])
+    mesh.materials.clear()
+    mesh.materials.append(_cloth(figure, item, color))
+    obj = bpy.data.objects.new(mesh.name, mesh)
+    obj[TAG] = item
+    obj[_FACES] = len(mesh.polygons)
+    (figure.users_collection[0] if figure.users_collection else bpy.context.scene.collection).objects.link(obj)
+    obj.parent = figure
+    bpy.context.view_layer.update()
+    if rig is not None and rig != figure and rig.type == 'ARMATURE':
+        skeleton.wear(rig, [obj])
+    return obj
+
+
+def refit(figure):
+    """Cut what the figure wears anew, after its body changed its shape, in the same cloth."""
+    for obj in list(garments(figure)):
+        item, cloth = obj[TAG], obj.data.materials[0] if obj.data.materials else None
+        if cloth is None:
+            put_on(figure, item)
+            continue
+        kept, cloth.use_fake_user = cloth.use_fake_user, True  # Or it is thrown away with the garment it was on.
+        fresh = put_on(figure, item)
+        made = fresh.data.materials[0]
+        fresh.data.materials[0] = cloth
+        cloth.use_fake_user = kept
+        if not made.users:
+            bpy.data.materials.remove(made)
+
+
+def keep_dressed():
+    """
+    Put clothes back on whatever figure of the scene is without them. Returns what was done, in words, or "".
+    """
+    scene = bpy.context.scene
+    if scene is None:
+        return ""
+    said = []
+    for figure in [obj for obj in scene.objects if is_figure(obj) and not obj.hide_render]:
+        covered = {slot for obj in garments(figure) for slot in ITEMS[obj[TAG]][0]}
+        missing = [slot for slot in ("top", "bottom") if slot not in covered]
+        for slot in missing:
+            put_on(figure, _FILL[slot])
+        if missing:
+            said.append("{:s} was without clothes, which a figure never is: {:s} {:s} put on. Other clothes are given with dress".format(
+                one_line(figure.name), " and ".join(ITEMS[_FILL[slot]][1] for slot in missing),
+                "were" if len(missing) > 1 or _FILL[missing[0]] == 'TROUSERS' else "was"))
+    return " ".join(said)
+
+
+def dress(args):
+    """The tool ``dress``."""
+    from . import details
+    figure = find(args["name"])
+    if not is_figure(figure):
+        raise ToolError("{:s} is not a figure from add_person".format(one_line(figure.name)))
+    wear = args.get("wear") or [{"item": item} for item in USUAL]
+    chosen = [(entry["item"], details._color(entry["color"]) if entry.get("color") else None) for entry in wear]
+    covered = [slot for item, _color in chosen for slot in ITEMS[item][0]]
+    if len(covered) != len(set(covered)):
+        raise ToolError("two of these are worn in the same place: give one for the top and one for below")
+    made = [put_on(figure, item, None if color is None else color[:3]) for item, color in chosen]
+    keep_dressed()
+    return "{:s} now wears {:s}. They are plain, close-fitting clothes of their own: {:s}".format(
+        one_line(figure.name), " and ".join(ITEMS[obj[TAG]][1] for obj in garments(figure)), ", ".join(one_line(obj.name) for obj in made))

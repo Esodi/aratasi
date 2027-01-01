@@ -22,7 +22,7 @@ from bpy_extras import anim_utils
 from mathutils import Matrix, Quaternion, Vector
 
 from .. import stages
-from . import skeleton
+from . import skeleton, wardrobe
 from .base import ToolError, find, one_line, out_of_sight, rounded, soft, vector
 from .skeleton import SIDES
 
@@ -243,7 +243,7 @@ class Figure:
                     if not hit:
                         break
                     if thing.original not in family and not soft(thing.original):
-                        found.setdefault(thing.original.name, at.copy())
+                        found.setdefault(wardrobe.wearer(thing.original).name, at.copy())
                         break
                     way = way.normalized() * max((origin + way - at).length - 1e-3, 1e-6)
                     origin = at + way.normalized() * 1e-3
@@ -258,8 +258,8 @@ class Figure:
         for x, y in ((0, 0), (0.05, 0), (-0.05, 0), (0, 0.05), (0, -0.05)):
             origin = self.place @ Vector((goal[0] + x * self.height, goal[1] + y * self.height, low + 0.9 * self.height))
             hit, at, _n, _i, thing, _m = bpy.context.scene.ray_cast(depsgraph, origin, Vector((0, 0, -1)), distance=(0.9 - least) * self.height)
-            if hit and thing.original.name in names:
-                return thing.original, (self.into @ at).z - low
+            if hit and wardrobe.wearer(thing.original).name in names:
+                return wardrobe.wearer(thing.original), (self.into @ at).z - low
         return None
 
 

@@ -29,7 +29,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from .. import copies, desk, doctor, lighting, motion, project, state
-from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, realism, repeating, skeleton, style, timeline, tools
+from . import attach, effects, experts, face, feedback, filming, footage, labels, land, meshes, mixing, originals, plan, precision, realism, repeating, skeleton, style, timeline, tools, wardrobe
 from .base import FIRST, alike, one_line, rounded, touch
 
 ROUNDS = 3  # Times the findings of the tests are sent back.
@@ -719,7 +719,8 @@ def _closed_in(tree, middle, reach):
 def _hidden(names, state, changed):
     """Things that are wholly inside another closed one, where nobody will ever see them, such as glass in a solid frame."""
     objects, camera = bpy.context.scene.objects, bpy.context.scene.camera
-    things = [n for n in names if objects[n].type == 'MESH' and copies.TAG not in objects[n] and objects[n].data.polygons]
+    # Clothes lie close round a figure, which the measure for "inside" takes for being in it.
+    things = [n for n in names if objects[n].type == 'MESH' and copies.TAG not in objects[n] and objects[n].data.polygons and wardrobe.TAG not in objects[n]]
     if len(things) < 2:
         return {}
     low, high = (numpy.array([tuple(state[n][side]) for n in things]) for side in ("low", "high"))

@@ -67,7 +67,9 @@ def figures():
     check("seven and a half heads tall", 7.2 < 1.8 / head < 8.2, 1.8 / head)
     check("eyes halfway up the head", abs((marks["eye"][2] - marks["chin"][2]) / head - 0.5) < 0.06)
     check("fingers reach the middle of the thigh", 0.38 < marks["tip of the middle finger"][2] / 1.8 < 0.5)
-    check("two eyes that go along", [o.name for o in body.children] == ["Omar left eye", "Omar right eye"])
+    from ui_aratasi.assistant import wardrobe
+    check("two eyes that go along", sorted(o.name for o in body.children if wardrobe.TAG not in o) == ["Omar left eye", "Omar right eye"], [o.name for o in body.children])
+    check("and clothes", len([o for o in body.children if wardrobe.TAG in o]) == 2, [o.name for o in body.children])
     text, failed = run("add_person", kind='WOMAN', name="Asha", build='SLIM', location=[-1, 0, 0])
     check("a woman, without the height given", not failed and abs(bpy.data.objects["Asha"].dimensions.z - 1.63) < 1e-3, text[:200])
     text, failed = run("add_person", kind='MAN', name="Omar")

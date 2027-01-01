@@ -350,7 +350,7 @@ def every_tool_in_a_conversation():
             check("{:s} gets through a conversation".format(tool["name"]), not problem, problem)
     finally:
         tools.execute = real
-    check("and nearly all were run", len(set(ran)) >= len(tools.TOOLS) - 18, sorted({t["name"] for t in tools.TOOLS} - set(ran)))
+    check("and nearly all were run", len(set(ran)) >= len(tools.TOOLS) - 19, sorted({t["name"] for t in tools.TOOLS} - set(ran)))
 
 
 def every_tool():
@@ -463,7 +463,7 @@ def every_tool():
     check("no false alarms", not alarms, alarms)
     scene = bpy.context.scene
     check("every tool is covered",
-          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "compare_model", "follow_model", "read_reference", "add_person", "add_hair", "add_skin", "speak", "use_from_library"} == {t["name"] for t in tools.TOOLS})
+          {name for name, _ in calls} | {"look", "sculpt", "compare_picture", "compare_model", "follow_model", "read_reference", "add_person", "dress", "add_hair", "add_skin", "speak", "use_from_library"} == {t["name"] for t in tools.TOOLS})
 
     engine, percent, path = scene.render.engine, scene.render.resolution_percentage, scene.render.filepath
     text, image, failed = tools.run("look", {})

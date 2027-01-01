@@ -237,8 +237,10 @@ def was_used(title):
 
 def _of_scene(objects, title):
     """The surface of things in the open scene."""
+    from . import wardrobe
     bpy.context.view_layer.update()
-    whole = _gather(set(_family(objects)), colours=False)
+    # The plain clothes a figure comes in are not part of its form, unless they are what is asked about.
+    whole = _gather({o for o in _family(objects) if wardrobe.TAG not in o or o in objects}, colours=False)
     if whole is None:
         raise ToolError("{:s} has no surface to compare".format(title))
     points, triangles, owner, tint, names = whole
@@ -952,7 +954,7 @@ def _written(obj, points, matrix):
 
 def follow_model(args):
     """The tool ``follow_model``: draw the surface of one mesh onto the reference."""
-    from . import sculpting, skeleton
+    from . import sculpting, skeleton, wardrobe
     obj = find_mesh(args["name"])
     stages.set_mode('OBJECT')  # What is written into a mesh whose points are open is lost when it is closed.
     original = _meant(args.get("reference"))
@@ -961,7 +963,7 @@ def follow_model(args):
     if obj.data.shape_keys is not None:
         raise ToolError("{:s} has movements of its own surface (shape keys), which would no longer fit. Let it follow the model before those are made".format(obj.name))
     figure = skeleton.LANDMARKS in obj
-    if figure and (skeleton.of(obj) is not None or any(child.type != 'MESH' or "eye" not in child.name for child in obj.children)):
+    if figure and (skeleton.of(obj) is not None or any(child.type != 'MESH' or "eye" not in child.name and wardrobe.TAG not in child for child in obj.children)):
         raise ToolError("{:s} already has a skeleton, hair or clothes that fit the body as it is. Let the figure follow the model right after add_person".format(obj.name))
     strength = min(max(float(args.get("strength", 1.0)), 0.0), 1.0)
     if "detail" in args:
@@ -1024,6 +1026,8 @@ def follow_model(args):
         _with_marks(obj, points, moved, matrix, back, skeleton.LANDMARKS)
     _written(obj, points + moved, matrix)
     after = Difference(original, _of_scene([obj], obj.name), [obj.name], laid=before.laid)  # Measured where it was drawn to.
+    if figure:
+        wardrobe.refit(obj)  # Its clothes are cut from its skin, which is another now.
     said = "{:s} follows {:s} now: {:.0f} % of the surface agrees to {:.2g} m, it was {:.0f} %".format(obj.name, original.title, after.agreement * 100, _NEAR * after.span, before.agreement * 100)
     if "detail" in args:
         said += ". It has a new skin of {:d} points".format(len(points))

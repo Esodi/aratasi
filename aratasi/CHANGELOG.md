@@ -14,6 +14,8 @@
 - Some makers want to be named: aratasi says so when the picture or film is ready, with the words to copy.
 - **People that look like people.** A new body with real proportions, of any age from 18 to 100, build and origin, with a face that no other one has,
   wrinkles and folds that follow age and expression, and hands with joints, nails and tendons.
+- **Figures are always dressed.** A new person comes in a T-shirt and trousers, which you can have changed. If anything takes the clothes away,
+  they are put back before the assistant goes on. A grown figure is never shrunk to the height of a child, however the request is put.
 - **Fifteen haircuts**, strand by strand, from a buzz cut and a side parting to a bob, waves, curls, an afro, a ponytail, a bun and a plait, in any length
   and colour. They follow the hairline, lie round ears and shoulders, and light shines through them in the finished picture.
 - Hair is drawn as thin as it is, in the window, in films and in the small pictures the assistant judges its work by. Until now no strand was
